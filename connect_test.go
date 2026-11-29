@@ -57,11 +57,11 @@ func TestBaseURLAndFlagValue(t *testing.T) {
 		"[::]:9000":      "http://127.0.0.1:9000",
 		"10.0.0.5:9000":  "http://10.0.0.5:9000",
 	} {
-		if got := baseURL(addr, false); got != want {
+		if got := baseURL(options{addr: addr}); got != want {
 			t.Errorf("baseURL(%q) = %q, want %q", addr, got, want)
 		}
 	}
-	if got := baseURL(":1", true); got != "https://127.0.0.1:1" {
+	if got := baseURL(options{addr: ":1", tlsCert: "c"}); got != "https://127.0.0.1:1" {
 		t.Errorf("tls: %q", got)
 	}
 	args := []string{"-addr", ":1", "--token-file=/t", "-tls-cert", "c"}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -15,8 +14,6 @@ import (
 // version is set at release time: -ldflags "-X main.version=1.2.3".
 var version = "dev"
 
-// defaultTokenEnv is the client-side env var for a -token-file relay: the token value is never written anywhere.
-const defaultTokenEnv = "RINGBEARER_TOKEN"
 
 // relayInfo is what connect needs to know about the relay.
 type relayInfo struct {
@@ -38,22 +35,6 @@ func flagValue(args []string, name string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// baseURL turns the listen address into a URL clients can reach (wildcards become loopback).
-func baseURL(addr string, tls bool) string {
-	scheme := "http"
-	if tls {
-		scheme = "https"
-	}
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return scheme + "://" + addr
-	}
-	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
-		host = "127.0.0.1"
-	}
-	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
 func loadRelayInfo() (relayInfo, error) {
@@ -80,8 +61,8 @@ func loadRelayInfo() (relayInfo, error) {
 		ri.names = append(ri.names, n)
 	}
 	sort.Strings(ri.names)
-	_, tls := flagValue(rargs, "tls-cert")
-	ri.base = baseURL(addr, tls)
+	cert, _ := flagValue(rargs, "tls-cert")
+	ri.base = baseURL(options{addr: addr, tlsCert: cert})
 	if v, ok := flagValue(rargs, "token-env"); ok {
 		ri.tokenEnv = v
 	} else if _, ok := flagValue(rargs, "token-file"); ok {

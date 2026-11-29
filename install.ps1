@@ -50,6 +50,9 @@
     if (($userPath -split ';') -notcontains $Dest) {
         $newPath = (($userPath, $Dest) | Where-Object { $_ }) -join ';'
         Set-ItemProperty -Path 'HKCU:\Environment' -Name Path -Value $newPath -Type ExpandString
+        # A direct registry write doesn't broadcast WM_SETTINGCHANGE; this round-trip does, so Explorer-launched terminals see the new Path.
+        [Environment]::SetEnvironmentVariable('RINGBEARER_TMP', '1', 'User')
+        [Environment]::SetEnvironmentVariable('RINGBEARER_TMP', $null, 'User')
         Write-Host "Added $Dest to your user Path (new terminals pick it up)."
     }
     if (($env:Path -split ';') -notcontains $Dest) { $env:Path = "$env:Path;$Dest" }
