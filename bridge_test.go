@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -31,10 +30,15 @@ type bridgeRig struct {
 
 // startBridge runs a bridge on pipes, as Claude Desktop would on the process's stdin and stdout.
 func startBridge(t *testing.T, url string) *bridgeRig {
+	t.Helper()
+	b, err := newBridge(options{addr: strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/servers/fake/mcp")}, "fake")
+	if err != nil || b.url != url {
+		t.Fatalf("newBridge: %v %+v", err, b)
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	r := &bridgeRig{in: inW, msgs: make(chan rpcMsg, 32), done: make(chan struct{}),
-		b: &bridge{url: url, client: &http.Client{}, retryFor: 3 * time.Second, out: outW, inflight: map[string]context.CancelFunc{}}}
+	b.retryFor, b.out = 3*time.Second, outW
+	r := &bridgeRig{b: b, in: inW, msgs: make(chan rpcMsg, 32), done: make(chan struct{})}
 	go func() { r.b.run(inR); close(r.done) }()
 	go func() {
 		sc := bufio.NewScanner(outR)
@@ -313,13 +317,17 @@ func TestBridgeCallNotResent(t *testing.T) {
 }
 
 func TestBridgeCancelWithSession(t *testing.T) {
-	_, base := newTestServer(t)
+	s, base := newTestServer(t)
 	r := startBridge(t, base+"/servers/fake/mcp")
 	r.initialize(t)
 	sid, _ := r.b.session()
 	r.send(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":1}}}`)
 	inflight := func() int { r.b.mu.Lock(); defer r.b.mu.Unlock(); return len(r.b.inflight) }
-	waitFor(t, "request in flight", func() bool { return inflight() == 1 })
+	waitFor(t, "call forwarded to the server", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.calls["tools/call:sleep"] == 1
+	})
 	r.send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}`)
 	waitFor(t, "POST dropped", func() bool { return inflight() == 0 })
 	waitFor(t, "cancellation routed to the server", func() bool { return childState(t, base, sid).Cancelled == 1 })

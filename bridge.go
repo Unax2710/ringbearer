@@ -72,6 +72,9 @@ func newBridge(o options, name string) (*bridge, error) {
 		return nil, err
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	// A new connection per request: then only a refused dial proves a request was not sent. On a reused connection
+	// that a restarted relay closed, the request fails with EOF, which also happens after the relay read it.
+	tr.DisableKeepAlives = true
 	if o.tlsCert != "" {
 		pin, err := leafCert(o.tlsCert)
 		if err != nil {
