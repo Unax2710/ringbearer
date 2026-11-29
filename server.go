@@ -76,7 +76,7 @@ type server struct {
 	stopped    bool                       // stopped via the admin API
 	manual     bool                       // restart requested via the admin API, or idle stop: not a crash
 	asleep     bool                       // idleTimeout set and no child until the next request
-	lastUsed   time.Time                  // last client request, for the idle stop
+	lastUsed   time.Time                  // last client request (or ready, admin start), for the idle stop
 	wake       chan struct{}              // nudges supervise; the flags it re-checks decide, so a stale token is harmless
 
 	state      string
@@ -152,7 +152,7 @@ func (s *server) supervise() {
 		s.runChild()
 
 		s.mu.Lock()
-		manual, stopped := s.manual, s.stopped
+		manual, stopped, giveUp := s.manual, s.stopped, false
 		s.manual = false
 		if !manual && !stopped {
 			s.restarts++
@@ -161,12 +161,21 @@ func (s *server) supervise() {
 			case <-s.wake:
 			default:
 			}
+			// An idle-stop server that keeps crashing at the maximum backoff with no request for a minute has
+			// nobody waiting (waitReady gives up after 60 s): back to sleep instead of restarting for no one.
+			// The next request tries again.
+			if s.def.idleTimeout() > 0 && backoff >= time.Minute && time.Since(s.lastUsed) > time.Minute {
+				s.asleep, giveUp = true, true
+			}
 		}
 		s.mu.Unlock()
-		if manual || stopped || time.Since(started) > time.Minute {
+		if manual || stopped || giveUp || time.Since(started) > time.Minute {
 			backoff = time.Second
 		}
-		if manual || stopped {
+		if giveUp {
+			s.event("crashing with no client waiting, back to idle")
+		}
+		if manual || stopped || giveUp {
 			continue
 		}
 		s.event("restarting in %s", backoff)
@@ -203,14 +212,23 @@ func (s *server) runChild() {
 	dead := make(chan struct{})
 	s.mu.Lock()
 	s.stdin, s.kill, s.job = stdin, kill, j
-	s.pid, s.startedAt, s.lastUsed = cmd.Process.Pid, time.Now(), time.Now()
+	s.pid, s.startedAt = cmd.Process.Pid, time.Now()
 	s.state = "starting"
 	if s.initParams == nil {
 		s.state = "waiting" // initialize waits for the first client, whose capabilities it takes over
 	}
 	ready, respawn := s.ready, s.initResult != nil
+	// stop() or a config change came while s.kill was still nil: they could not reach this child.
+	// An admin restart in that window needs nothing: this child is already a fresh one.
+	abort := s.stopped || !reflect.DeepEqual(s.def, def)
+	if abort {
+		s.manual = true // not a crash
+	}
 	s.mu.Unlock()
 	s.event("started, pid %d", cmd.Process.Pid)
+	if abort {
+		kill()
+	}
 
 	go s.initialize(ready, dead, respawn)
 	if idle := def.idleTimeout(); idle > 0 {
@@ -239,6 +257,7 @@ func (s *server) runChild() {
 	}
 	if s.state != "idle" { // only idleStop sets "idle" while a child runs: an idle stop is not an exit to report
 		s.lastExit = time.Now().Format(time.DateTime) + " " + exitText(err)
+		clear(s.listCache) // crash, restart or stop: the next child may list other things
 	}
 	s.mu.Unlock()
 	s.event("stopped: %s, %d in-flight request(s) failed", exitText(err), len(failed))
@@ -291,7 +310,7 @@ func (s *server) idleStop(idle time.Duration, dead chan struct{}) {
 		case <-t.C:
 		}
 		s.mu.Lock()
-		if s.kill == nil || s.stopped || s.manual || len(s.pending) > 0 || time.Since(s.lastUsed) < idle {
+		if s.kill == nil || s.stopped || s.manual || s.state == "starting" || len(s.pending) > 0 || time.Since(s.lastUsed) < idle {
 			s.mu.Unlock()
 			continue
 		}
@@ -731,7 +750,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) initializeSession(w http.ResponseWriter, r *http.Request, m msg) {
 	s.setInitParams(m["params"], fmt.Sprintf("HTTP protocol %q", r.Header.Get("Mcp-Protocol-Version")))
-	if err := s.waitReady(r.Context()); err != nil {
+	if err := s.waitInit(r.Context()); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(errorMsg(m["id"], -32000, err.Error()))
 		return
@@ -911,8 +930,21 @@ func (s *server) count(method string, m msg) {
 	s.calls[method]++
 }
 
+// waitInit is waitReady for initialize and server/discover, which only need the child's initialize result:
+// while asleep the cached one answers them, so every new client session does not wake every idle server.
+// The very first start (no cached result yet) still wakes the child.
+func (s *server) waitInit(ctx context.Context) error {
+	s.mu.Lock()
+	cached := s.asleep && !s.stopped && s.initResult != nil
+	s.mu.Unlock()
+	if cached {
+		return nil
+	}
+	return s.waitReady(ctx)
+}
+
 // waitReady is where every client request reaches the child: it wakes an idle server.
-// A ping is answered by the relay and never comes here: it neither wakes nor keeps a child alive.
+// Pings (legacy and 2026-07-28) are answered by the relay and never come here: they neither wake nor keep a child alive.
 func (s *server) waitReady(ctx context.Context) error {
 	s.mu.Lock()
 	ready, stopped, woken := s.ready, s.stopped, s.asleep && !s.stopped

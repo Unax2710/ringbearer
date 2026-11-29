@@ -296,7 +296,7 @@ function render(data) {
     const q = k => c.querySelector(`[data-k="${k}"]`), pill = c.querySelector('.pill');
     pill.className = 'pill s-' + mapped; set(pill, mapped);
     const sub = c.querySelector('.sub');
-    const base = s.state === 'waiting' ? 'idle · initializes on first client' : mapped === 'crashed' && s.lastExit ? 'exit ' + s.lastExit : s.pid ? `pid ${s.pid}` : '';
+    const base = s.state === 'waiting' ? 'waiting for first client' : mapped === 'crashed' && s.lastExit ? 'exit ' + s.lastExit : s.pid ? `pid ${s.pid}` : '';
     set(sub, [base, s.idleTimeout && `stops after ${s.idleTimeout} without requests`].filter(Boolean).join(' · '));
     sub.title = sub.textContent;
     c.classList.toggle('sel', s.name === selected);

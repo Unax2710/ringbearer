@@ -683,13 +683,21 @@ func waitStatus(t *testing.T, s *server, what string, ok func(serverStatus) bool
 	}
 }
 
+func adminPost(base, action string) {
+	req, _ := http.NewRequest("POST", base+"/admin/servers/fake/"+action, nil)
+	req.Header.Set("X-Ringbearer", "1")
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
 func isIdle(st serverStatus) bool { return st.State == "idle" && st.Pid == 0 }
 
 func TestIdleStopAndWake(t *testing.T) {
 	def := fakeDef(t)
-	def.IdleTimeout = "300ms"
+	def.IdleTimeout = "1s"
 	s, base := newTestServerDef(t, def)
-	if st := s.status(); !isIdle(st) || st.IdleTimeout != "300ms" {
+	if st := s.status(); !isIdle(st) || st.IdleTimeout != "1s" {
 		t.Fatalf("lazy: no child before the first request: %+v", st)
 	}
 	a := newSession(t, base)
@@ -766,11 +774,11 @@ func TestIdleStopAndWake(t *testing.T) {
 
 func TestIdleAdminStopStart(t *testing.T) {
 	def := fakeDef(t)
-	def.IdleTimeout = "300ms"
+	def.IdleTimeout = "1s"
 	s, base := newTestServerDef(t, def)
 	a := newSession(t, base)
 	waitStatus(t, s, "idle stop", isIdle)
-	http.Post(base+"/admin/servers/fake/stop", "", nil)
+	adminPost(base, "stop")
 	// Stopped by hand: a request is refused, not a wake-up.
 	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":1,"method":"state"}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["error"]), "maintenance") {
 		t.Fatalf("stopped: error expected, got %v", msgs)
@@ -779,7 +787,7 @@ func TestIdleAdminStopStart(t *testing.T) {
 		t.Fatalf("woken while stopped: %+v", st)
 	}
 	// Start runs it without a request, then the idle timer stops it again.
-	http.Post(base+"/admin/servers/fake/start", "", nil)
+	adminPost(base, "start")
 	waitStatus(t, s, "start", func(st serverStatus) bool { return st.Pid != 0 })
 	waitStatus(t, s, "idle stop after start", isIdle)
 }
@@ -794,7 +802,7 @@ func TestStartDuringBackoff(t *testing.T) {
 			waitStatus(t, s, "second failure", func(st serverStatus) bool { return st.Restarts >= 2 }) // now in a 2 s backoff
 			s.setDef(good)
 			t0 := time.Now()
-			http.Post(base+"/admin/servers/fake/"+action, "", nil)
+			adminPost(base, action)
 			waitStatus(t, s, action, func(st serverStatus) bool { return st.Pid != 0 })
 			if el := time.Since(t0); el > time.Second {
 				t.Fatalf("%s waited for the backoff: %s", action, el)
@@ -836,7 +844,7 @@ func TestReadConfigRejects(t *testing.T) {
 
 func TestIdleListCache(t *testing.T) {
 	def := fakeDef(t)
-	def.IdleTimeout = "300ms"
+	def.IdleTimeout = "1s"
 	s, base := newTestServerDef(t, def)
 	a := newSession(t, base)
 	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
@@ -869,4 +877,36 @@ func TestIdleListCache(t *testing.T) {
 	if msgs, _ := post(t, base, a, list); !hasSleep(msgs) || s.status().Pid == 0 {
 		t.Fatalf("tools/list after list_changed must wake the child: %v %+v", msgs, s.status())
 	}
+}
+
+// New sessions (legacy initialize, modern discover), their tools/list and a modern ping do not wake an idle server.
+func TestIdleNewSessionsStayAsleep(t *testing.T) {
+	def := fakeDef(t)
+	def.IdleTimeout = "1s"
+	s, base := newTestServerDef(t, def)
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	post(t, base, newSession(t, base), list) // first start, and fills the list cache
+	waitStatus(t, s, "idle stop", isIdle)
+
+	asleep := func(what string, msgs []rpcMsg, want string) {
+		t.Helper()
+		if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), want) {
+			t.Fatalf("%s: %v", what, msgs)
+		}
+		if st := s.status(); !isIdle(st) {
+			t.Fatalf("%s woke the server: %+v", what, st)
+		}
+	}
+	b := newSession(t, base)
+	if st := s.status(); !isIdle(st) {
+		t.Fatalf("initialize woke the server: %+v", st)
+	}
+	msgs, _ := post(t, base, b, list)
+	asleep("legacy tools/list", msgs, `"sleep"`)
+	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("2", "server/discover", "")))
+	asleep("discover", msgs, `"supportedVersions"`)
+	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("3", "tools/list", "")))
+	asleep("modern tools/list", msgs, `"sleep"`)
+	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("4", "ping", "")))
+	asleep("modern ping", msgs, `"resultType":"complete"`)
 }
