@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>mcp-relay</title>
+<style>
+  :root { --bg:#f7f7f8; --card:#fff; --line:#e4e4e7; --text:#18181b; --muted:#71717a;
+          --ok:#15803d; --warn:#b45309; --err:#b91c1c; --idle:#52525b; --accent:#2563eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:24px; padding:16px 28px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; font-weight:600; margin:0; }
+  header .meta { color:var(--muted); }
+  header .spacer { flex:1; }
+  main { padding:24px 28px; display:grid; gap:24px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:6px; }
+  section h2 { font-size:14px; font-weight:600; margin:0; padding:12px 16px; border-bottom:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:9px 16px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { font-weight:500; color:var(--muted); font-size:12px; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:#fafafa; }
+  tbody tr.sel { background:#eff6ff; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  th.num { text-align:right; }
+  .state { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; border:1px solid currentColor; }
+  .ready { color:var(--ok); } .starting,.waiting { color:var(--idle); } .restarting { color:var(--warn); } .stopped { color:var(--err); }
+  .err { color:var(--err); }
+  button { font:inherit; font-size:12px; padding:3px 10px; border:1px solid var(--line); background:var(--card); border-radius:4px; cursor:pointer; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  .details { display:grid; grid-template-columns:minmax(260px,1fr) 3fr; }
+  .details > div { min-width:0; }
+  .details > div + div { border-left:1px solid var(--line); }
+  pre { margin:0; padding:12px 16px; height:420px; overflow:auto; font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-all; }
+  .bar { display:flex; gap:8px; align-items:center; padding:8px 16px; border-bottom:1px solid var(--line); color:var(--muted); }
+  .empty { padding:12px 16px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>mcp-relay</h1>
+  <span class="meta" id="relay"></span>
+  <span class="spacer"></span>
+  <span class="meta" id="msg"></span>
+  <button id="reload">Recharger la config</button>
+</header>
+<main>
+  <section>
+    <h2>Serveurs</h2>
+    <table>
+      <thead><tr>
+        <th>Serveur</th><th>État</th><th class="num">RAM</th><th class="num">CPU</th><th>Depuis</th>
+        <th class="num">Relances</th><th>Dernier arrêt</th><th class="num">Sessions</th><th class="num">En cours</th>
+        <th class="num">Appels</th><th class="num">Erreurs</th><th></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <section>
+    <h2 id="dtitle">Détail</h2>
+    <div class="details">
+      <div>
+        <div class="bar">Appels par méthode / outil</div>
+        <table><tbody id="calls"></tbody></table>
+      </div>
+      <div>
+        <div class="bar">Journal <select id="logsrc"></select> <label><input type="checkbox" id="follow" checked> suivre</label></div>
+        <pre id="log"></pre>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+let selected = null, last = null;
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+async function act(name, action) {
+  $('msg').textContent = action + ' ' + name + '…';
+  const r = await fetch(`/admin/servers/${encodeURIComponent(name)}/${action}`, { method: 'POST' });
+  $('msg').textContent = r.ok ? '' : 'échec : ' + await r.text();
+  refresh();
+}
+
+function render(data) {
+  last = data;
+  $('relay').textContent = `relais : ${data.memoryMB} Mo, depuis ${data.uptime}`;
+  const rows = $('rows');
+  rows.replaceChildren();
+  for (const s of data.servers) {
+    const tr = el('tr');
+    if (s.name === selected) tr.className = 'sel';
+    tr.onclick = () => { selected = s.name; $('logsrc').value = s.name; render(last); loadLog(); };
+    const state = el('span', s.state, 'state ' + s.state);
+    const tdState = el('td'); tdState.append(state);
+    tr.append(el('td', s.name), tdState,
+      el('td', s.pid ? s.memoryMB + ' Mo' : '', 'num'), el('td', s.pid ? s.cpuPercent + ' %' : '', 'num'),
+      el('td', s.uptime || ''), el('td', s.restarts, 'num' + (s.restarts ? ' err' : '')),
+      el('td', s.lastExit || ''), el('td', s.sessions, 'num'), el('td', s.inFlight, 'num'),
+      el('td', sum(s.calls), 'num'), el('td', s.errors, 'num' + (s.errors ? ' err' : '')));
+    const actions = el('td');
+    for (const [label, a] of (s.state === 'stopped' ? [['Démarrer', 'start']] : [['Relancer', 'restart'], ['Arrêter', 'stop']])) {
+      const b = el('button', label);
+      b.onclick = ev => { ev.stopPropagation(); act(s.name, a); };
+      actions.append(b, ' ');
+    }
+    tr.append(actions);
+    rows.append(tr);
+  }
+  const sel = data.servers.find(s => s.name === selected);
+  $('dtitle').textContent = sel ? 'Détail : ' + sel.name : 'Détail (cliquer sur un serveur)';
+  const calls = $('calls');
+  calls.replaceChildren();
+  const entries = Object.entries(sel ? sel.calls : {}).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) { const tr = el('tr'); tr.append(el('td', 'Aucun appel', 'empty')); calls.append(tr); }
+  for (const [k, v] of entries) { const tr = el('tr'); tr.append(el('td', k), el('td', v, 'num')); calls.append(tr); }
+
+  const src = $('logsrc'), names = ['relay', ...data.servers.map(s => s.name)];
+  if ([...src.options].map(o => o.value).join() !== names.join()) {
+    const cur = src.value;
+    src.replaceChildren(...names.map(n => { const o = el('option', n === 'relay' ? 'relais (démarrages, crashs)' : n); o.value = n; return o; }));
+    src.value = names.includes(cur) ? cur : 'relay';
+  }
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/admin/status');
+    render(await r.json());
+  } catch (e) { $('relay').textContent = 'relais injoignable'; }
+}
+
+async function loadLog() {
+  const pre = $('log'), name = $('logsrc').value || 'relay';
+  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  try {
+    const r = await fetch(`/admin/logs/${encodeURIComponent(name)}?n=300`);
+    pre.textContent = await r.text();
+  } catch (e) { return; }
+  if (atBottom || $('follow').checked) pre.scrollTop = pre.scrollHeight;
+}
+
+$('logsrc').onchange = loadLog;
+$('reload').onclick = async () => {
+  const r = await fetch('/admin/reload', { method: 'POST' });
+  $('msg').textContent = r.ok ? 'config rechargée' : 'config refusée : ' + await r.text();
+  refresh();
+};
+refresh(); loadLog();
+setInterval(refresh, 2000);
+setInterval(() => { if ($('follow').checked) loadLog(); }, 3000);
+</script>
+</body>
+</html>
