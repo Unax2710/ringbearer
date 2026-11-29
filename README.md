@@ -74,7 +74,7 @@ This registers ringbearer for the **current user** and starts it right away:
 
 `install` prints the dashboard URL and the config and log paths, then checks that the relay answers.
 
-On Windows, the watchdog is a second `ringbearer.exe` process (about 17 MB of working set) that only waits for the supervisor. There is exactly one supervisor per logs folder: a second one exits at once. `install` and `uninstall` stop both for good. A manual `run --supervise` stops with Ctrl+C or by closing its console; killed any other way, it comes back.
+On Windows, the watchdog is a second `ringbearer.exe` process (about 17 MB of working set) that only waits for the supervisor. There is exactly one supervisor per logs folder: a second one exits at once. `uninstall` stops both for good; `install` stops them and starts a new pair. A manual `run --supervise` comes back when killed: end the watchdog first (its pid is the last `watchdog started, pid N` line of `watch.log`), then the supervisor within 1 s. A console build (`go build`) also stops with Ctrl+C.
 
 - Re-running `install` replaces the registered flags: pass the full set each time (a flag left out goes back to its default).
 - Headless Linux: `loginctl enable-linger $USER` so it starts without a login session. No systemd (some WSL setups, containers): run `ringbearer run --supervise` from your session startup.

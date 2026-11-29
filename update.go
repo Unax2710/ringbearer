@@ -63,7 +63,7 @@ func updateCmd(args []string) int {
 			fmt.Fprintln(os.Stderr, "ringbearer update: the new version is in place but the restart failed:", err)
 			return 1
 		}
-		fmt.Println("restarted the autostart: the supervisor and the relay now run the new version (check with `ringbearer status`).")
+		fmt.Println("restarted the autostart on the new version; check it with `ringbearer status`.")
 	}
 	return 0
 }
