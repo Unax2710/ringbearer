@@ -58,7 +58,7 @@ type bridge struct {
 	mu        sync.Mutex
 	sid       string // "" until initialize (and for 2026-07-28 clients, which have no session)
 	proto     string
-	init      []byte                       // the client's initialize, replayed when the relay lost the session
+	init      []byte                        // the client's initialize, replayed when the relay lost the session
 	inflight  map[string]context.CancelFunc // by JSON-RPC id
 	listening bool                          // the GET stream loop runs
 	gone      bool                          // the relay answered 404 to initialize: server removed or disabled

@@ -21,7 +21,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: go test ./...
       - if: runner.os == 'Linux'
-        run: test -z "$(gofmt -l .)"
+        run: gofmt -d . && test -z "$(gofmt -l .)"
   install-smoke:
     timeout-minutes: 5
     strategy:
