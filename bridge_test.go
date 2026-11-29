@@ -357,7 +357,12 @@ func TestBridgeSessionless(t *testing.T) {
 	}
 	// 2026-07-28: closing the stream is the cancellation.
 	r.send(modernBody("9", "echo", `"value":"x","ms":5000`))
-	waitFor(t, "echo forwarded", func() bool { return s.status().InFlight == 1 })
+	// Not InFlight: the relay's own initialize of the child counts there too.
+	waitFor(t, "echo forwarded", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.calls["echo"] == 1
+	})
 	r.send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9}}`)
 	a := newSession(t, base)
 	waitFor(t, "cancellation on the server side", func() bool { return childState(t, base, a).Cancelled == 1 })
