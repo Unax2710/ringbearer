@@ -1,3 +1,3 @@
-module mcp-relay
+module ringbearer
 
 go 1.27.4
