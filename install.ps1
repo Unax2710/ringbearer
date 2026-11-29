@@ -1,0 +1,60 @@
+# One-line install: irm https://raw.githubusercontent.com/OWNER/ringbearer/main/install.ps1 | iex
+# Installs the latest release into %LOCALAPPDATA%\Programs\ringbearer and adds it to the USER Path.
+# Does not run `ringbearer install`. Compatible with Windows PowerShell 5.1.
+# The body is a script block so $ErrorActionPreference and friends do not leak into the caller's session under `| iex`.
+& {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'   # 5.1: the progress bar makes Invoke-WebRequest very slow
+    # 5.1 defaults to TLS 1.0/1.1, which GitHub refuses.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+    $Owner = 'OWNER'
+    $Base = "https://github.com/$Owner/ringbearer/releases/latest/download"
+    $Dest = Join-Path $env:LOCALAPPDATA 'Programs\ringbearer'
+
+    # PROCESSOR_ARCHITEW6432 is set when a 32-bit PowerShell runs on a 64-bit OS.
+    $archName = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    switch ($archName) {
+        'AMD64' { $arch = 'amd64' }
+        'ARM64' { $arch = 'arm64' }
+        default { throw "unsupported architecture: $archName" }
+    }
+
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        $sums = Join-Path $tmp 'checksums.txt'
+        Invoke-WebRequest -UseBasicParsing "$Base/checksums.txt" -OutFile $sums
+        # The version is in the archive name: read it from checksums.txt.
+        $line = Get-Content $sums | Where-Object { $_ -match "_windows_$arch\.zip$" } | Select-Object -First 1
+        if (-not $line) { throw "no release for windows/$arch" }
+        $want, $name = $line -split '\s+', 2
+        $zip = Join-Path $tmp $name
+        Invoke-WebRequest -UseBasicParsing "$Base/$name" -OutFile $zip
+        $got = (Get-FileHash -Algorithm SHA256 $zip).Hash
+        if ($got -ne $want.ToUpper()) { throw "checksum mismatch for $name" }
+
+        Expand-Archive -Path $zip -DestinationPath $tmp -Force
+        New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+        $exe = Join-Path $Dest 'ringbearer.exe'
+        # Windows refuses to overwrite a running exe but allows renaming it.
+        if (Test-Path $exe) { Move-Item $exe "$exe.old" -Force }
+        Copy-Item (Join-Path $tmp 'ringbearer.exe') $exe -Force
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+
+    # User Path only (no admin needed). Read it raw: the default read expands %VARS%, writing it back would freeze them.
+    $key = Get-Item 'HKCU:\Environment'
+    $userPath = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    if (($userPath -split ';') -notcontains $Dest) {
+        $newPath = (($userPath, $Dest) | Where-Object { $_ }) -join ';'
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name Path -Value $newPath -Type ExpandString
+        Write-Host "Added $Dest to your user Path (new terminals pick it up)."
+    }
+    if (($env:Path -split ';') -notcontains $Dest) { $env:Path = "$env:Path;$Dest" }
+    Write-Host "ringbearer installed to $Dest\ringbearer.exe"
+    Write-Host 'Next steps:'
+    Write-Host '  ringbearer install'
+    Write-Host '  ringbearer connect claude   # and/or: ringbearer connect codex'
+}

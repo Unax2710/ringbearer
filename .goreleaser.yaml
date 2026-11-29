@@ -1,0 +1,46 @@
+version: 2
+project_name: ringbearer
+
+builds:
+  - id: ringbearer
+    main: .
+    binary: ringbearer
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+  # No console window for the autostarted relay; attachConsole() restores output for CLI use.
+  - id: ringbearer-windows
+    main: .
+    binary: ringbearer
+    env:
+      - CGO_ENABLED=0
+    goos: [windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}} -H windowsgui
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README*
+      - LICENSE*
+
+checksum:
+  name_template: checksums.txt
+
+# Homebrew / Scoop need their own repositories: enable once those exist.
+# brews:
+#   - repository: {owner: OWNER, name: homebrew-tap}
+# scoops:
+#   - repository: {owner: OWNER, name: scoop-bucket}
