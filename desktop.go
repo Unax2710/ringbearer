@@ -35,7 +35,7 @@ type desktopEntry struct {
 
 // isBridge: an entry that already goes through a ringbearer (any copy): imported into the relay, it would call the relay itself.
 func isBridge(command string, args []string) bool {
-	base := strings.TrimSuffix(strings.ToLower(filepath.Base(command)), ".exe")
+	base := strings.TrimSuffix(strings.ToLower(command[strings.LastIndexAny(command, `/\`)+1:]), ".exe") // either separator, whatever the OS
 	return base == "ringbearer" && len(args) > 0 && args[0] == "bridge"
 }
 
