@@ -35,14 +35,14 @@ var listenable = map[string]string{
 // shortcut: results carry no _meta serverInfo (a SHOULD); add it if a client displays it per result.
 func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method string, params, meta msg) {
 	if str(meta[metaVersion]) != modernVersion {
-		id := m["id"]
-		if id == nil {
-			id = json.RawMessage("null")
+		e := msg{"jsonrpc": v2, "error": mustJSON(map[string]any{"code": -32022, "message": "Unsupported protocol version",
+			"data": map[string]any{"supported": supportedVersions, "requested": meta[metaVersion]}})}
+		if m["id"] != nil {
+			e["id"] = m["id"] // a refused notification gets the error without id (spec: Streamable HTTP, Sending Messages)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write(mustJSON(msg{"jsonrpc": v2, "id": id, "error": mustJSON(map[string]any{"code": -32022, "message": "Unsupported protocol version",
-			"data": map[string]any{"supported": supportedVersions, "requested": meta[metaVersion]}})}))
+		w.Write(mustJSON(e))
 		return
 	}
 	if _, hasID := m["id"]; !hasID || method == "" {
@@ -51,8 +51,9 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 	}
 	// The first client may be modern: the child's legacy initialize is then built from its _meta.
 	caps, info := meta[metaCaps], meta[metaInfo]
-	if caps == nil {
-		caps = json.RawMessage(`{}`) // sharedParams pins the version only on an object
+	var obj msg
+	if json.Unmarshal(caps, &obj) != nil || obj == nil {
+		caps = json.RawMessage(`{}`) // missing or not an object: sharedParams pins the version only on an object
 	}
 	if info == nil {
 		info = json.RawMessage(`{"name":"ringbearer","version":"0"}`) // required by a legacy initialize

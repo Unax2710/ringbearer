@@ -586,16 +586,17 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 		s.initializeSession(w, r, m)
 		return
 	}
-	// 2026-07-28 has no session: a request carrying its protocol version in _meta is served
-	// before the session lookup, whatever Mcp-Session-Id says.
+	// 2026-07-28 has no session: a request carrying that version in _meta is served sessionless, whatever
+	// Mcp-Session-Id says. Another version in _meta goes the modern way (-32022) only without a valid
+	// session: a legacy SDK may also put its version there.
 	var params, meta msg
 	json.Unmarshal(m["params"], &params)
 	json.Unmarshal(params["_meta"], &meta)
-	if meta[metaVersion] != nil {
+	sess := s.session(r)
+	if meta[metaVersion] != nil && (str(meta[metaVersion]) == modernVersion || sess == nil) {
 		s.modern(w, r, m, method, params, meta)
 		return
 	}
-	sess := s.session(r)
 	if sess == nil {
 		// 404: the client opens a new session (e.g. after a relay restart)
 		s.logf("request without a valid session refused: %s (protocol %q)", method, r.Header.Get("Mcp-Protocol-Version"))
@@ -921,8 +922,9 @@ func (s *server) status() serverStatus {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// 2026-07-28 clients have no session: their open listen streams are what shows them connected.
 	st := serverStatus{Name: s.name, State: s.state, Pid: s.pid, Restarts: s.restarts, LastExit: s.lastExit,
-		Sessions: len(s.sessions), InFlight: len(s.pending), Errors: s.errors, Calls: map[string]int64{}}
+		Sessions: len(s.sessions) + len(s.listeners), InFlight: len(s.pending), Errors: s.errors, Calls: map[string]int64{}}
 	if s.pid != 0 {
 		st.Uptime = time.Since(s.startedAt).Round(time.Second).String()
 	}

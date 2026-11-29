@@ -31,7 +31,7 @@ func fakeChild() {
 	var mu sync.Mutex
 	out := json.NewEncoder(os.Stdout)
 	send := func(v any) { mu.Lock(); out.Encode(v); mu.Unlock() }
-	inits, cancelled, sawRoots := 0, 0, false
+	inits, cancelled, sawRoots, initVersion := 0, 0, false, ""
 	for {
 		line, err := in.ReadBytes('\n')
 		if err != nil {
@@ -52,11 +52,12 @@ func fakeChild() {
 			var caps map[string]any
 			json.Unmarshal(m.Params["capabilities"], &caps)
 			_, sawRoots = caps["roots"]
+			json.Unmarshal(m.Params["protocolVersion"], &initVersion)
 			reply(m.ID, map[string]any{"protocolVersion": "2025-06-18",
 				"capabilities": map[string]any{"tools": map[string]any{"listChanged": true}, "extensions": map[string]any{"io.modelcontextprotocol/skills": map[string]any{}}},
 				"serverInfo":   map[string]any{"name": "fake", "version": "1"}})
 		case "state":
-			reply(m.ID, map[string]any{"inits": inits, "sawRoots": sawRoots, "cancelled": cancelled, "pid": os.Getpid()})
+			reply(m.ID, map[string]any{"inits": inits, "sawRoots": sawRoots, "cancelled": cancelled, "pid": os.Getpid(), "initVersion": initVersion})
 		case "skills/list":
 			reply(m.ID, map[string]any{"skills": []any{map[string]any{"name": "demo"}}})
 		case "echo": // waits params.ms, sends progress if a token is provided, returns params.value
@@ -183,6 +184,7 @@ func newSession(t *testing.T, base string) string {
 func childState(t *testing.T, base, sess string) (st struct {
 	Inits, Cancelled, Pid int
 	SawRoots              bool
+	InitVersion           string
 }) {
 	t.Helper()
 	msgs, _ := post(t, base, sess, `{"jsonrpc":"2.0","id":"st","method":"state"}`)
@@ -430,8 +432,39 @@ func TestModernFirstClient(t *testing.T) {
 		}
 	}
 	// A legacy client afterwards shares the child initialized from the modern _meta (roots stripped).
-	if st := childState(t, base, newSession(t, base)); st.Inits != 1 || st.SawRoots {
-		t.Fatalf("one initialize without roots expected: %+v", st)
+	if st := childState(t, base, newSession(t, base)); st.Inits != 1 || st.SawRoots || st.InitVersion != "2025-11-25" {
+		t.Fatalf("one 2025-11-25 initialize without roots expected: %+v", st)
+	}
+}
+
+// clientCapabilities that is not an object must not skip the version pin of the child's initialize.
+func TestModernFirstClientBadCapabilities(t *testing.T) {
+	base := newTestRelay(t)
+	body := strings.Replace(modernBody("1", "tools/list", ""), `"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"extensions":{"io.modelcontextprotocol/skills":{}}}`,
+		`"io.modelcontextprotocol/clientCapabilities":"x"`, 1)
+	if msgs, _ := send(t, newModernPost(context.Background(), base, body)); len(msgs) != 1 || msgs[0]["result"] == nil {
+		t.Fatalf("tools/list: %v", msgs)
+	}
+	if st := childState(t, base, newSession(t, base)); st.Inits != 1 || st.InitVersion != "2025-11-25" {
+		t.Fatalf("one 2025-11-25 initialize expected: %+v", st)
+	}
+}
+
+// Progress token kept for the client; the child sees only the (relay's) progressToken in _meta.
+func TestModernProgress(t *testing.T) {
+	base := newTestRelay(t)
+	body := `{"jsonrpc":"2.0","id":3,"method":"echo","params":{"value":"p",` + strings.Replace(modernMeta, `"_meta":{`, `"_meta":{"progressToken":"tok",`, 1) + `}}`
+	msgs, _ := send(t, newModernPost(context.Background(), base, body))
+	if len(msgs) != 2 || !strings.Contains(string(msgs[0]["params"]), `"progressToken":"tok"`) || string(msgs[1]["id"]) != "3" {
+		t.Fatalf("progress: %v", msgs)
+	}
+	var r struct {
+		ResultType string
+		Meta       map[string]json.RawMessage
+	}
+	json.Unmarshal(msgs[1]["result"], &r)
+	if r.ResultType != "complete" || len(r.Meta) != 1 || r.Meta["progressToken"] == nil {
+		t.Fatalf("result: %s", msgs[1]["result"])
 	}
 }
 
@@ -490,6 +523,23 @@ func TestModernUnsupportedVersion(t *testing.T) {
 		json.Unmarshal(msgs[0]["error"], &e) != nil || e.Code != -32022 || !slices.Contains(e.Data.Supported, "2026-07-28") || e.Data.Requested != "2099-01-01" {
 		t.Fatalf("unsupported version: %v %v", resp, msgs)
 	}
+
+	// A refused notification: the error carries no id.
+	body = strings.Replace(strings.Replace(body, `"id":7,`, "", 1), `"method":"tools/list"`, `"method":"notifications/x"`, 1)
+	if msgs, resp := send(t, newPost(context.Background(), base, body)); resp == nil || resp.StatusCode != http.StatusBadRequest || len(msgs) != 1 ||
+		msgs[0]["id"] != nil || !strings.Contains(string(msgs[0]["error"]), "-32022") {
+		t.Fatalf("unsupported version, notification: %v %v", resp, msgs)
+	}
+
+	// Another version in _meta: a legacy SDK may put its own there. Served within a valid session, -32022 without.
+	legacy := `{"jsonrpc":"2.0","id":8,"method":"echo","params":{"value":"v","_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}`
+	if msgs, _ := post(t, base, newSession(t, base), legacy); len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), `"v"`) {
+		t.Fatalf("legacy session with a version in _meta: %v", msgs)
+	}
+	if msgs, resp := send(t, newPost(context.Background(), base, legacy)); resp == nil || resp.StatusCode != http.StatusBadRequest ||
+		len(msgs) != 1 || !strings.Contains(string(msgs[0]["error"]), "-32022") {
+		t.Fatalf("legacy version in _meta without session: %v %v", resp, msgs)
+	}
 }
 
 func TestModernCancelOnDisconnect(t *testing.T) {
@@ -504,7 +554,12 @@ func TestModernCancelOnDisconnect(t *testing.T) {
 			resp.Body.Close()
 		}
 	}()
-	time.Sleep(300 * time.Millisecond)
+	for i := 0; s.status().InFlight != 1; i++ { // the echo has reached the child
+		if i == 100 {
+			t.Fatal("modern echo never forwarded")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	cancel()
 	<-done
 	for i := 0; childState(t, base, a).Cancelled != 1; i++ {
@@ -520,7 +575,7 @@ func TestModernCancelOnDisconnect(t *testing.T) {
 }
 
 func TestModernListen(t *testing.T) {
-	base := newTestRelay(t)
+	s, base := newTestServer(t)
 	a := newSession(t, base)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -554,6 +609,9 @@ func TestModernListen(t *testing.T) {
 	if ack := next(); str(ack["method"]) != "notifications/subscriptions/acknowledged" ||
 		string(ack["params"]) != `{"_meta":{"io.modelcontextprotocol/subscriptionId":"sub-1"},"notifications":{"toolsListChanged":true}}` {
 		t.Fatalf("first event must be the acknowledgement: %v", ack)
+	}
+	if n := s.status().Sessions; n != 2 { // legacy session + listen stream, for the dashboard
+		t.Fatalf("sessions: %d", n)
 	}
 	// The child's own notifications: only the requested type reaches the stream.
 	post(t, base, a, `{"jsonrpc":"2.0","id":4,"method":"notify"}`)
