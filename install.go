@@ -362,7 +362,7 @@ func splitUnitWords(s string) []string {
 }
 
 // plistFile renders the launchd agent.
-func plistFile(exe string, args []string, path, logs string) string {
+func plistFile(exe string, args []string, path string) string {
 	esc := func(s string) string {
 		var e strings.Builder
 		xml.EscapeText(&e, []byte(s))
@@ -380,11 +380,9 @@ func plistFile(exe string, args []string, path, logs string) string {
 	for _, a := range append([]string{exe}, args...) {
 		b.WriteString("\t\t<string>" + esc(a) + "</string>\n")
 	}
-	lg := esc(filepath.Join(logs, "launchd.log"))
 	b.WriteString("\t</array>\n\t<key>RunAtLoad</key><true/>\n\t<key>KeepAlive</key><true/>\n")
 	b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict><key>PATH</key><string>" + esc(path) + "</string></dict>\n")
-	b.WriteString("\t<key>StandardOutPath</key><string>" + lg + "</string>\n")
-	b.WriteString("\t<key>StandardErrorPath</key><string>" + lg + "</string>\n")
+	// No StandardOut/ErrorPath: the relay writes its own rotated relay.log; a launchd copy would grow forever.
 	b.WriteString("</dict>\n</plist>\n")
 	return b.String()
 }

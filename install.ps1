@@ -1,4 +1,4 @@
-# One-line install: irm https://raw.githubusercontent.com/OWNER/ringbearer/main/install.ps1 | iex
+# One-line install: irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
 # Installs the latest release into %LOCALAPPDATA%\Programs\ringbearer and adds it to the USER Path.
 # Does not run `ringbearer install`. Compatible with Windows PowerShell 5.1.
 # The body is a script block so $ErrorActionPreference and friends do not leak into the caller's session under `| iex`.
@@ -8,7 +8,7 @@
     # 5.1 defaults to TLS 1.0/1.1, which GitHub refuses.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $Owner = 'OWNER'
+    $Owner = 'Unax2710'
     $Base = "https://github.com/$Owner/ringbearer/releases/latest/download"
     $Dest = Join-Path $env:LOCALAPPDATA 'Programs\ringbearer'
 

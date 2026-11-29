@@ -26,7 +26,7 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p, []byte(plistFile(exe, append([]string{"run"}, flags...), os.Getenv("PATH"), logs)), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(plistFile(exe, append([]string{"run"}, flags...), os.Getenv("PATH"))), 0o644); err != nil {
 		return err
 	}
 	exec.Command("launchctl", "bootout", domain()+"/"+agentLabel).Run() // not loaded yet is fine

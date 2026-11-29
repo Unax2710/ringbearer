@@ -167,7 +167,7 @@ func connectCLI(bin string, ri relayInfo, remove, dry bool) int {
 			same, exists := false, false
 			if bin == "claude" {
 				out, err := exec.Command("claude", "mcp", "get", n).CombinedOutput()
-				same = err == nil && claudeConnected(string(out), ri.url(n), ri.tokenEnv)
+				same, exists = err == nil && claudeConnected(string(out), ri.url(n), ri.tokenEnv), err == nil
 			} else {
 				same, exists = codexList[n].matches(ri.url(n), ri.tokenEnv), codexList[n].name != ""
 			}
@@ -175,8 +175,11 @@ func connectCLI(bin string, ri relayInfo, remove, dry bool) int {
 				fmt.Println("already connected:", n)
 				continue
 			}
-			if exists {
+			switch {
+			case exists && bin == "codex":
 				fmt.Printf("%s: replacing the existing entry; Codex drops its per-tool settings ([mcp_servers.%s.tools.*]).\n", n, n)
+			case exists:
+				fmt.Printf("%s: replacing the existing Claude Code entry with the same name.\n", n)
 			}
 		}
 		switch {

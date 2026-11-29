@@ -41,6 +41,6 @@ checksum:
 
 # Homebrew / Scoop need their own repositories: enable once those exist.
 # brews:
-#   - repository: {owner: OWNER, name: homebrew-tap}
+#   - repository: {owner: Unax2710, name: homebrew-tap}
 # scoops:
-#   - repository: {owner: OWNER, name: scoop-bucket}
+#   - repository: {owner: Unax2710, name: scoop-bucket}

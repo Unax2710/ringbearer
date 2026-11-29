@@ -33,13 +33,13 @@ func TestUnitFile(t *testing.T) {
 }
 
 func TestPlistFile(t *testing.T) {
-	p := plistFile(tExe, tArgs, tPath, "/home/u/logs")
+	p := plistFile(tExe, tArgs, tPath)
 	for _, want := range []string{
 		"<string>/opt/my apps/ring bearer</string>",
 		"<string>/home/u/my dir/a&amp;b.json</string>",
 		"<key>PATH</key><string>/usr/bin:/opt/a&amp;b</string>",
 		"<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><true/>",
-		"<key>StandardErrorPath</key><string>", "io.github.ringbearer",
+		"io.github.ringbearer",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("plist lacks %q:\n%s", want, p)
@@ -66,7 +66,7 @@ func TestUnitAndPlistRoundTrip(t *testing.T) {
 	if got := splitUnitWords(strings.SplitN(line, "\n", 2)[0]); !slices.Equal(got, want) {
 		t.Errorf("unit: got %q want %q", got, want)
 	}
-	if got := plistArgs(plistFile(want[0], want[1:], tPath, "/l")); !slices.Equal(got, want) {
+	if got := plistArgs(plistFile(want[0], want[1:], tPath)); !slices.Equal(got, want) {
 		t.Errorf("plist: got %q want %q", got, want)
 	}
 	// $ is not expanded in Environment=, so it must not be doubled there.

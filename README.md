@@ -97,7 +97,7 @@ ringbearer connect codex
 
 If the client's CLI is not on your `PATH`, `connect` prints the commands for you to run yourself.
 
-`connect claude` replaces a user-scope Claude Code entry that has the same name as a ringbearer server, without asking. If you already have such an entry, copy its command and env into `relay.json` first (try `-dry-run` to see what will change).
+`connect claude` replaces a user-scope Claude Code entry that has the same name as a ringbearer server (it prints a warning, but does not ask). If you already have such an entry, copy its command and env into `relay.json` first (try `-dry-run` to see what will change).
 
 Remove the per-session copies of these servers from your client config, or you will still have them running alongside the shared ones.
 
@@ -114,7 +114,7 @@ Remove the per-session copies of these servers from your client config, or you w
 
 On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are honored. `-config` and `-logs` override both. If the default config does not exist, it is created empty (`{"mcpServers":{}}`). An explicit `-config` that does not exist is an error.
 
-In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), `watch.log` (the Windows supervisor) and `launchd.log` (macOS). `relay.log`, `<name>.log` and `watch.log` roll over at 5 MB, and one previous file is kept as `.1`. `launchd.log` is written by launchd and is not rotated.
+In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), and `watch.log` (the Windows supervisor). They roll over at 5 MB, and one previous file is kept as `.1`.
 
 ### Format
 
