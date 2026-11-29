@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -45,18 +46,19 @@ func main() {
 		log.Fatal(err)
 	}
 	// Absolute before the Chdir below and before being baked into the registered command line.
-	if o.tlsCert != "" {
-		o.tlsCert, _ = filepath.Abs(o.tlsCert)
+	for _, p := range []*string{&o.tlsCert, &o.tlsKey, &o.tokenFile} {
+		if *p != "" {
+			*p, _ = filepath.Abs(*p)
+		}
 	}
-	if o.tlsKey != "" {
-		o.tlsKey, _ = filepath.Abs(o.tlsKey)
+	token, secErr := loadToken(o)
+	if secErr == nil {
+		secErr = checkListen(o, token != "")
 	}
-	token := os.Getenv(o.tokenEnv)
-	listenErr := checkListen(o, token != "")
 
 	switch cmd {
 	case "install":
-		fatalIf(listenErr)
+		fatalIf(secErr)
 		fatalIf(installCmd(o, cfgPath, logDir, isDefaultCfg))
 		return
 	case "uninstall":
@@ -70,19 +72,20 @@ func main() {
 	}
 	if o.supervise {
 		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))
-		if listenErr != nil {
-			log.Fatal(listenErr) // here rather than in a relay that would fail every 5 s
+		if secErr != nil {
+			log.Fatal(secErr) // here rather than in a relay that would fail every 5 s
 		}
 		watchRelay(append([]string{"run"}, flagArgs(o, cfgPath, logDir)...), logDir)
 		return
 	}
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
-	if listenErr != nil {
-		log.Fatal(listenErr)
+	if secErr != nil {
+		log.Fatal(secErr)
 	}
-	// The MCP servers inherit this environment: they must not see the token (the supervisor keeps it for the relay).
-	os.Unsetenv(o.tokenEnv)
+	// Every MCP server inherits this environment (buildCmd): remove the token variable so none of them sees it.
+	// Only here: the supervisor must keep it to pass it on to the relay.
+	os.Unsetenv(tokenEnvName(o))
 
 	if err := ensureConfig(cfgPath, isDefaultCfg); err != nil {
 		log.Fatal(err)
@@ -97,6 +100,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// checkListen resolved the name; this is the address we actually got.
+	if token == "" && !ln.Addr().(*net.TCPAddr).IP.IsLoopback() {
+		log.Fatal(noTokenErr(o.addr))
+	}
 	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now()}
 	if err := reg.reload(); err != nil {
 		log.Fatal(err)
@@ -105,7 +112,8 @@ func main() {
 	log.Printf("ringbearer listening on %s (%d servers)", o.addr, len(reg.list()))
 	srv := &http.Server{Handler: newMux(reg, newGuard(o.addr, o.allowHosts, token)), ReadHeaderTimeout: 10 * time.Second}
 	if o.tlsCert != "" {
-		// The alternative to -tls-*: keep the relay on loopback behind a reverse proxy that terminates TLS (and -allow-host its name).
+		// The alternative to -tls-*: a reverse proxy that terminates TLS, with -allow-host <its public name> and -token-file.
+		// shortcut: the certificate is loaded once, so a renewed one needs a restart; reload it per handshake (GetCertificate) if that hurts.
 		log.Fatal(srv.ServeTLS(ln, o.tlsCert, o.tlsKey))
 	}
 	log.Fatal(srv.Serve(ln))
@@ -252,6 +260,11 @@ func newMux(reg *registry, g *guard) http.Handler {
 		s := reg.get(r.PathValue("name"))
 		if s == nil {
 			http.NotFound(w, r)
+			return
+		}
+		// A JSON content type forces a CORS preflight on any cross-origin page; SDK clients always send it.
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); r.Method == http.MethodPost && (err != nil || mt != "application/json") {
+			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 			return
 		}
 		s.ServeHTTP(w, r)

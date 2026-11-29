@@ -29,7 +29,8 @@ type options struct {
 	addr, config, logs string // addr defaults to defaultAddr, the others are "" when absent
 	supervise          bool
 	allowHosts         []string
-	tokenEnv           string // name of the variable holding the token, never the token itself
+	tokenEnv           string // name of the variable holding the token, never the token itself; "" = defaultTokenEnv
+	tokenFile          string
 	tlsCert, tlsKey    string
 }
 
@@ -51,16 +52,25 @@ func parseArgs(args []string) (cmd string, o options, err error) {
 	fs.StringVar(&o.logs, "logs", "", "log directory (default: logs next to the executable in that layout, else <user cache dir>/ringbearer/logs)")
 	fs.BoolVar(&o.supervise, "supervise", false, "supervise the relay and restart it within ~1 s if it exits")
 	fs.BoolVar(&o.supervise, "watch", false, "alias of -supervise")
-	fs.Func("allow-host", "extra host name accepted in Host/Origin headers, e.g. behind a reverse proxy (repeatable)", func(v string) error {
+	fs.Func("allow-host", "extra host name accepted in Host/Origin headers, e.g. the public name behind a reverse proxy (repeatable; requires a token)", func(v string) error {
+		// An empty entry would match a missing Host (HTTP/1.0) and Origin "null" or file://.
+		if h := hostname(v); isWildcard(h) {
+			return fmt.Errorf("a host name is required, got %q", v)
+		}
 		o.allowHosts = append(o.allowHosts, v)
 		return nil
 	})
-	fs.StringVar(&o.tokenEnv, "token-env", defaultTokenEnv, "environment variable holding the access token; when it is set, every request except the dashboard page needs \"Authorization: Bearer <token>\"")
+	fs.StringVar(&o.tokenFile, "token-file", "", "file holding the access token (chmod 600 on Unix); every request except the dashboard page then needs \"Authorization: Bearer <token>\"")
+	fs.StringVar(&o.tokenEnv, "token-env", "", "environment variable holding the access token, for ad-hoc runs (default "+defaultTokenEnv+" when -token-file is absent); the relay removes it from the MCP servers' environment")
 	fs.StringVar(&o.tlsCert, "tls-cert", "", "TLS certificate file (with -tls-key): serve HTTPS")
 	fs.StringVar(&o.tlsKey, "tls-key", "", "TLS private key file (with -tls-cert)")
 	err = fs.Parse(args)
 	if err == nil && fs.NArg() > 0 {
 		fmt.Fprintf(&buf, "unexpected argument %q\n", fs.Arg(0))
+		err = errors.New("bad arguments")
+	}
+	if err == nil && o.tokenFile != "" && o.tokenEnv != "" {
+		buf.WriteString("-token-file and -token-env are exclusive\n")
 		err = errors.New("bad arguments")
 	}
 	if err != nil {
@@ -167,13 +177,16 @@ func logsFromArgs(args []string) (string, bool) {
 }
 
 // flagArgs is the flag part of the command line baked into the registration (absolute paths).
-// The token is never part of it, only the name of its variable.
+// The token is never part of it, only its file or the name of its variable.
 func flagArgs(o options, cfg, logs string) []string {
 	a := []string{"-addr", o.addr, "-config", cfg, "-logs", logs}
 	for _, h := range o.allowHosts {
 		a = append(a, "-allow-host", h)
 	}
-	if o.tokenEnv != defaultTokenEnv {
+	if o.tokenFile != "" {
+		a = append(a, "-token-file", o.tokenFile)
+	}
+	if o.tokenEnv != "" {
 		a = append(a, "-token-env", o.tokenEnv)
 	}
 	if o.tlsCert != "" {
@@ -183,6 +196,10 @@ func flagArgs(o options, cfg, logs string) []string {
 }
 
 func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
+	if o.tokenFile == "" && exposed(o) {
+		// Shell variables don't reach the Run key at next logon (without setx), nor systemd or launchd: the relay would refuse to start.
+		return fmt.Errorf("a relay reachable beyond this machine needs -token-file <path> once installed: an environment variable does not reach the service")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -200,9 +217,9 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 		return fmt.Errorf("registered, but nothing answers on %s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", baseURL(o), logs)
 	}
 	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: %s/\n  config:    %s\n  logs:      %s\n", baseURL(o), cfg, logs)
-	if os.Getenv(o.tokenEnv) != "" && probe(o) == http.StatusOK {
-		fmt.Printf("warning: %s is set here but the service runs without it, so no token is required.\n"+
-			"Make it reach the service (setx on Windows, ~/.config/environment.d/*.conf for systemd, launchctl setenv on macOS), then install again.\n", o.tokenEnv)
+	if name := tokenEnvName(o); o.tokenFile == "" && os.Getenv(name) != "" {
+		fmt.Printf("warning: the token in %s will not reach the service after the next logon or reboot, which will then run without one.\n"+
+			"Put it in a file and install again with -token-file <path>.\n", name)
 	}
 	return nil
 }

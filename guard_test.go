@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -162,17 +164,44 @@ func TestGuardBodyLimit(t *testing.T) {
 	// An initialize that would succeed but for its size.
 	body := strings.Replace(initBody, `"params":{`, `"params":{"pad":"`+strings.Repeat("x", maxBody)+`",`, 1)
 	resp, err := http.Post(base+"/servers/fake/mcp", "application/json", strings.NewReader(body))
-	if err == nil { // the server may also cut the connection while we still send
+	if err != nil {
+		t.Fatalf("connection cut instead of a 413: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("body over %d bytes: %d", maxBody, resp.StatusCode)
+	}
+}
+
+func TestGuardNoTokenMode(t *testing.T) {
+	base := guardedRelay(t, newGuard(defaultAddr, nil, ""))
+	// Without a token, X-Ringbearer still stops cross-site form posts to the admin API.
+	expect(t, base, adminReload, http.StatusForbidden)
+	expect(t, base, call{method: "POST", path: "/admin/servers/fake/stop"}, http.StatusForbidden)
+	// MCP POST: JSON only (forces a CORS preflight on cross-origin pages); media type parameters are fine.
+	for ct, want := range map[string]int{"text/plain": 415, "": 415, "application/x-www-form-urlencoded": 415, "Application/JSON; charset=utf-8": 200} {
+		resp, err := http.Post(base+"/servers/fake/mcp", ct, strings.NewReader(initBody))
+		if err != nil {
+			t.Fatal(err)
+		}
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Errorf("body over %d bytes: %d", maxBody, resp.StatusCode)
+		if resp.StatusCode != want {
+			t.Errorf("Content-Type %q: %d, want %d", ct, resp.StatusCode, want)
 		}
 	}
 }
 
+func TestBearerScheme(t *testing.T) {
+	base := guardedRelay(t, newGuard(defaultAddr, nil, "t0ken"))
+	for _, h := range []string{"bearer t0ken", "BEARER t0ken"} {
+		expect(t, base, with(adminStatus, "Authorization", h), http.StatusOK)
+	}
+	expect(t, base, with(adminStatus, "Authorization", "Basic t0ken"), http.StatusUnauthorized)
+}
+
 func TestCheckListen(t *testing.T) {
-	o := func(addr, cert, key string) options {
-		return options{addr: addr, tokenEnv: defaultTokenEnv, tlsCert: cert, tlsKey: key}
+	o := func(addr, cert, key string, hosts ...string) options {
+		return options{addr: addr, tlsCert: cert, tlsKey: key, allowHosts: hosts}
 	}
 	for _, c := range []struct {
 		o        options
@@ -186,8 +215,9 @@ func TestCheckListen(t *testing.T) {
 		{o("[::]:8802", "", ""), false, true},
 		{o(":8802", "", ""), false, true},
 		{o("192.168.1.5:8802", "", ""), false, true},
-		{o("myhost:8802", "", ""), false, true},
 		{o("0.0.0.0:8802", "", ""), true, false},
+		{o("127.0.0.1:8802", "", "", "relay.example"), false, true},
+		{o("127.0.0.1:8802", "", "", "relay.example"), true, false},
 		{o("127.0.0.1:8802", "/c.pem", ""), true, true},
 		{o("127.0.0.1:8802", "", "/k.pem"), false, true},
 		{o("127.0.0.1:8802", "/c.pem", "/k.pem"), false, false},
@@ -197,9 +227,43 @@ func TestCheckListen(t *testing.T) {
 		if (err != nil) != c.bad {
 			t.Errorf("%+v token=%v: %v", c.o, c.hasToken, err)
 		}
-		if err != nil && !c.hasToken && c.o.tlsCert == c.o.tlsKey && !strings.Contains(err.Error(), defaultTokenEnv) {
-			t.Errorf("message must name the variable: %v", err)
+		if err != nil && !c.hasToken && c.o.tlsCert == c.o.tlsKey && !strings.Contains(err.Error(), "-token-file") {
+			t.Errorf("message must point to -token-file: %v", err)
 		}
+	}
+	if !exposed(o("127.0.0.1:1", "", "", "relay.example")) || !exposed(o("0.0.0.0:1", "", "")) || exposed(o("127.0.0.1:1", "", "")) {
+		t.Error("exposed")
+	}
+}
+
+func TestLoadToken(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "tok")
+	os.WriteFile(f, []byte("  s3cr3t\r\n"), 0o600)
+	if tok, err := loadToken(options{tokenFile: f}); err != nil || tok != "s3cr3t" {
+		t.Errorf("token file: %q %v", tok, err)
+	}
+	os.WriteFile(f, []byte(" \n"), 0o600)
+	if _, err := loadToken(options{tokenFile: f}); err == nil {
+		t.Error("empty token file accepted")
+	}
+	if _, err := loadToken(options{tokenFile: filepath.Join(dir, "none")}); err == nil {
+		t.Error("missing token file accepted")
+	}
+	if runtime.GOOS != "windows" {
+		os.WriteFile(f, []byte("s3cr3t"), 0o600)
+		os.Chmod(f, 0o644)
+		if _, err := loadToken(options{tokenFile: f}); err == nil {
+			t.Error("group/world-readable token file accepted")
+		}
+	}
+	t.Setenv("RB_TEST_TOK", "e")
+	t.Setenv(defaultTokenEnv, "d")
+	if tok, _ := loadToken(options{tokenEnv: "RB_TEST_TOK"}); tok != "e" {
+		t.Errorf("-token-env: %q", tok)
+	}
+	if tok, _ := loadToken(options{}); tok != "d" {
+		t.Errorf("default variable: %q", tok)
 	}
 }
 
