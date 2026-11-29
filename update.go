@@ -66,7 +66,8 @@ func updateCmd(args []string) int {
 		// Windows locks a running exe against overwrite and delete, and this process runs from it.
 		// shortcut: the swap is left to the user; renaming the running exe away or a helper process would do it, both look like malware to an EDR.
 		task := ours && strings.HasPrefix(where, taskWhere)
-		// For cmd.exe: a Windows path cannot contain a double quote, so double quotes enclose any path.
+		// cmd /c makes the commands work from cmd.exe and PowerShell alike; a Windows path cannot contain a double quote,
+		// so double quotes enclose any path.
 		// shortcut: a path containing %NAME% of a defined variable would be expanded by cmd; no simple escape exists inside quotes.
 		swap := func(cmds ...string) {
 			if task {
@@ -79,12 +80,12 @@ func updateCmd(args []string) int {
 				fmt.Println("  schtasks /Run /TN ringbearer")
 			}
 		}
-		fmt.Printf("downloaded version %s and checked its sha256: %s\nWindows does not let a running program replace itself. To finish, in cmd.exe (not PowerShell):\n", ver, newExe)
+		fmt.Printf("downloaded version %s and checked its sha256: %s\nWindows does not let a running program replace itself. To finish, in a terminal:\n", ver, newExe)
 		// The copy keeps the current version to put back if the new one does not start.
-		swap(fmt.Sprintf("copy /Y \"%s\" \"%s\"", exe, oldExe(exe)), fmt.Sprintf("move /Y \"%s\" \"%s\"", newExe, exe))
+		swap(fmt.Sprintf("cmd /c copy /Y \"%s\" \"%s\"", exe, oldExe(exe)), fmt.Sprintf("cmd /c move /Y \"%s\" \"%s\"", newExe, exe))
 		fmt.Println("The move fails while another ringbearer process still runs from that file, such as the bridges of Claude Desktop: quit it first (from the tray).")
-		fmt.Println("If the new version does not start (see watch.log in the logs folder that `ringbearer status` shows), put the previous one back, in cmd.exe:")
-		swap(fmt.Sprintf("move /Y \"%s\" \"%s\"", oldExe(exe), exe))
+		fmt.Println("If the new version does not start (see watch.log in the logs folder that `ringbearer status` shows), put the previous one back:")
+		swap(fmt.Sprintf("cmd /c move /Y \"%s\" \"%s\"", oldExe(exe), exe))
 		return 0
 	}
 	if err := swapIn(exe, newExe); err != nil {
@@ -153,7 +154,8 @@ func swapIn(exe, newExe string) error {
 func checkRestarted(exe string, reg []string, ver string, wait time.Duration) error {
 	_, o, err := parseArgs(reg[1:])
 	if err != nil {
-		return err
+		// The binary is already replaced and the autostart restarted: still say how to go back.
+		return fmt.Errorf("%v\n%s", err, strings.TrimSuffix(putBack(exe), "\n"))
 	}
 	ok, seen := waitVersion(o, ver, wait)
 	if ok {
