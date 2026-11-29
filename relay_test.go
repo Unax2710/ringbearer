@@ -83,6 +83,11 @@ func fakeChild() {
 				time.Sleep(time.Duration(a.Arguments.Seconds * float64(time.Second)))
 				reply(id, map[string]any{"content": []any{map[string]any{"type": "text", "text": "finished after " + string(p["arguments"])}}})
 			}(m.ID, m.Params)
+		case "notify": // legacy notifications a listen stream must filter, the one it asked for last
+			for _, n := range []string{"notifications/message", "notifications/prompts/list_changed", "notifications/tools/list_changed"} {
+				send(map[string]any{"jsonrpc": "2.0", "method": n})
+			}
+			reply(m.ID, map[string]any{})
 		case "crash":
 			os.Exit(3)
 		case "notifications/cancelled":
@@ -549,6 +554,11 @@ func TestModernListen(t *testing.T) {
 	if ack := next(); str(ack["method"]) != "notifications/subscriptions/acknowledged" ||
 		string(ack["params"]) != `{"_meta":{"io.modelcontextprotocol/subscriptionId":"sub-1"},"notifications":{"toolsListChanged":true}}` {
 		t.Fatalf("first event must be the acknowledgement: %v", ack)
+	}
+	// The child's own notifications: only the requested type reaches the stream.
+	post(t, base, a, `{"jsonrpc":"2.0","id":4,"method":"notify"}`)
+	if e := next(); str(e["method"]) != "notifications/tools/list_changed" || string(e["params"]) != `{"_meta":{"io.modelcontextprotocol/subscriptionId":"sub-1"}}` {
+		t.Fatalf("only tools/list_changed expected: %v", e)
 	}
 	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":5,"method":"crash"}`); len(msgs) != 1 || msgs[0]["error"] == nil {
 		t.Fatalf("crash: error expected, got %v", msgs)
