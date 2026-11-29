@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +73,47 @@ func TestBaseURLAndFlagValue(t *testing.T) {
 	}
 	if _, ok := flagValue(args, "token-env"); ok {
 		t.Error("token-env should be absent")
+	}
+}
+
+func TestParseCodexListAndMatches(t *testing.T) {
+	raw := []byte(`[{"name":"x","transport":{"type":"stdio","command":"npx"}},
+	{"name":"a","transport":{"type":"streamable_http","url":"http://h/a","bearer_token_env_var":"TOK"}},
+	{"name":"b","transport":{"type":"streamable_http","url":"http://h/b","bearer_token_env_var":null}}]`)
+	m := parseCodexList(raw)
+	for _, c := range []struct {
+		name, url, tok string
+		want           bool
+	}{
+		{"a", "http://h/a", "TOK", true},
+		{"a", "http://h/a", "", false},        // token variable differs
+		{"a", "http://other/a", "TOK", false}, // URL differs
+		{"b", "http://h/b", "", true},
+		{"x", "http://h/x", "", false}, // stdio entry
+		{"missing", "u", "", false},
+	} {
+		if got := m[c.name].matches(c.url, c.tok); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+	if len(parseCodexList([]byte("not json"))) != 0 {
+		t.Error("garbage must give an empty list")
+	}
+}
+
+func TestClaudeConnected(t *testing.T) {
+	plain := "obsidian:\n  Scope: User config (available in all your projects)\n  Status: ok\n  Type: http\n  URL: http://h/o\n"
+	withAuth := plain + "  Headers:\n    Authorization: Bearer ${TOK}\n"
+	if !claudeConnected(plain, "http://h/o", "") || claudeConnected(plain, "http://h/o", "TOK") {
+		t.Error("plain entry")
+	}
+	if !claudeConnected(withAuth, "http://h/o", "TOK") || claudeConnected(withAuth, "http://h/o", "") || claudeConnected(withAuth, "http://h/o", "OTHER") {
+		t.Error("entry with header")
+	}
+	if claudeConnected(plain, "http://h/other", "") || claudeConnected(strings.Replace(plain, "User config", "Local config", 1), "http://h/o", "") {
+		t.Error("url or scope differs")
+	}
+	if claudeConnected(strings.Replace(plain, "Type: http", "Type: stdio", 1), "http://h/o", "") {
+		t.Error("stdio")
 	}
 }

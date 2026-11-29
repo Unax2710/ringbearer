@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net"
@@ -174,8 +175,30 @@ func codexAddArgs(name, url, tokenEnv string) []string {
 // connectCLI registers the servers through the client's own CLI: both Claude Code and Codex rewrite
 // their config files themselves, so we never edit them.
 func connectCLI(bin string, ri relayInfo, remove, dry bool) int {
+	_, lookErr := exec.LookPath(bin)
+	var codexList map[string]codexServer
+	if !remove && lookErr == nil && bin == "codex" {
+		out, _ := exec.Command("codex", "mcp", "list", "--json").Output()
+		codexList = parseCodexList(out) // unreadable list: nothing is skipped, everything is (re)added
+	}
 	var cmds [][]string
 	for _, n := range ri.names {
+		if !remove && lookErr == nil {
+			same, exists := false, false
+			if bin == "claude" {
+				out, err := exec.Command("claude", "mcp", "get", n).CombinedOutput()
+				same = err == nil && claudeConnected(string(out), ri.url(n), ri.tokenEnv)
+			} else {
+				same, exists = codexList[n].matches(ri.url(n), ri.tokenEnv), codexList[n].name != ""
+			}
+			if same {
+				fmt.Println("already connected:", n)
+				continue
+			}
+			if exists {
+				fmt.Printf("%s: replacing the existing entry; Codex drops its per-tool settings ([mcp_servers.%s.tools.*]).\n", n, n)
+			}
+		}
 		switch {
 		case remove && bin == "claude":
 			cmds = append(cmds, claudeRemoveArgs(n))
@@ -187,7 +210,6 @@ func connectCLI(bin string, ri relayInfo, remove, dry bool) int {
 			cmds = append(cmds, codexAddArgs(n, ri.url(n), ri.tokenEnv))
 		}
 	}
-	_, lookErr := exec.LookPath(bin)
 	if dry || lookErr != nil {
 		for _, c := range cmds {
 			fmt.Print(bin)
@@ -227,4 +249,52 @@ func connectCLI(bin string, ri relayInfo, remove, dry bool) int {
 		return 1
 	}
 	return 0
+}
+
+// codexServer is the part of an entry of `codex mcp list --json` that connect compares.
+type codexServer struct{ name, typ, url, bearer string }
+
+func (c codexServer) matches(url, tokenEnv string) bool {
+	return c.name != "" && c.typ == "streamable_http" && c.url == url && c.bearer == tokenEnv
+}
+
+func parseCodexList(raw []byte) map[string]codexServer {
+	var list []struct {
+		Name      string `json:"name"`
+		Transport struct {
+			Type   string `json:"type"`
+			URL    string `json:"url"`
+			Bearer string `json:"bearer_token_env_var"`
+		} `json:"transport"`
+	}
+	m := map[string]codexServer{}
+	if json.Unmarshal(raw, &list) != nil {
+		return m
+	}
+	for _, e := range list {
+		m[e.Name] = codexServer{e.Name, e.Transport.Type, e.Transport.URL, e.Transport.Bearer}
+	}
+	return m
+}
+
+// claudeConnected reads `claude mcp get <name>`: a user-scope http entry with this URL and,
+// when a token is expected, the Authorization header naming the same env var (none otherwise).
+func claudeConnected(out, url, tokenEnv string) bool {
+	var user, http, urlOK bool
+	for _, l := range strings.Split(out, "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(l), ":")
+		v = strings.TrimSpace(v)
+		switch k {
+		case "Scope":
+			user = strings.HasPrefix(v, "User")
+		case "Type":
+			http = v == "http"
+		case "URL":
+			urlOK = v == url
+		}
+	}
+	if tokenEnv == "" {
+		return user && http && urlOK && !strings.Contains(out, "Authorization")
+	}
+	return user && http && urlOK && strings.Contains(out, "Bearer ${"+tokenEnv+"}")
 }
