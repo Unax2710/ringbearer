@@ -37,5 +37,6 @@ Out of scope, by design:
 - One relay is one identity: run one relay per user or trust boundary, and run servers that need per-client context (roots, sampling, elicitation) directly in each client.
 - On Windows, `install` registers a per-user scheduled task named `ringbearer` (no administrator rights, visible in Task Scheduler). Security software on managed machines may flag any unsigned program that starts at logon: have it allowlisted by your IT team. Signed builds are planned.
 - `ringbearer update` and the install scripts check the downloaded archive against the release's `checksums.txt`. Both come from the same release, so this detects a corrupted download, not a compromised release or account; build attestations and signing are planned.
+- Release binaries are not code-signed or attested yet. Planned: GitHub artifact attestations once the repository is public, and Windows Authenticode signing through SignPath Foundation once the application is accepted. See [Verifying downloads and code signing](README.md#verifying-downloads-and-code-signing).
 
 See the [Security model](README.md#security-model) section of the README for details.

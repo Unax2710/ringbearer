@@ -112,6 +112,7 @@ func oldExe(exe string) string {
 
 // swapIn puts newExe in place of exe and keeps the current binary as oldExe(exe). The hard link leaves no moment
 // without exe, and running processes keep the old file.
+// shortcut: on a filesystem without hard links update aborts (nothing changed); fall back to a copy if someone hits it.
 func swapIn(exe, newExe string) error {
 	old := oldExe(exe)
 	os.Remove(old)

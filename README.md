@@ -150,7 +150,7 @@ Then start Claude Desktop again. The config file is `%APPDATA%\Claude\claude_des
 - `import desktop` adds each stdio entry of the Desktop file whose name `relay.json` does not have yet (same checks, `.bak` and atomic write as the dashboard). It skips `url` entries, entries that are already bridges, and names already in the relay, and says why for each. It never changes the Desktop file. `env` values are copied as they are: move secrets to `${VAR}` afterwards if you prefer. It is refused when the relay runs with `-read-only-config`.
 - `connect desktop` sets `mcpServers.<name>` to `{"command": "<path of ringbearer>", "args": ["bridge", ..., "<name>"]}` for each enabled server, with the relay's `-addr`, `-tls-cert` and `-token-file` when they are not the defaults. The path is that of the installed relay. Other keys and servers are kept, in their order. The file as it was before the first run is kept as `claude_desktop_config.json.bak` (later runs do not replace it). When it replaces a different entry with the same name, it prints that entry's command and its number of arguments (arguments, `env` values and URLs may hold secrets: see the `.bak`).
 - **Token:** Claude Desktop passes only a few of its environment variables to its servers, so a relay that reads its token from a variable (`-token-env`, `RINGBEARER_TOKEN`) cannot be reached that way: `connect desktop` refuses. Install the relay with `-token-file <path>`; the bridge reads the same file. The token is never written into the Desktop file. `-only`, `-remove` (bridge entries only) and `-dry-run` work as for the other clients.
-- **Another machine:** the bridge refuses to send a token over plain HTTP to an address that is not loopback: give it the relay's certificate with `-tls-cert` (the relay then serves HTTPS with that certificate), or run it on the relay's machine. A relay behind a reverse proxy with a public certificate is not supported by the bridge (it pins the relay's own certificate and dials the relay's own address); the dashboard does not offer the bridge snippets there. Clients that speak Streamable HTTP can use the proxy's URL.
+- **Another machine:** the bridge refuses to send a token over plain HTTP to an address that is not on its own machine (loopback or one of the machine's own addresses are fine): give it the relay's certificate with `-tls-cert` (the relay then serves HTTPS with that certificate), or run it on the relay's machine. A relay behind a reverse proxy with a public certificate is not supported by the bridge (it pins the relay's own certificate and dials the relay's own address); the dashboard does not offer the bridge snippets there. Clients that speak Streamable HTTP can use the proxy's URL.
 - The bridge re-opens its relay session by itself when the relay restarts (update, crash, sleep). A request sent while the relay is down waits up to 30 s, then gets an error; the Desktop session stays up. A request already running when the relay goes down gets an error and is not sent again (a tool call could run twice). A server removed or disabled in `relay.json` answers each request with an error right away.
 - Memory per bridge, measured on a GitHub Windows runner: about 2 MB private working set (Task Manager's "Memory" column) and 10 MB working set (the dashboard's measure, which also counts the program's pages shared with the relay and the other bridges). On a Windows 11 workstation with endpoint security, the working set was 19 MB. Windows also reports about 45 MB committed, of which 32 MB is a buffer of Go's crypto package that is reserved but never touched. A duplicate Node.js or Python server usually takes far more.
 - Logs go to stderr, which Claude Desktop keeps in its own MCP log files.
@@ -341,6 +341,30 @@ ringbearer can start any command written in its config, and the dashboard can ed
 - **Servers that need per-client context are not a fit.** A shared child cannot know which client a request comes from, so client capabilities `roots`, `sampling` and `elicitation` are not offered to it, and its requests for them are refused. Run such servers directly in each client.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Verifying downloads and code signing
+
+**Today, release binaries are not code-signed and have no build attestation.** What you can check is integrity: every release archive is listed with its SHA-256 in the release's `checksums.txt` (the install scripts and `ringbearer update` check it for you). To check a manual download, put the archive and `checksums.txt` in one folder:
+
+```sh
+sha256sum -c checksums.txt --ignore-missing          # Linux
+shasum -a 256 -c checksums.txt 2>&1 | grep ': OK$'   # macOS: the line of your archive must say OK
+```
+
+```powershell
+(Get-FileHash .\ringbearer_0.1.0-rc2_windows_amd64.zip -Algorithm SHA256).Hash   # compare with its line in checksums.txt
+```
+
+`checksums.txt` comes from the same release as the archives, so a match only proves the download is not corrupted. It does not protect against a compromised release or account.
+
+Planned:
+
+- **GitHub artifact attestations** (Sigstore build provenance) as soon as the repository is public. You will then be able to check that an archive was built by this repository's release workflow with `gh attestation verify <file> --repo Unax2710/ringbearer`.
+- **Windows Authenticode signing through [SignPath Foundation](https://signpath.org)** (free code signing for open source), once the application is accepted. Signed releases will then say "Free code signing provided by SignPath.io, certificate by SignPath Foundation", and a `CODE_SIGNING_POLICY.md` will describe who can approve signing.
+
+**Windows SmartScreen** may warn the first time you run an unsigned `ringbearer.exe`: choose **More info**, then **Run anyway**, if you trust the file you checked. Even signed programs only stop getting this warning once they have built up reputation over time.
+
+**Managed or corporate machines:** endpoint security (EDR, antivirus) may block or quarantine any unsigned program that starts at logon. Prefer the manual archive install there, and ask your IT team to allowlist ringbearer (by path or file hash today, by certificate once releases are signed). Never try to bypass endpoint security.
 
 ## Limitations and FAQ
 
