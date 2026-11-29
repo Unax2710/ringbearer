@@ -1,10 +1,23 @@
-# Minimal stdio MCP server for the install smoke test: python3 is preinstalled on every runner, no network needed.
+# Minimal stdio MCP server for the CI smoke and SDK tests: python3 is preinstalled on every runner, no network needed.
+# One tool, echo, so SDK clients can list and call a valid tool.
 import json, sys
+
+ECHO = {"name": "echo", "description": "Returns its text", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}
 
 for line in sys.stdin:
     m = json.loads(line)
     if "id" not in m:
         continue
-    res = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "smoke", "version": "1"}} \
-        if m["method"] == "initialize" else {"tools": []} if m["method"] == "tools/list" else {}
+    method = m.get("method")
+    if method == "initialize":
+        res = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "smoke", "version": "1"}}
+    elif method == "tools/list":
+        res = {"tools": [ECHO]}
+    elif method == "tools/call":
+        res = {"content": [{"type": "text", "text": str(m.get("params", {}).get("arguments", {}).get("text", ""))}]}
+    elif method == "ping":
+        res = {}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "unknown method"}}), flush=True)
+        continue
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": res}), flush=True)

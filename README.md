@@ -113,6 +113,33 @@ Then restart your Claude Code / Codex session, and check with `claude mcp list` 
 
 Remove the per-session copies of these servers from your client config, or you will still have them running alongside the shared ones.
 
+### Works with
+
+ringbearer speaks plain MCP, so any MCP client can use it. The dashboard's **Connect a client** button shows the exact snippet for each client below, with your real URLs (open `http://127.0.0.1:8802/#connect` to go straight there).
+
+| Client | Transport | How to connect |
+|---|---|---|
+| Claude Code | Streamable HTTP | `ringbearer connect claude`, or `claude mcp add --transport http -s user <name> <url>` ([docs](https://code.claude.com/docs/en/mcp)) |
+| Codex | Streamable HTTP | `ringbearer connect codex`, or `codex mcp add <name> --url <url>` ([docs](https://developers.openai.com/codex/mcp)) |
+| Claude Desktop | stdio, through `ringbearer bridge` | `ringbearer connect desktop` (Desktop only starts local programs) ([docs](https://modelcontextprotocol.io/docs/develop/connect-local-servers)) |
+| Cursor | Streamable HTTP | `~/.cursor/mcp.json`: `"url"` ([docs](https://cursor.com/docs/context/mcp)) |
+| VS Code (Copilot) | Streamable HTTP | `mcp.json`: `"servers"`, `"type": "http"`, `"url"` ([docs](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration)) |
+| Windsurf | Streamable HTTP | `mcp_config.json`: `"serverUrl"` ([docs](https://docs.devin.ai/windsurf/plugins/cascade/mcp)) |
+| Gemini CLI | Streamable HTTP | `~/.gemini/settings.json`: `"httpUrl"` (`"url"` means SSE there) ([docs](https://geminicli.com/docs/tools/mcp-server/)) |
+| Zed | Streamable HTTP, or the bridge with a token | `settings.json`: `"context_servers"`, `"url"` ([docs](https://zed.dev/docs/ai/mcp)) |
+| Cline | Streamable HTTP | `"type": "streamableHttp"`, `"url"` (without `type` it assumes SSE) ([docs](https://docs.cline.bot/mcp/configuring-mcp-servers)) |
+| Continue, Goose, OpenCode, LM Studio | Streamable HTTP, or the bridge | see their MCP docs: [Continue](https://docs.continue.dev/customize/deep-dives/mcp), [Goose](https://goose-docs.ai/docs/getting-started/using-extensions), [OpenCode](https://opencode.ai/docs/mcp-servers/), [LM Studio](https://lmstudio.ai/docs/app/mcp) |
+| Any stdio-only client | stdio | command `ringbearer bridge <name>` |
+| Clients that only speak the old HTTP+SSE transport (2024-11-05) | HTTP+SSE | `http://127.0.0.1:8802/servers/<name>/sse` |
+
+`<url>` is `http://127.0.0.1:8802/servers/<name>/mcp`. With a token, clients send `Authorization: Bearer <token>`; the snippets read it from the `RINGBEARER_TOKEN` environment variable of the client (`${RINGBEARER_TOKEN}`, `${env:RINGBEARER_TOKEN}` or `bearer_token_env_var`, depending on the client), never from the file itself. The bridge reads `RINGBEARER_TOKEN` from its own environment, or takes `-token-file`.
+
+CI connects to a real relay with the official MCP SDK clients that most apps embed: the TypeScript SDK (Streamable HTTP and SSE) and the Python SDK (Streamable HTTP with `initialize` and with the 2026-07-28 `server/discover`, and SSE), each doing a handshake, `tools/list` and `tools/call`.
+
+**Not supported: cloud web apps** such as claude.ai or ChatGPT connectors. They reach MCP servers from the vendor's cloud, not from your machine, so they need a public HTTPS URL with OAuth. ringbearer is a local relay with a bearer token: putting it on the internet would expose every server it runs, with your credentials. It does not implement OAuth.
+
+**Legacy SSE.** `/servers/<name>/sse` serves the HTTP+SSE transport of protocol 2024-11-05: `GET` opens an event stream whose first `endpoint` event gives the URL to `POST` messages to, and the replies come back on the stream. It uses the same shared server, sessions and access checks as `/mcp`. Prefer `/mcp` whenever the client supports it.
+
 ## Configuration
 
 ### Where the files are
@@ -206,6 +233,8 @@ Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 - **Header**: health, relay uptime, relay RAM, total sessions, and buttons for **Relay log**, **Reload config** and **Add server**.
 - **One card per server**: state (running, idle, starting, crashed, stopped), sessions, requests in flight, calls, restarts, uptime, and RAM and CPU of the server's whole process tree with a 5-minute history. Buttons: **Restart**, **Stop**, **Start**.
 - **Details panel** (click a server name): its MCP endpoint URL with a copy button, the last exit, calls per method, and a live tail of its log.
+- **Activity**: who calls what, live. Each request shows its time, client (Claude Code, Codex, ... with a stable color), server, tool, prompt or resource, duration and status (`ok`, `error <code>`, `tool error`, `cancelled`). Filter by client and by server; a summary gives calls, errors and share per client since the relay started. The client is the `clientInfo` name the client sends (through the bridge too, which passes on the real client's `initialize`), else its `User-Agent`. Arguments and results are never recorded, and a resource URI loses its user info and query. The relay keeps the last 500 calls in memory only (`GET /admin/calls?since=<seq>`), and per-client counters per server in `/admin/status`.
+- **Connect a client**: the configuration snippet or command for each client, with this relay's real URLs (see [Works with](#works-with)).
 - **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Names added from the dashboard are 1 to 64 characters among `A-Z a-z 0-9 . _ -` (starting with a letter or digit) and unique regardless of case; `relay` is reserved.
 - **Saving** rewrites `relay.json` atomically, keeps the previous version as `relay.json.bak`, and refuses a file the relay could not load. Keys come out sorted, and keys the dashboard does not know are kept. On Unix, both files are `0600` after an edit. A `relay.json` that is a symlink stays one: the target is replaced, and the `.bak` goes next to the target.
 - **Secrets in the form**: `command` and `args` are returned in clear, so put secrets in `env` as `${VAR}` references. An environment value is shown only if it is exactly one `${VAR}`; any other value is never sent back by the API: it shows as `•••• (unchanged)` and is kept if you leave it empty. This hides values from casual viewing, but it is not a barrier against someone who can edit the config (they can change the command). The real barrier is the access checks: a token when the relay is exposed, and `-read-only-config` if you want the dashboard to stay read-only.
