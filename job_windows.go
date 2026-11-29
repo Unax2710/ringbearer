@@ -155,3 +155,6 @@ func relayMemory() uint64 {
 	h, _ := syscall.GetCurrentProcess()
 	return handleMemory(h)
 }
+
+// superviseAttr: same as for servers; the Job handles the tree.
+func superviseAttr(cmd *exec.Cmd) { hideWindow(cmd) }

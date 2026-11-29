@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build unix && !linux && !darwin
 
 package main
 
@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-func hideWindow(*exec.Cmd) {}
-
-// shortcut: outside Windows only the direct process is killed and RAM/CPU is not measured;
-// use a process group (Setpgid) and /proc if the relay serves on Linux.
+// shortcut: other Unixes (freebsd...) kill only the direct child and report no RAM/CPU; port the linux/darwin code if needed.
 type job struct{ p *os.Process }
+
+func hideWindow(*exec.Cmd)    {}
+func superviseAttr(*exec.Cmd) {}
 
 func attachJob(p *os.Process) *job { return &job{p: p} }
 
