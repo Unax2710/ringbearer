@@ -360,7 +360,7 @@ shasum -a 256 -c checksums.txt 2>&1 | grep ': OK$'   # macOS: the line of your a
 **Build attestations (v0.1.0 and later):** each archive and `checksums.txt` carries a GitHub artifact attestation (Sigstore build provenance) proving it was built by this repository's [release workflow](.github/workflows/release.yml) from the tagged commit. Check one with the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify ringbearer_0.1.0_windows_amd64.zip --repo Unax2710/ringbearer
+gh attestation verify ringbearer_0.1.0_windows_amd64.zip --repo Unax2710/ringbearer \n  --signer-workflow Unax2710/ringbearer/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
 Planned:

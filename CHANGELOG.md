@@ -43,4 +43,5 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
+[0.1.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.1.0
 [0.1.0-rc2]: https://github.com/Unax2710/ringbearer/releases/tag/v0.1.0-rc2
