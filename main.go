@@ -1,6 +1,6 @@
-// mcp-relay héberge UNE copie de chaque serveur MCP stdio et l'expose en Streamable HTTP
-// sur /servers/<nom>/mcp. Chaque serveur vit dans son propre processus, redémarre seul
-// s'il plante, et garde son journal dans <logs>/<nom>.log. Interface d'état sur /.
+// ringbearer hosts ONE copy of each stdio MCP server and exposes it over Streamable HTTP
+// at /servers/<name>/mcp. Each server lives in its own process, restarts by itself
+// if it crashes, and keeps its log in <logs>/<name>.log. Status UI at /.
 package main
 
 import (
@@ -34,10 +34,10 @@ type serverDef struct {
 }
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8802", "adresse d'écoute")
-	cfgPath := flag.String("config", "relay.json", "configuration (même format mcpServers que mcp-proxy)")
-	logDir := flag.String("logs", "logs", "dossier des journaux")
-	watch := flag.Bool("watch", false, "surveille le relais et le relance en ~1 s s'il s'arrête")
+	addr := flag.String("addr", "127.0.0.1:8802", "listen address")
+	cfgPath := flag.String("config", "relay.json", "configuration (same mcpServers format as mcp-proxy)")
+	logDir := flag.String("logs", "logs", "log directory")
+	watch := flag.Bool("watch", false, "watch the relay and restart it within ~1 s if it exits")
 	flag.Parse()
 
 	if err := os.MkdirAll(*logDir, 0o755); err != nil {
@@ -48,10 +48,10 @@ func main() {
 		watchRelay()
 		return
 	}
-	// Fichier en premier : MultiWriter s'arrête à la première erreur, et un exe sans console n'a pas de stderr valide.
+	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(*logDir, "relay.log")), os.Stderr))
 
-	// Écouter avant de lancer les enfants : un port déjà pris ne doit pas laisser de processus orphelins.
+	// Listen before starting the children: a port already in use must not leave orphan processes.
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatal(err)
@@ -61,15 +61,15 @@ func main() {
 		log.Fatal(err)
 	}
 	go reg.watch()
-	log.Printf("mcp-relay écoute sur %s (%d serveurs)", *addr, len(reg.list()))
+	log.Printf("ringbearer listening on %s (%d servers)", *addr, len(reg.list()))
 	srv := &http.Server{Handler: newMux(reg), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.Serve(ln))
 }
 
-// watchRelay relance le relais en ~1 s s'il s'arrête : une tâche planifiée ne relance qu'une fois par
-// minute, au-delà de la fenêtre de reconnexion de Claude Code (~30 s), et les sessions perdraient leurs MCP.
-// Pour mettre à jour l'exe : le renommer (Windows l'autorise même en cours d'exécution), copier le nouveau,
-// puis tuer le relais (pas ce superviseur) : il repart sur le nouveau fichier.
+// watchRelay restarts the relay within ~1 s if it exits: a scheduled task only restarts once per
+// minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
+// To update the exe: rename it (Windows allows this even while running), copy the new one,
+// then kill the relay (not this supervisor): it restarts on the new file.
 func watchRelay() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -86,23 +86,23 @@ func watchRelay() {
 		cmd := exec.Command(exe, args...)
 		hideWindow(cmd)
 		if err := cmd.Start(); err != nil {
-			log.Printf("relais impossible à lancer : %v", err)
+			log.Printf("cannot start relay: %v", err)
 		} else {
-			j := attachJob(cmd.Process) // le relais (et ses serveurs) meurent avec ce superviseur
-			log.Printf("relais lancé, pid %d", cmd.Process.Pid)
+			j := attachJob(cmd.Process) // the relay (and its servers) die with this supervisor
+			log.Printf("relay started, pid %d", cmd.Process.Pid)
 			err := cmd.Wait()
 			j.kill()
-			log.Printf("relais arrêté : %s", exitText(err))
+			log.Printf("relay stopped: %s", exitText(err))
 		}
 		if time.Since(started) < 10*time.Second {
-			time.Sleep(5 * time.Second) // plantage au démarrage (port pris, config illisible) : ne pas boucler à vide
+			time.Sleep(5 * time.Second) // crash at startup (port in use, unreadable config): don't spin
 		} else {
 			time.Sleep(time.Second)
 		}
 	}
 }
 
-// registry tient la liste des serveurs et la recharge quand le fichier de config change.
+// registry holds the server list and reloads it when the config file changes.
 type registry struct {
 	cfgPath, logDir string
 	started         time.Time
@@ -138,10 +138,10 @@ func readConfig(path string) (map[string]serverDef, error) {
 		McpServers map[string]serverDef `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, fmt.Errorf("%s : %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if cfg.McpServers == nil {
-		return nil, fmt.Errorf("%s : section mcpServers absente", path)
+		return nil, fmt.Errorf("%s: mcpServers section missing", path)
 	}
 	defs := map[string]serverDef{}
 	for name, def := range cfg.McpServers {
@@ -152,8 +152,8 @@ func readConfig(path string) (map[string]serverDef, error) {
 	return defs, nil
 }
 
-// reload applique la config : seuls les serveurs ajoutés, retirés ou modifiés sont touchés.
-// Une config illisible (ex. fichier en cours d'enregistrement) ne change rien.
+// reload applies the config: only added, removed or modified servers are touched.
+// An unreadable config (e.g. file being saved) changes nothing.
 func (g *registry) reload() error {
 	st, statErr := os.Stat(g.cfgPath)
 	defs, err := readConfig(g.cfgPath)
@@ -163,12 +163,12 @@ func (g *registry) reload() error {
 		g.modTime = st.ModTime()
 	}
 	if err != nil {
-		log.Printf("config ignorée, rien n'est changé : %v", err)
+		log.Printf("config ignored, nothing changed: %v", err)
 		return err
 	}
 	for name, s := range g.servers {
 		if _, ok := defs[name]; !ok {
-			s.event("retiré de la config")
+			s.event("removed from config")
 			s.stop()
 			delete(g.servers, name)
 		}
@@ -176,7 +176,7 @@ func (g *registry) reload() error {
 	for name, def := range defs {
 		if s, ok := g.servers[name]; ok {
 			if s.setDef(def) && !s.isStopped() {
-				s.event("config modifiée")
+				s.event("config changed")
 				s.restart()
 			}
 			continue
@@ -197,7 +197,7 @@ func (g *registry) watch() {
 		changed := err == nil && !st.ModTime().Equal(g.modTime)
 		g.mu.RUnlock()
 		if changed {
-			log.Printf("config modifiée sur disque, rechargement")
+			log.Printf("config changed on disk, reloading")
 			g.reload()
 		}
 	}
@@ -275,7 +275,7 @@ func newMux(reg *registry) http.Handler {
 	return localOnly(mux)
 }
 
-// tailLines renvoie les n dernières lignes d'un fichier (lecture des 256 derniers Ko au plus).
+// tailLines returns the last n lines of a file (reads at most the last 256 KB).
 func tailLines(path string, n int) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -294,13 +294,13 @@ func tailLines(path string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// localOnly refuse les requêtes venues d'une page web d'un autre site (DNS rebinding, exigé par la spec MCP).
+// localOnly rejects requests coming from a web page on another site (DNS rebinding, required by the MCP spec).
 func localOnly(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if o := r.Header.Get("Origin"); o != "" {
 			u, err := url.Parse(o)
 			if err != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
-				http.Error(w, "origine refusée", http.StatusForbidden)
+				http.Error(w, "origin refused", http.StatusForbidden)
 				return
 			}
 		}

@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Le binaire de test sert aussi de faux serveur MCP stdio (RELAY_FAKE_CHILD=1).
+// The test binary also serves as a fake stdio MCP server (RELAY_FAKE_CHILD=1).
 func TestMain(m *testing.M) {
 	if os.Getenv("RELAY_FAKE_CHILD") == "1" {
 		fakeChild()
@@ -59,7 +59,7 @@ func fakeChild() {
 			reply(m.ID, map[string]any{"inits": inits, "sawRoots": sawRoots, "cancelled": cancelled, "pid": os.Getpid()})
 		case "skills/list":
 			reply(m.ID, map[string]any{"skills": []any{map[string]any{"name": "demo"}}})
-		case "echo": // attend params.ms, envoie une progression si un jeton est fourni, renvoie params.value
+		case "echo": // waits params.ms, sends progress if a token is provided, returns params.value
 			go func(id json.RawMessage, p map[string]json.RawMessage) {
 				var meta map[string]json.RawMessage
 				json.Unmarshal(p["_meta"], &meta)
@@ -72,7 +72,7 @@ func fakeChild() {
 				reply(id, map[string]any{"value": p["value"]})
 			}(m.ID, m.Params)
 		case "tools/list":
-			reply(m.ID, map[string]any{"tools": []any{map[string]any{"name": "sleep", "description": "Attend N secondes puis répond",
+			reply(m.ID, map[string]any{"tools": []any{map[string]any{"name": "sleep", "description": "Waits N seconds then replies",
 				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"seconds": map[string]any{"type": "number"}}, "required": []string{"seconds"}}}}})
 		case "tools/call":
 			go func(id json.RawMessage, p map[string]json.RawMessage) {
@@ -81,7 +81,7 @@ func fakeChild() {
 				}
 				json.Unmarshal(mustJSON(p), &a)
 				time.Sleep(time.Duration(a.Arguments.Seconds * float64(time.Second)))
-				reply(id, map[string]any{"content": []any{map[string]any{"type": "text", "text": "terminé après " + string(p["arguments"])}}})
+				reply(id, map[string]any{"content": []any{map[string]any{"type": "text", "text": "finished after " + string(p["arguments"])}}})
 			}(m.ID, m.Params)
 		case "crash":
 			os.Exit(3)
@@ -150,7 +150,7 @@ func newSession(t *testing.T, base string) string {
 	t.Helper()
 	msgs, sess := post(t, base, "", initBody)
 	if sess == "" || len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), "io.modelcontextprotocol/skills") {
-		t.Fatalf("initialize : session %q, réponse %v", sess, msgs)
+		t.Fatalf("initialize: session %q, reply %v", sess, msgs)
 	}
 	return sess
 }
@@ -171,13 +171,13 @@ func TestSharedChild(t *testing.T) {
 	base := newTestRelay(t)
 	a, b := newSession(t, base), newSession(t, base)
 	if a == b {
-		t.Fatal("deux sessions avec le même id")
+		t.Fatal("two sessions with the same id")
 	}
 	if st := childState(t, base, a); st.Inits != 1 || st.SawRoots {
-		t.Fatalf("l'enfant doit être initialisé une fois, sans roots : %+v", st)
+		t.Fatalf("the child must be initialized once, without roots: %+v", st)
 	}
 
-	// Même id 1 dans deux sessions en même temps : chacune reçoit sa propre réponse.
+	// Same id 1 in two sessions at once: each gets its own reply.
 	var wg sync.WaitGroup
 	for sess, v := range map[string]string{a: "A", b: "B"} {
 		wg.Add(1)
@@ -192,18 +192,18 @@ func TestSharedChild(t *testing.T) {
 	}
 	wg.Wait()
 
-	// Méthode inconnue du relais : transmise telle quelle.
+	// Method unknown to the relay: forwarded as is.
 	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":2,"method":"skills/list"}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), "demo") {
-		t.Fatalf("skills/list : %v", msgs)
+		t.Fatalf("skills/list: %v", msgs)
 	}
 
-	// Jeton de progression rendu au client sous sa forme d'origine.
+	// Progress token returned to the client in its original form.
 	msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":3,"method":"echo","params":{"_meta":{"progressToken":"tok"},"value":"p"}}`)
 	if len(msgs) != 2 || !strings.Contains(string(msgs[0]["params"]), `"progressToken":"tok"`) || string(msgs[1]["id"]) != "3" {
 		t.Fatalf("progression : %v", msgs)
 	}
 
-	// L'annulation de la requête 4 de A ne touche pas la requête 4 de B.
+	// Cancelling A's request 4 does not affect B's request 4.
 	done := make(chan []rpcMsg)
 	go func() {
 		m, _ := post(t, base, a, `{"jsonrpc":"2.0","id":4,"method":"echo","params":{"value":"long","ms":1500}}`)
@@ -212,10 +212,10 @@ func TestSharedChild(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	post(t, base, a, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":4}}`)
 	if msgs, _ := post(t, base, b, `{"jsonrpc":"2.0","id":4,"method":"echo","params":{"value":"court"}}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), "court") {
-		t.Fatalf("requête 4 de B : %v", msgs)
+		t.Fatalf("B's request 4: %v", msgs)
 	}
 	if st := childState(t, base, b); st.Cancelled != 1 {
-		t.Fatalf("une annulation attendue côté enfant : %+v", st)
+		t.Fatalf("one cancellation expected on the child side: %+v", st)
 	}
 	<-done
 }
@@ -224,7 +224,7 @@ func TestCrashRestart(t *testing.T) {
 	base := newTestRelay(t)
 	a := newSession(t, base)
 
-	// Flux GET de la session, pour recevoir list_changed après la relance.
+	// The session's GET stream, to receive list_changed after the restart.
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	events := make(chan string, 8)
@@ -245,19 +245,19 @@ func TestCrashRestart(t *testing.T) {
 
 	pid1 := childState(t, base, a).Pid
 	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":5,"method":"crash"}`); len(msgs) != 1 || msgs[0]["error"] == nil {
-		t.Fatalf("crash : erreur attendue, reçu %v", msgs)
+		t.Fatalf("crash: error expected, got %v", msgs)
 	}
-	// Même session, sans nouvel initialize : la requête attend le nouvel enfant.
+	// Same session, no new initialize: the request waits for the new child.
 	if st := childState(t, base, a); st.Pid == pid1 || st.Inits != 1 {
-		t.Fatalf("nouvel enfant initialisé une fois attendu : pid %d -> %+v", pid1, st)
+		t.Fatalf("new child expected to be initialized once: pid %d -> %+v", pid1, st)
 	}
 	select {
 	case e := <-events:
 		if !strings.Contains(e, "notifications/tools/list_changed") {
-			t.Fatalf("événement inattendu : %s", e)
+			t.Fatalf("unexpected event: %s", e)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("list_changed non reçu après la relance")
+		t.Fatal("list_changed not received after the restart")
 	}
 }
 
@@ -266,13 +266,13 @@ func TestAdminStopStart(t *testing.T) {
 	a := newSession(t, base)
 	http.Post(base+"/admin/servers/fake/stop", "", nil)
 	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":6,"method":"state"}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["error"]), "maintenance") {
-		t.Fatalf("serveur arrêté : erreur attendue, reçu %v", msgs)
+		t.Fatalf("server stopped: error expected, got %v", msgs)
 	}
 	http.Post(base+"/admin/servers/fake/start", "", nil)
 	if st := childState(t, base, a); st.Inits != 1 {
-		t.Fatalf("après start : %+v", st)
+		t.Fatalf("after start: %+v", st)
 	}
-	// Une autre origine que localhost est refusée.
+	// Any origin other than localhost is refused.
 	req, _ := http.NewRequest("POST", base+"/admin/servers/fake/stop", nil)
 	req.Header.Set("Origin", "https://exemple.com")
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusForbidden {
@@ -305,7 +305,7 @@ func TestReload(t *testing.T) {
 		}
 	}
 	write(`{"mcpServers":{"a":` + def("1") + `,"b":` + def("1") + `}}`)
-	// Journaux hors de t.TempDir : Windows refuse de supprimer un fichier encore ouvert par le relais.
+	// Logs outside t.TempDir: Windows refuses to delete a file still open by the relay.
 	logDir, _ := os.MkdirTemp("", "relay-test-logs")
 	reg := &registry{cfgPath: cfg, logDir: logDir, servers: map[string]*server{}}
 	if err := reg.reload(); err != nil {
@@ -318,7 +318,7 @@ func TestReload(t *testing.T) {
 	})
 	pidA, pidB := waitPid(t, reg.get("a"), 0), waitPid(t, reg.get("b"), 0)
 
-	// a modifié, b inchangé, c ajouté : seul a est relancé.
+	// a modified, b unchanged, c added: only a is restarted.
 	write(`{"mcpServers":{"a":` + def("2") + `,"b":` + def("1") + `,"c":` + def("1") + `}}`)
 	if err := reg.reload(); err != nil {
 		t.Fatal(err)
@@ -326,19 +326,19 @@ func TestReload(t *testing.T) {
 	waitPid(t, reg.get("a"), pidA)
 	waitPid(t, reg.get("c"), 0)
 	if pid := reg.get("b").status().Pid; pid != pidB {
-		t.Fatalf("b ne devait pas redémarrer : %d -> %d", pidB, pid)
+		t.Fatalf("b must not restart: %d -> %d", pidB, pid)
 	}
 
-	// Fichier illisible (enregistrement en cours) : rien ne change.
+	// Unreadable file (save in progress): nothing changes.
 	write(`{"mcpServers":{"a":`)
 	if reg.reload() == nil || len(reg.list()) != 3 {
-		t.Fatalf("config invalide acceptée : %d serveurs", len(reg.list()))
+		t.Fatalf("invalid config accepted: %d servers", len(reg.list()))
 	}
 
-	// c retiré, ou désactivé : il disparaît.
+	// c removed or disabled: it disappears.
 	write(`{"mcpServers":{"a":` + def("2") + `,"b":` + def("1") + `,"c":{"command":"x","enabled":false}}}`)
 	if err := reg.reload(); err != nil || reg.get("c") != nil || len(reg.list()) != 2 {
-		t.Fatalf("c aurait dû être retiré : %v %d", err, len(reg.list()))
+		t.Fatalf("c should have been removed: %v %d", err, len(reg.list()))
 	}
 }
 
@@ -349,6 +349,6 @@ func TestBuildCmdEnv(t *testing.T) {
 		t.Fatalf("substitution : %v %v", err, cmd)
 	}
 	if _, err := buildCmd(serverDef{Command: "node", Env: map[string]string{"K": "${RELAY_TEST_ABSENTE}"}}); err == nil || !strings.Contains(err.Error(), "RELAY_TEST_ABSENTE") {
-		t.Fatalf("variable absente : erreur attendue, reçu %v", err)
+		t.Fatalf("missing variable: error expected, got %v", err)
 	}
 }

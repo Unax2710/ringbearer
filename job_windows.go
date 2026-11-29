@@ -22,7 +22,7 @@ var (
 	procGetProcessMemoryInfo      = kernel32.NewProc("K32GetProcessMemoryInfo")
 )
 
-// JOBOBJECT_EXTENDED_LIMIT_INFORMATION (l'alignement Go correspond à celui du C sur amd64).
+// JOBOBJECT_EXTENDED_LIMIT_INFORMATION (Go alignment matches C on amd64).
 type jobLimits struct {
 	PerProcessUserTimeLimit int64
 	PerJobUserTimeLimit     int64
@@ -63,24 +63,24 @@ const (
 	processQueryLimitedAndVMRead        = 0x1000 | 0x0010
 )
 
-// hideWindow évite qu'un enfant console (node, dotnet) ouvre une fenêtre quand le relais tourne sans console.
+// hideWindow stops a console child (node, dotnet) from opening a window when the relay runs without a console.
 func hideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow, HideWindow: true}
 }
 
-// job regroupe l'enfant et ses descendants : tuer le job tue tout l'arbre (npx -> cmd -> node),
-// et si le relais meurt, Windows ferme le job et tue les enfants avec lui.
+// job groups the child and its descendants: killing the job kills the whole tree (npx -> cmd -> node),
+// and if the relay dies, Windows closes the job and kills the children with it.
 type job struct {
 	mu sync.Mutex
-	h  uintptr // 0 une fois fermé
+	h  uintptr // 0 once closed
 	p  *os.Process
 }
 
-// shortcut: un petit-enfant lancé avant l'appel à AssignProcessToJobObject échappe au job ; lancer l'enfant suspendu si ça arrive.
+// shortcut: a grandchild started before the AssignProcessToJobObject call escapes the job; start the child suspended if this happens.
 func attachJob(p *os.Process) *job {
 	h, _, err := procCreateJobObjectW.Call(0, 0)
 	if h == 0 {
-		log.Printf("Job Object indisponible (%v) : arrêt du seul processus direct", err)
+		log.Printf("Job Object unavailable (%v): only the direct process will be stopped", err)
 		return &job{p: p}
 	}
 	var info jobLimits
@@ -108,7 +108,7 @@ func (j *job) kill() {
 	j.h = 0
 }
 
-// usage renvoie la mémoire (working set cumulé) et le temps CPU total de l'arbre de processus.
+// usage returns the memory (cumulative working set) and total CPU time of the process tree.
 func (j *job) usage() (mem uint64, cpu time.Duration) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -117,9 +117,9 @@ func (j *job) usage() (mem uint64, cpu time.Duration) {
 	}
 	var acct jobAccounting
 	if ok, _, _ := procQueryInformationJobObject.Call(j.h, jobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&acct)), unsafe.Sizeof(acct), 0); ok != 0 {
-		cpu = time.Duration(acct.TotalUserTime+acct.TotalKernelTime) * 100 // unités de 100 ns
+		cpu = time.Duration(acct.TotalUserTime+acct.TotalKernelTime) * 100 // units of 100 ns
 	}
-	// JOBOBJECT_BASIC_PROCESS_ID_LIST : deux uint32 puis la liste des pid (ULONG_PTR).
+	// JOBOBJECT_BASIC_PROCESS_ID_LIST : two uint32s followed by the pid list (ULONG_PTR).
 	var list struct {
 		Assigned, InList uint32
 		Pids             [64]uintptr
@@ -150,7 +150,7 @@ func handleMemory(h syscall.Handle) uint64 {
 	return uint64(mc.WorkingSetSize)
 }
 
-// relayMemory renvoie le working set du relais lui-même.
+// relayMemory returns the working set of the relay itself.
 func relayMemory() uint64 {
 	h, _ := syscall.GetCurrentProcess()
 	return handleMemory(h)

@@ -23,8 +23,8 @@ import (
 	"time"
 )
 
-// msg garde chaque membre JSON-RPC brut : le relais ne touche qu'aux id, aux jetons de progression
-// et à initialize, donc méthodes inconnues, extensions et capacités passent telles quelles.
+// msg keeps every JSON-RPC member raw: the relay only touches ids, progress tokens
+// and initialize, so unknown methods, extensions and capabilities pass through unchanged.
 type msg map[string]json.RawMessage
 
 var v2 = json.RawMessage(`"2.0"`)
@@ -34,19 +34,19 @@ type delivery struct {
 	final bool
 }
 
-// pending est une requête transmise à l'enfant et pas encore répondue.
+// pending is a request forwarded to the child and not yet answered.
 type pending struct {
-	sess    *session // nil pour l'initialize du relais lui-même
+	sess    *session // nil for the relay's own initialize
 	origID  json.RawMessage
 	origTok json.RawMessage
-	// Tous les envois se font sous server.mu et la progression laisse toujours une place libre :
-	// la réponse finale n'est jamais bloquée.
+	// All sends happen under server.mu and progress always leaves a free slot:
+	// the final response is never blocked.
 	ch chan delivery
 }
 
 type session struct {
-	stream chan []byte      // flux GET ouvert, nil sinon
-	byOrig map[string]int64 // id de requête du client -> id du relais, pour l'annulation
+	stream chan []byte      // open GET stream, nil otherwise
+	byOrig map[string]int64 // client request id -> relay id, for cancellation
 }
 
 type server struct {
@@ -54,20 +54,20 @@ type server struct {
 	def  serverDef
 	log  io.Writer
 
-	wmu sync.Mutex // sérialise les écritures sur le stdin de l'enfant
+	wmu sync.Mutex // serializes writes to the child's stdin
 
 	mu         sync.Mutex
 	stdin      io.Writer
 	kill       func()
-	ready      chan struct{} // fermé quand l'enfant courant a répondu à initialize
+	ready      chan struct{} // closed when the current child has answered initialize
 	initParams json.RawMessage
-	paramsSet  chan struct{} // fermé quand le premier client a fourni ses paramètres initialize
+	paramsSet  chan struct{} // closed when the first client has supplied its initialize params
 	initResult json.RawMessage
 	nextID     int64
 	pending    map[int64]*pending
 	sessions   map[string]*session
-	stopped    bool // arrêté via l'API d'admin
-	manual     bool // relance demandée via l'API d'admin, pas un crash
+	stopped    bool // stopped via the admin API
+	manual     bool // restart requested via the admin API, not a crash
 	wake       chan struct{}
 
 	state      string
@@ -78,10 +78,10 @@ type server struct {
 	lastExit   string
 	calls      map[string]int64
 	errors     int64
-	lastCPU    time.Duration // dernier relevé, pour calculer le % CPU entre deux appels à status
+	lastCPU    time.Duration // last sample, to compute CPU % between two status calls
 	lastSample time.Time
 
-	logPath string // pour /admin/logs ; vide dans les tests
+	logPath string // for /admin/logs; empty in tests
 }
 
 func newServer(name string, def serverDef, logw io.Writer) *server {
@@ -97,14 +97,14 @@ func (s *server) logf(format string, a ...any) {
 	fmt.Fprintf(s.log, "%s %s\n", time.Now().Format("2006-01-02 15:04:05.000"), fmt.Sprintf(format, a...))
 }
 
-// event note aussi l'événement dans relay.log : le journal du serveur, rempli par son stderr,
-// peut tourner en quelques jours et emporter l'historique des crashs.
+// event also records the event in relay.log: the server's own log, filled by its stderr,
+// can roll over within a few days and wipe the crash history.
 func (s *server) event(format string, a ...any) {
 	s.logf(format, a...)
 	log.Printf("[%s] %s", s.name, fmt.Sprintf(format, a...))
 }
 
-// ---- Cycle de vie de l'enfant ----
+// ---- Child lifecycle ----
 
 func (s *server) supervise() {
 	backoff := time.Second
@@ -149,7 +149,7 @@ func (s *server) runChild() {
 	var stdin io.WriteCloser
 	var stdout, stderr io.ReadCloser
 	if err == nil {
-		stdin, _ = cmd.StdinPipe() // ne peut échouer que si Stdin est déjà fixé
+		stdin, _ = cmd.StdinPipe() // can only fail if Stdin is already set
 		stdout, _ = cmd.StdoutPipe()
 		stderr, _ = cmd.StderrPipe()
 		err = cmd.Start()
@@ -169,11 +169,11 @@ func (s *server) runChild() {
 	s.pid, s.startedAt = cmd.Process.Pid, time.Now()
 	s.state = "starting"
 	if s.initParams == nil {
-		s.state = "waiting" // initialize attend le premier client, dont il reprend les capacités
+		s.state = "waiting" // initialize waits for the first client, whose capabilities it takes over
 	}
 	ready, respawn := s.ready, s.initResult != nil
 	s.mu.Unlock()
-	s.event("démarré, pid %d", cmd.Process.Pid)
+	s.event("started, pid %d", cmd.Process.Pid)
 
 	go s.initialize(ready, dead, respawn)
 	var wg sync.WaitGroup
@@ -193,19 +193,19 @@ func (s *server) runChild() {
 	for _, p := range failed {
 		if p.sess != nil {
 			delete(p.sess.byOrig, key(p.origID))
-			// Jamais rejouée : la requête a pu s'exécuter (ex. une écriture en base).
-			p.ch <- delivery{errorMsg(p.origID, -32000, fmt.Sprintf("le serveur %s s'est arrêté pendant la requête (non rejouée)", s.name)), true}
+			// Never replayed: the request may have executed (e.g. a database write).
+			p.ch <- delivery{errorMsg(p.origID, -32000, fmt.Sprintf("server %s stopped during the request (not replayed)", s.name)), true}
 		}
 	}
 	s.lastExit = time.Now().Format(time.DateTime) + " " + exitText(err)
 	s.mu.Unlock()
-	s.event("arrêté : %s, %d requête(s) en cours en échec", exitText(err), len(failed))
+	s.event("stopped: %s, %d in-flight request(s) failed", exitText(err), len(failed))
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// buildCmd remplace les ${VAR} de la commande, des arguments et de l'env par les variables
-// d'environnement du relais : les secrets restent hors du fichier de config.
+// buildCmd replaces ${VAR} in the command, arguments and env with the relay's
+// environment variables: secrets stay out of the config file.
 func buildCmd(def serverDef) (*exec.Cmd, error) {
 	var missing []string
 	expand := func(v string) string {
@@ -234,8 +234,8 @@ func buildCmd(def serverDef) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-// unreadyLocked fait attendre le prochain enfant aux nouvelles requêtes. Si l'enfant n'a jamais été prêt,
-// le canal reste le même : le prochain enfant le fermera pour les requêtes déjà en attente.
+// unreadyLocked makes new requests wait for the next child. If the child was never ready,
+// the channel stays the same: the next child will close it for the already waiting requests.
 func (s *server) unreadyLocked() {
 	select {
 	case <-s.ready:
@@ -282,8 +282,8 @@ func (s *server) readLoop(r io.Reader) {
 	}
 }
 
-// initialize initialise l'enfant une seule fois, avec les paramètres du premier client ;
-// les sessions suivantes reçoivent le résultat mis en cache.
+// initialize initializes the child once, with the first client's params;
+// later sessions get the cached result.
 func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 	select {
 	case <-s.paramsSet:
@@ -297,7 +297,7 @@ func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 
 	resp, err := s.call(dead, "initialize", params)
 	if err != nil {
-		s.event("initialize en échec : %v", err)
+		s.event("initialize failed: %v", err)
 		s.killChild()
 		return
 	}
@@ -307,7 +307,7 @@ func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 	}
 	json.Unmarshal(resp, &r)
 	if r.Result == nil {
-		s.event("initialize refusé : %s", r.Error)
+		s.event("initialize rejected: %s", r.Error)
 		s.killChild()
 		return
 	}
@@ -324,13 +324,13 @@ func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 	s.state = "ready"
 	close(ready)
 	s.mu.Unlock()
-	s.event("prêt")
+	s.event("ready")
 	if respawn {
 		s.broadcastListChanged(r.Result)
 	}
 }
 
-// call envoie une requête du relais lui-même à l'enfant.
+// call sends a request from the relay itself to the child.
 func (s *server) call(dead chan struct{}, method string, params json.RawMessage) ([]byte, error) {
 	p := &pending{ch: make(chan delivery, 1)}
 	s.mu.Lock()
@@ -349,12 +349,12 @@ func (s *server) call(dead chan struct{}, method string, params json.RawMessage)
 	case d := <-p.ch:
 		return d.data, nil
 	case <-dead:
-		return nil, errors.New("processus arrêté")
+		return nil, errors.New("process stopped")
 	case <-time.After(time.Minute):
 		s.mu.Lock()
 		delete(s.pending, id)
 		s.mu.Unlock()
-		return nil, errors.New("pas de réponse en 60 s")
+		return nil, errors.New("no response within 60 s")
 	}
 }
 
@@ -374,13 +374,13 @@ func (s *server) write(data []byte) error {
 	w := s.stdin
 	s.mu.Unlock()
 	if w == nil {
-		return errors.New("processus arrêté")
+		return errors.New("process stopped")
 	}
 	_, err := w.Write(append(data, '\n'))
 	return err
 }
 
-// ---- Messages venant de l'enfant ----
+// ---- Messages from the child ----
 
 func (s *server) fromChild(line []byte) {
 	var m msg
@@ -396,40 +396,40 @@ func (s *server) fromChild(line []byte) {
 	case method == "notifications/progress":
 		s.routeProgress(m)
 	case method == "notifications/cancelled":
-		// le relais ne transmet aucune requête de l'enfant : rien à annuler côté client
+		// the relay forwards no request from the child: nothing to cancel on the client side
 	case method != "":
-		s.broadcast(mustJSON(m)) // list_changed, logs, resources/updated : toutes les sessions
+		s.broadcast(mustJSON(m)) // list_changed, logs, resources/updated: all sessions
 	case hasID:
 		s.childResponse(m)
 	}
 }
 
-// answerChild répond aux requêtes de l'enfant vers le client. Un enfant partagé ne peut pas
-// s'adresser à « son » client : le relais répond au ping et refuse le reste.
+// answerChild answers requests from the child to the client. A shared child cannot
+// address "its" client: the relay answers ping and refuses the rest.
 func (s *server) answerChild(m msg, method string) {
 	if method == "ping" {
 		s.write(mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": json.RawMessage(`{}`)}))
 		return
 	}
-	s.logf("requête du serveur refusée : %s", method)
-	s.write(errorMsg(m["id"], -32601, method+" n'est pas disponible via le relais partagé"))
+	s.logf("server request refused: %s", method)
+	s.write(errorMsg(m["id"], -32601, method+" is not available through the shared relay"))
 }
 
 func (s *server) childResponse(m msg) {
 	var id int64
 	if json.Unmarshal(m["id"], &id) != nil {
-		s.logf("réponse avec un id inconnu : %s", m["id"])
+		s.logf("reply with an unknown id: %s", m["id"])
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pending[id]
 	if p == nil {
-		return // requête abandonnée (délai dépassé)
+		return // request abandoned (timed out)
 	}
 	delete(s.pending, id)
 	var result struct {
-		IsError bool `json:"isError"` // échec d'outil : renvoyé comme résultat, pas comme erreur JSON-RPC
+		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
 	}
 	json.Unmarshal(m["result"], &result)
 	if _, isErr := m["error"]; isErr || result.IsError {
@@ -483,7 +483,7 @@ func (s *server) broadcast(data []byte) {
 
 func (s *server) toStreamLocked(sess *session, data []byte) {
 	if sess.stream == nil {
-		return // pas de flux GET ouvert : la spec autorise à ne pas livrer
+		return // no GET stream open: the spec allows not delivering
 	}
 	select {
 	case sess.stream <- data:
@@ -523,9 +523,9 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body = bytes.TrimSpace(body)
-	// shortcut: les lots JSON-RPC (retirés de MCP au 2025-06-18) sont refusés ; à ajouter si un client en envoie encore.
+	// shortcut: JSON-RPC batches (removed from MCP in 2025-06-18) are refused; add support if a client still sends them.
 	if len(body) > 0 && body[0] == '[' {
-		http.Error(w, "lot JSON-RPC non supporté", http.StatusBadRequest)
+		http.Error(w, "JSON-RPC batch not supported", http.StatusBadRequest)
 		return
 	}
 	var m msg
@@ -541,8 +541,8 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 	}
 	sess := s.session(r)
 	if sess == nil {
-		// 404 : le client ouvre une nouvelle session (ex. après un redémarrage du relais)
-		s.logf("requête sans session valide refusée : %s (protocole %q)", method, r.Header.Get("Mcp-Protocol-Version"))
+		// 404: the client opens a new session (e.g. after a relay restart)
+		s.logf("request without a valid session refused: %s (protocol %q)", method, r.Header.Get("Mcp-Protocol-Version"))
 		http.Error(w, "session inconnue", http.StatusNotFound)
 		return
 	}
@@ -562,7 +562,7 @@ func (s *server) initializeSession(w http.ResponseWriter, r *http.Request, m msg
 	if s.initParams == nil {
 		s.initParams = sharedParams(m["params"])
 		close(s.paramsSet)
-		s.logf("paramètres initialize retenus : %s (protocole HTTP %q)", s.initParams, r.Header.Get("Mcp-Protocol-Version"))
+		s.logf("initialize params retained: %s (HTTP protocol %q)", s.initParams, r.Header.Get("Mcp-Protocol-Version"))
 	}
 	s.mu.Unlock()
 	if err := s.waitReady(r.Context()); err != nil {
@@ -582,13 +582,13 @@ func (s *server) initializeSession(w http.ResponseWriter, r *http.Request, m msg
 		ProtocolVersion string `json:"protocolVersion"`
 	}
 	json.Unmarshal(m["params"], &asked)
-	s.logf("nouvelle session, protocole demandé %s", asked.ProtocolVersion)
+	s.logf("new session, requested protocol %s", asked.ProtocolVersion)
 	w.Header().Set("Mcp-Session-Id", id)
 	writeJSON(w, msg{"jsonrpc": v2, "id": m["id"], "result": result})
 }
 
-// sharedParams retire les capacités client propres à UN client : un enfant partagé qui demanderait
-// roots/list obtiendrait le dossier d'une seule session (un serveur de fichiers s'y enfermerait).
+// sharedParams strips client capabilities specific to ONE client: a shared child that asked for
+// roots/list would get the folder of a single session (a file server would lock itself into it).
 func sharedParams(raw json.RawMessage) json.RawMessage {
 	var params, caps msg
 	if json.Unmarshal(raw, &params) != nil || json.Unmarshal(params["capabilities"], &caps) != nil {
@@ -598,9 +598,9 @@ func sharedParams(raw json.RawMessage) json.RawMessage {
 	delete(caps, "sampling")
 	delete(caps, "elicitation")
 	params["capabilities"] = mustJSON(caps)
-	// L'enfant est initialisé une seule fois pour tous : on fixe une version que tous les modes de
-	// Claude Code acceptent, au lieu de celle du premier client venu.
-	// shortcut: version figée ; la rendre configurable si un client exige plus récent (ex. skills MCP en 2026-07-28).
+	// The child is initialized once for everyone: we pin a version that all of Claude Code's modes
+	// accept, instead of the first client's version.
+	// shortcut: pinned version; make it configurable if a client requires a newer one (e.g. MCP skills in 2026-07-28).
 	params["protocolVersion"] = json.RawMessage(`"2025-11-25"`)
 	return mustJSON(params)
 }
@@ -608,7 +608,7 @@ func sharedParams(raw json.RawMessage) json.RawMessage {
 func (s *server) clientNotification(sess *session, m msg, method string) {
 	switch method {
 	case "", "notifications/initialized":
-		// réponse à une requête de l'enfant (jamais transmise) ou enfant déjà initialisé par le relais
+		// reply to a child request (never forwarded) or child already initialized by the relay
 		return
 	case "notifications/cancelled":
 		var params msg
@@ -622,7 +622,7 @@ func (s *server) clientNotification(sess *session, m msg, method string) {
 		params["requestId"] = rawInt(id)
 		m["params"] = mustJSON(params)
 	}
-	s.write(mustJSON(m)) // enfant arrêté : rien à notifier, l'erreur est ignorée
+	s.write(mustJSON(m)) // child stopped: nothing to notify, error ignored
 }
 
 func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, m msg, method string) {
@@ -639,7 +639,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		w.WriteHeader(http.StatusOK)
 		flush(w)
 	}
-	keep := time.NewTicker(20 * time.Second) // garde vivantes les requêtes longues (run_select jusqu'à 300 s)
+	keep := time.NewTicker(20 * time.Second) // keeps long requests alive (run_select up to 300 s)
 	defer keep.Stop()
 	for {
 		select {
@@ -664,7 +664,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				flush(w)
 			}
 		case <-r.Context().Done():
-			// Une connexion coupée n'est pas une annulation (spec MCP) : l'enfant finit, sa réponse est ignorée.
+			// A dropped connection is not a cancellation (MCP spec): the child finishes, its reply is ignored.
 			return
 		}
 	}
@@ -694,8 +694,8 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 	return p, nil
 }
 
-// rewriteProgressToken remplace le jeton de progression du client par l'id du relais : deux sessions
-// peuvent utiliser le même jeton. Renvoie le jeton d'origine, nil s'il n'y en a pas.
+// rewriteProgressToken replaces the client's progress token with the relay id: two sessions
+// may use the same token. Returns the original token, nil if there is none.
 func rewriteProgressToken(m msg, id int64) json.RawMessage {
 	var params, meta msg
 	if json.Unmarshal(m["params"], &params) != nil || json.Unmarshal(params["_meta"], &meta) != nil || meta["progressToken"] == nil {
@@ -724,7 +724,7 @@ func (s *server) waitReady(ctx context.Context) error {
 	ready, stopped := s.ready, s.stopped
 	s.mu.Unlock()
 	if stopped {
-		return fmt.Errorf("serveur %s arrêté (maintenance)", s.name)
+		return fmt.Errorf("server %s stopped (maintenance)", s.name)
 	}
 	select {
 	case <-ready:
@@ -732,7 +732,7 @@ func (s *server) waitReady(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(time.Minute):
-		return fmt.Errorf("serveur %s pas prêt après 60 s", s.name)
+		return fmt.Errorf("server %s not ready after 60 s", s.name)
 	}
 }
 
@@ -781,7 +781,7 @@ func (s *server) stop() {
 	kill := s.kill
 	s.unreadyLocked()
 	s.mu.Unlock()
-	s.event("arrêt demandé")
+	s.event("stop requested")
 	if kill != nil {
 		kill()
 	}
@@ -791,7 +791,7 @@ func (s *server) start() {
 	s.mu.Lock()
 	s.stopped = false
 	s.mu.Unlock()
-	s.event("démarrage demandé")
+	s.event("start requested")
 	select {
 	case s.wake <- struct{}{}:
 	default:
@@ -811,7 +811,7 @@ func (s *server) restart() {
 		s.unreadyLocked()
 	}
 	s.mu.Unlock()
-	s.event("relance demandée")
+	s.event("restart requested")
 	if kill != nil {
 		kill()
 	}
@@ -827,12 +827,12 @@ type serverStatus struct {
 	Sessions int              `json:"sessions"`
 	InFlight int              `json:"inFlight"`
 	Errors   int64            `json:"errors"`
-	MemoryMB float64          `json:"memoryMB"` // working set de tout l'arbre de processus du serveur
+	MemoryMB float64          `json:"memoryMB"` // working set of the server's whole process tree
 	CPU      float64          `json:"cpuPercent"`
 	Calls    map[string]int64 `json:"calls"`
 }
 
-// status ne doit jamais exposer serverDef : l'env peut contenir des secrets.
+// status must never expose serverDef: env may contain secrets.
 func (s *server) status() serverStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -845,7 +845,7 @@ func (s *server) status() serverStatus {
 		mem, cpu := s.job.usage()
 		now := time.Now()
 		prevCPU, prevAt := s.lastCPU, s.lastSample
-		if prevAt.Before(s.startedAt) || cpu < prevCPU { // nouvel enfant : moyenne depuis son démarrage
+		if prevAt.Before(s.startedAt) || cpu < prevCPU { // new child: average since its start
 			prevCPU, prevAt = 0, s.startedAt
 		}
 		if el := now.Sub(prevAt); el > 0 {
@@ -860,7 +860,7 @@ func (s *server) status() serverStatus {
 	return st
 }
 
-// setDef remplace la définition et dit si elle a changé.
+// setDef replaces the definition and reports whether it changed.
 func (s *server) setDef(def serverDef) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -879,12 +879,12 @@ func (s *server) isStopped() bool {
 
 func round1(f float64) float64 { return float64(int64(f*10+0.5)) / 10 }
 
-// ---- Petits utilitaires JSON / SSE ----
+// ---- Small JSON / SSE helpers ----
 
 func mustJSON(v any) []byte {
 	b, err := json.Marshal(v)
 	if err != nil {
-		panic(err) // invariant : on ne sérialise que du JSON déjà validé par Unmarshal
+		panic(err) // invariant: we only serialize JSON already validated by Unmarshal
 	}
 	return b
 }
@@ -897,7 +897,7 @@ func str(raw json.RawMessage) string {
 	return v
 }
 
-// key normalise un id JSON-RPC (1 et "1" restent distincts).
+// key normalizes a JSON-RPC id (1 and "1" stay distinct).
 func key(raw json.RawMessage) string {
 	var b bytes.Buffer
 	json.Compact(&b, raw)

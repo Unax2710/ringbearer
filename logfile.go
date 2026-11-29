@@ -7,7 +7,7 @@ import (
 
 const maxLogSize = 5 << 20
 
-// rotatingFile écrit en ajout et bascule vers <fichier>.1 au-delà de 5 Mo (un seul ancien fichier gardé).
+// rotatingFile appends and rolls over to <file>.1 beyond 5 MB (only one old file is kept).
 type rotatingFile struct {
 	mu   sync.Mutex
 	path string
