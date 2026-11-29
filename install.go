@@ -126,21 +126,32 @@ func ensureConfig(path string, isDefault bool) error {
 	return nil
 }
 
-// pidFile is at a fixed place because uninstall receives no flags.
-func pidFile() (string, error) {
-	dir, err := os.UserConfigDir()
-	return filepath.Join(dir, "ringbearer", "supervisor.pid"), err
+// pidFile lives in the logs dir: one per instance, so a manual dev supervisor never shadows the installed one.
+func pidFile(logs string) string { return filepath.Join(logs, "supervisor.pid") }
+
+func writePID(logs string) error {
+	return os.WriteFile(pidFile(logs), []byte(strconv.Itoa(os.Getpid())), 0o644)
 }
 
-func writePID() error {
-	p, err := pidFile()
+// registeredLogs returns the logs dir of the registered command, which is where its supervisor.pid is.
+func registeredLogs() (string, bool) {
+	args, _, ok := autostartStatus()
+	if !ok {
+		return "", false
+	}
+	return logsFromArgs(args)
+}
+
+func logsFromArgs(args []string) (string, bool) {
+	if len(args) == 0 {
+		return "", false
+	}
+	_, o, err := parseArgs(args[1:])
 	if err != nil {
-		return err
+		return "", false
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(p, []byte(strconv.Itoa(os.Getpid())), 0o644)
+	_, logs, _, err := resolvePaths(o.config, o.logs, exeDir())
+	return logs, err == nil
 }
 
 // flagArgs is the flag part of the command line baked into the registration (absolute paths).
@@ -169,14 +180,20 @@ func installCmd(addr, cfg, logs string, isDefaultCfg bool) error {
 	return nil
 }
 
+// answers reports whether a ringbearer admin API responds at addr.
+func answers(addr string) bool {
+	resp, err := (&http.Client{Timeout: time.Second}).Get("http://" + addr + "/admin/status")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
 func waitReady(addr string, d time.Duration) bool {
-	c := &http.Client{Timeout: time.Second}
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
-		if resp, err := c.Get("http://" + addr + "/admin/status"); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return true
-			}
+		if answers(addr) {
+			return true
 		}
 	}
 	return false
@@ -193,7 +210,7 @@ func uninstallCmd() error {
 // statusCmd returns the exit code: non-zero when not registered or not running.
 func statusCmd(o options) int {
 	args, where, registered := autostartStatus()
-	if registered {
+	if registered && len(args) > 0 {
 		// Use what is actually registered, unless the user overrides it with flags.
 		if _, ro, err := parseArgs(args[1:]); err == nil {
 			if o.addr == defaultAddr {
@@ -214,7 +231,7 @@ func statusCmd(o options) int {
 	}
 	running := waitReady(o.addr, 2*time.Second)
 	fmt.Printf("registered: %v (%s)\n", registered, where)
-	if registered {
+	if registered && len(args) > 0 {
 		fmt.Printf("command:    %s\n", runCommandLine(args[0], args[1:]))
 	}
 	fmt.Printf("running:    %v (http://%s/)\nconfig:     %s\nlogs:       %s\n", running, o.addr, cfg, logs)

@@ -149,3 +149,17 @@ func TestResolvePaths(t *testing.T) {
 		t.Errorf("default config not created: %v", err)
 	}
 }
+
+func TestRegisteredCommand(t *testing.T) {
+	if _, ok := logsFromArgs(nil); ok {
+		t.Error("empty command accepted")
+	}
+	logs := filepath.Join(t.TempDir(), "my logs")
+	got, ok := logsFromArgs(append([]string{"/x/ringbearer", "run", "--supervise"}, flagArgs("127.0.0.1:1", "/c.json", logs)...))
+	if !ok || got != logs {
+		t.Errorf("logs = %q %v, want %q", got, ok, logs)
+	}
+	if pidFile(logs) != filepath.Join(logs, "supervisor.pid") {
+		t.Error("pid file not in logs dir")
+	}
+}

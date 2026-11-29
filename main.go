@@ -61,7 +61,7 @@ func main() {
 	}
 	if o.supervise {
 		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))
-		watchRelay(append([]string{"run"}, flagArgs(o.addr, cfgPath, logDir)...))
+		watchRelay(append([]string{"run"}, flagArgs(o.addr, cfgPath, logDir)...), logDir)
 		return
 	}
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
@@ -94,12 +94,12 @@ func main() {
 // minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
 // To update the exe: rename it (Windows allows this even while running), copy the new one,
 // then kill the relay (not this supervisor): it restarts on the new file.
-func watchRelay(args []string) {
+func watchRelay(args []string, logDir string) {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := writePID(); err != nil {
+	if err := writePID(logDir); err != nil {
 		log.Printf("cannot write pid file: %v", err)
 	}
 	for {

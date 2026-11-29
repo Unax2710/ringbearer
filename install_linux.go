@@ -30,13 +30,20 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
+	old, readErr := os.ReadFile(p) // to restore if the new unit fails: a working install must survive a failed re-install
 	if err := os.WriteFile(p, []byte(unitFile(exe, append([]string{"run"}, flags...), os.Getenv("PATH"))), 0o644); err != nil {
 		return err
 	}
 	// enable then restart (not enable --now): a re-install must apply the new flags to a running unit.
 	for _, a := range [][]string{{"daemon-reload"}, {"enable", unitName}, {"restart", unitName}} {
 		if err := systemctl(a...); err != nil {
-			os.Remove(p) // don't leave a half-registered unit behind
+			if readErr == nil {
+				os.WriteFile(p, old, 0o644)
+			} else {
+				systemctl("disable", unitName) // drops the default.target.wants link
+				os.Remove(p)
+			}
+			systemctl("daemon-reload")
 			return err
 		}
 	}
