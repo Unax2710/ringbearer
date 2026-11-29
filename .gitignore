@@ -4,3 +4,6 @@ mcp-relay
 relay.json
 logs/
 *.log
+# Windows version resource, generated at release time (.goreleaser.yaml)
+*.syso
+dist/

@@ -253,23 +253,19 @@ var probeClient = &http.Client{Timeout: time.Second, Transport: &http.Transport{
 
 // probe returns the HTTP status of the admin API, 0 if nothing answers.
 func probe(o options) int {
-	resp, err := probeClient.Get(baseURL(o) + "/admin/status")
-	if err != nil {
-		return 0
-	}
-	resp.Body.Close()
-	return resp.StatusCode
+	c, _ := probeVersion(o)
+	return c
 }
 
-// wantsToken reports whether a ringbearer answers 401 on the admin API: a 401 without its version header is
-// another program on the port (or a relay older than 0.1.0-rc2).
-func wantsToken(o options) bool {
+// probeVersion also returns the answer's Ringbearer-Version header: "" from another program on the port (or a relay
+// older than 0.1.0-rc2). Anyone can send that header: it avoids mistaking another program for ringbearer, it proves nothing.
+func probeVersion(o options) (int, string) {
 	resp, err := probeClient.Get(baseURL(o) + "/admin/status")
 	if err != nil {
-		return false
+		return 0, ""
 	}
 	resp.Body.Close()
-	return resp.StatusCode == http.StatusUnauthorized && resp.Header.Get(versionHeader) != ""
+	return resp.StatusCode, resp.Header.Get(versionHeader)
 }
 
 // answers reports whether a ringbearer admin API responds; 401 is a relay that requires a token.

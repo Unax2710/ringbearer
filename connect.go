@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -71,7 +72,7 @@ func loadRelayInfo() (relayInfo, error) {
 		ri.tokenEnv = v
 	} else if _, ok := flagValue(rargs, "token-file"); ok {
 		ri.tokenEnv = defaultTokenEnv
-	} else if wantsToken(options{addr: addr, tlsCert: cert}) {
+	} else if c, v := probeVersion(options{addr: addr, tlsCert: cert}); c == http.StatusUnauthorized && v != "" {
 		// No token flag registered, yet the relay wants one: it reads the default variable (set with setx on Windows).
 		ri.tokenEnv = defaultTokenEnv
 	}

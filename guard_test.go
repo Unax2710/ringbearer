@@ -135,13 +135,13 @@ func TestGuardToken(t *testing.T) {
 		t.Errorf("probe: %d", probe(o))
 	}
 	// connect infers a token only from a 401 that ringbearer sent, not from another program on the port.
-	if !wantsToken(options{addr: strings.TrimPrefix(base, "http://")}) {
-		t.Error("wantsToken: false for a relay that requires a token")
+	if c, v := probeVersion(options{addr: strings.TrimPrefix(base, "http://")}); c != http.StatusUnauthorized || v != version {
+		t.Errorf("probeVersion: %d %q", c, v)
 	}
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer other.Close()
-	if wantsToken(options{addr: strings.TrimPrefix(other.URL, "http://")}) {
-		t.Error("wantsToken: true for a 401 without the ringbearer header")
+	if c, v := probeVersion(options{addr: strings.TrimPrefix(other.URL, "http://")}); c != http.StatusUnauthorized || v != "" {
+		t.Errorf("probeVersion of another program: %d %q", c, v)
 	}
 }
 

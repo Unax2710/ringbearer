@@ -2,31 +2,35 @@
 
 All notable changes to ringbearer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.1.0-rc2]
+## [0.1.0-rc2] - 2026-11-29
 
-### Upgrading from 0.1.0-rc1
+### Upgrading from an earlier pre-release build
 
-Run `ringbearer install` again (with the flags you installed with; `ringbearer status` shows them) after replacing the binary. The autostart changed on every OS: on Windows a scheduled task replaces the `HKCU\...\Run` value, which install removes; on Linux and macOS the systemd unit and the launchd agent now start the supervisor. Without a new `install`, rc1's registration keeps running the old way.
+If you installed an earlier pre-release build, run `ringbearer install` again (with the flags you installed with; `ringbearer status` shows them) after replacing the binary. The autostart changed on every OS: on Windows a scheduled task replaces the `HKCU\...\Run` value, which install removes; on Linux and macOS the systemd unit and the launchd agent now start the supervisor. Without a new `install`, the old registration keeps running the old way.
 
 ### Added
 
-- `ringbearer update`: downloads a release from GitHub, checks it against `checksums.txt` and never runs it before it is in place. On Linux and macOS it replaces the binary (the previous one is kept as `ringbearer.old`), restarts the autostart and checks that it answers; on Windows it prints the commands that finish the swap.
+- `ringbearer update`: downloads a release from GitHub, checks it against `checksums.txt` and never runs it before it is in place. On Linux and macOS it replaces the binary (the previous one is kept as `ringbearer.old`), restarts the autostart and checks that the new version answers; on Windows it prints the commands that finish the swap, and those that put the previous version back.
 - Claude Desktop: `ringbearer bridge <server>` (a stdio to Streamable HTTP bridge), `ringbearer connect desktop` and `ringbearer import desktop`.
 - Activity per client: the dashboard lists recent calls with the client that made them (Claude Code, Codex...), also at `/admin/calls`.
 - Legacy HTTP+SSE transport at `/servers/<name>/sse`, for clients that still use that older transport.
 - Dashboard: a Connect a client panel with ready-to-paste snippets for common clients, and the Total RAM of the relay and every running MCP server.
+- `/admin/status` reports the `port` the relay listens on (the dashboard uses it to recognize a reverse proxy).
+- Every response carries a `Ringbearer-Version` header.
 - Install scripts: `RINGBEARER_VERSION` installs a given release (release candidates included), and they print the installed version.
-- `CHANGELOG.md`.
+- Windows binaries carry version information (product name and version).
+- `CHANGELOG.md` and `CODE_SIGNING_POLICY.md`.
 
 ### Changed
 
 - Windows autostart: a per-user scheduled task started at logon, instead of the Run registry value.
 - A supervisor (`run --supervise`) runs the relay on every OS and restarts it with a backoff; the service manager only restarts a supervisor that died.
+- Linux: restarting the service (`update`) first clears a unit that hit its start limit (`systemctl --user reset-failed`), as `install` does.
+- `connect` infers that a token is needed only from a 401 that carries the `Ringbearer-Version` header, so that another program on the port is not mistaken for ringbearer.
 
 ### Security
 
-- `connect` infers that a token is needed only from a 401 that carries ringbearer's `Ringbearer-Version` header, which every response now has.
-- The bridge refuses to send a token over plain HTTP to another machine (loopback and this machine's own addresses are allowed).
+- The bridge refuses to send a token over plain HTTP to another machine: every connection is checked, and only loopback and this machine's own addresses are allowed.
 - `update` and the install scripts never run the downloaded binary; the Windows task XML is written in the logs folder and removed after use, and the old Run value is handled through the registry API.
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.

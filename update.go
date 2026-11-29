@@ -66,17 +66,24 @@ func updateCmd(args []string) int {
 		// Windows locks a running exe against overwrite and delete, and this process runs from it.
 		// shortcut: the swap is left to the user; renaming the running exe away or a helper process would do it, both look like malware to an EDR.
 		task := ours && strings.HasPrefix(where, taskWhere)
+		// Windows paths cannot contain a double quote: quoting them that way is safe.
+		swap := func(cmds ...string) {
+			if task {
+				fmt.Println("  schtasks /End /TN ringbearer")
+			}
+			for _, c := range cmds {
+				fmt.Println("  " + c)
+			}
+			if task {
+				fmt.Println("  schtasks /Run /TN ringbearer")
+			}
+		}
 		fmt.Printf("downloaded version %s and checked its sha256: %s\nWindows does not let a running program replace itself. To finish (cmd or PowerShell):\n", ver, newExe)
-		if task {
-			fmt.Println("  schtasks /End /TN ringbearer")
-		}
 		// The copy keeps the current version to put back if the new one does not start.
-		fmt.Printf("  cmd /c copy /Y \"%s\" \"%s\"\n", exe, oldExe(exe))
-		fmt.Printf("  cmd /c move /Y \"%s\" \"%s\"\n", newExe, exe)
-		if task {
-			fmt.Println("  schtasks /Run /TN ringbearer")
-		}
+		swap(fmt.Sprintf("cmd /c copy /Y \"%s\" \"%s\"", exe, oldExe(exe)), fmt.Sprintf("cmd /c move /Y \"%s\" \"%s\"", newExe, exe))
 		fmt.Println("The move fails while another ringbearer process still runs from that file, such as the bridges of Claude Desktop: quit it first (from the tray).")
+		fmt.Println("If the new version does not start (see watch.log in the logs folder that `ringbearer status` shows), put the previous one back:")
+		swap(fmt.Sprintf("cmd /c move /Y \"%s\" \"%s\"", oldExe(exe), exe))
 		return 0
 	}
 	if err := swapIn(exe, newExe); err != nil {
@@ -94,7 +101,8 @@ func updateCmd(args []string) int {
 			fmt.Fprintf(os.Stderr, "ringbearer update: the new version is in place but the restart failed: %v\n%s", err, putBack(exe))
 			return 1
 		}
-		if err := checkRestarted(exe, reg, 10*time.Second); err != nil {
+		// launchd restarts a job at most once per 10 s.
+		if err := checkRestarted(exe, reg, ver, 20*time.Second); err != nil {
 			fmt.Fprintln(os.Stderr, "ringbearer update:", err)
 			return 1
 		}
@@ -110,35 +118,54 @@ func oldExe(exe string) string {
 	return exe + ".old"
 }
 
-// swapIn puts newExe in place of exe and keeps the current binary as oldExe(exe). The hard link leaves no moment
-// without exe, and running processes keep the old file.
-// shortcut: on a filesystem without hard links update aborts (nothing changed); fall back to a copy if someone hits it.
+// swapIn puts newExe in place of exe and keeps the current binary as oldExe(exe): a hard link, or a copy where the
+// filesystem has none. An older backup is replaced only once the new one is complete. The final rename leaves no
+// moment without exe, and running processes keep the old file.
 func swapIn(exe, newExe string) error {
 	old := oldExe(exe)
-	os.Remove(old)
-	if err := os.Link(exe, old); err != nil {
+	tmp := old + ".tmp"
+	os.Remove(tmp)
+	err := os.Link(exe, tmp)
+	if err != nil {
+		var b []byte
+		if b, err = os.ReadFile(exe); err == nil {
+			err = os.WriteFile(tmp, b, 0o755)
+		}
+	}
+	if err == nil {
+		err = os.Rename(tmp, old)
+	}
+	if err != nil {
+		os.Remove(tmp)
 		os.Remove(newExe)
 		return fmt.Errorf("keeping the current binary as %s: %w", old, err)
 	}
 	if err := os.Rename(newExe, exe); err != nil {
 		os.Remove(newExe)
-		os.Remove(old)
 		return err
 	}
 	return nil
 }
 
-// checkRestarted waits for the restarted relay. It never runs the new binary itself: only the service manager does.
-func checkRestarted(exe string, reg []string, wait time.Duration) error {
+// checkRestarted waits until the relay answers with version ver. It never runs the new binary itself: only the
+// service manager does.
+func checkRestarted(exe string, reg []string, ver string, wait time.Duration) error {
 	_, o, err := parseArgs(reg[1:])
-	if err == nil && waitReady(o, wait) {
-		fmt.Println("restarted the autostart on the new version; check it with `ringbearer status`.")
-		warnTokenEnv(o)
-		return nil
+	seen := "nothing answers"
+	for end := time.Now().Add(wait); err == nil && time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		c, v := probeVersion(o)
+		if (c == http.StatusOK || c == http.StatusUnauthorized) && v == ver {
+			fmt.Println("restarted the autostart on the new version; check it with `ringbearer status`.")
+			warnTokenEnv(o)
+			return nil
+		}
+		if c != 0 {
+			seen = fmt.Sprintf("HTTP %d, version %q", c, v)
+		}
 	}
 	logs, _ := logsFromArgs(reg)
-	return fmt.Errorf("restarted, but nothing answers on %s/admin/status after %s: see watch.log and relay.log in %s.\n%s",
-		baseURL(o), wait, logs, strings.TrimSuffix(putBack(exe), "\n"))
+	return fmt.Errorf("restarted, but version %s does not answer on %s/admin/status after %s (%s): see watch.log and relay.log in %s.\n%s",
+		ver, baseURL(o), wait, seen, logs, strings.TrimSuffix(putBack(exe), "\n"))
 }
 
 // putBack tells how to return to the binary kept by swapIn.
@@ -147,8 +174,11 @@ func putBack(exe string) string {
 	if runtime.GOOS == "darwin" {
 		restart = "launchctl kickstart -k gui/$(id -u)/io.github.ringbearer"
 	}
-	return fmt.Sprintf("To put the previous version back:\n  mv -f '%s' '%s'\n  %s\n", oldExe(exe), exe, restart)
+	return fmt.Sprintf("To put the previous version back:\n  mv -f %s %s\n  %s\n", shQuote(oldExe(exe)), shQuote(exe), restart)
 }
+
+// shQuote quotes s for a POSIX shell.
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func sameFile(a, b string) bool {
 	sa, errA := os.Stat(a)

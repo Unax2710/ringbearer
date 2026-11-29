@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -261,6 +262,9 @@ func TestNewBridgeTokenAndTLS(t *testing.T) {
 			t.Errorf("%+v: %v", o, err)
 		}
 	}
+	if tr := b.client.Transport.(*http.Transport); tr.Proxy != nil {
+		t.Error("a token over plain HTTP must not go through a proxy")
+	}
 	req, _ := http.NewRequest(http.MethodGet, "http://h/", nil)
 	if b.headers(req, ""); req.Header.Get("Authorization") != "Bearer fromenv" {
 		t.Fatalf("Authorization: %q", req.Header.Get("Authorization"))
@@ -288,6 +292,63 @@ func TestNewBridgeTokenAndTLS(t *testing.T) {
 	b, _ = newBridge(options{addr: addr, tlsCert: writePEM("other.pem", der)}, "x")
 	if _, err := b.client.Get(ts.URL); err == nil || !strings.Contains(err.Error(), "-tls-cert") {
 		t.Fatalf("another certificate must be refused: %v", err)
+	}
+}
+
+// fakeConn records writes; only its remote address is real.
+type fakeConn struct {
+	net.Conn
+	remote net.Addr
+	wrote  bool
+	closed bool
+}
+
+func (c *fakeConn) RemoteAddr() net.Addr { return c.remote }
+
+func (c *fakeConn) Write(p []byte) (int, error) {
+	c.wrote = true
+	return len(p), nil
+}
+
+func (c *fakeConn) Close() error {
+	c.closed = true
+	return nil
+}
+
+// Every connection that would carry the token in clear is checked: a peer that is not this machine is closed
+// before anything is written, whatever the name resolved to when the bridge started.
+func TestLocalOnly(t *testing.T) {
+	type peer struct {
+		ip   string
+		zone string
+		ok   bool
+	}
+	peers := []peer{{"127.0.0.1", "", true}, {"::1", "", true}, {"192.0.2.1", "", false}, {"fe80::1", "no-such-interface", false}}
+	// A link-local address of this machine counts only with the zone of its own interface.
+	ifs, _ := net.Interfaces()
+	for _, ifi := range ifs {
+		addrs, _ := ifi.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.IsLinkLocalUnicast() && n.IP.To4() == nil && len(peers) == 4 {
+				peers = append(peers, peer{n.IP.String(), ifi.Name, true}, peer{n.IP.String(), "no-such-interface", false})
+			}
+		}
+	}
+	for _, p := range peers {
+		conn := &fakeConn{remote: &net.TCPAddr{IP: net.ParseIP(p.ip), Port: 8802, Zone: p.zone}}
+		dial := localOnly(func(context.Context, string, string) (net.Conn, error) { return conn, nil })
+		got, err := dial(context.Background(), "tcp", "relay.example:8802")
+		if (err == nil) != p.ok || conn.closed == p.ok || (got != nil) != p.ok {
+			t.Errorf("%s%%%s: err %v, closed %v", p.ip, p.zone, err, conn.closed)
+		}
+	}
+
+	conn := &fakeConn{remote: &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 8802}}
+	tr := &http.Transport{DialContext: localOnly(func(context.Context, string, string) (net.Conn, error) { return conn, nil })}
+	req, _ := http.NewRequest(http.MethodPost, "http://relay.example:8802/servers/x/mcp", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer s3cret")
+	if _, err := tr.RoundTrip(req); err == nil || !strings.Contains(err.Error(), "plain HTTP") || conn.wrote || !conn.closed {
+		t.Fatalf("err %v, wrote %v, closed %v", err, conn.wrote, conn.closed)
 	}
 }
 

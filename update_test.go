@@ -226,26 +226,44 @@ func TestSwapInKeepsOld(t *testing.T) {
 	if _, err := os.Stat(newExe); !os.IsNotExist(err) {
 		t.Errorf("%s left behind: %v", newExe, err)
 	}
+
+	// No backup possible (here: no current binary): the update stops, and the existing backup stays.
+	os.Remove(exe)
+	os.WriteFile(newExe, []byte("newer binary"), 0o755)
+	if err := swapIn(exe, newExe); err == nil {
+		t.Fatal("no error without a binary to keep")
+	}
+	if b, _ := os.ReadFile(oldExe(exe)); string(b) != "old binary" {
+		t.Errorf("backup changed to %q", b)
+	}
 }
 
-// A restarted relay that does not answer: the error says where to look and how to go back.
-func TestCheckRestartedNotReady(t *testing.T) {
+// The restarted relay must answer with the new version; otherwise the error says where to look and how to go back.
+func TestCheckRestarted(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := l.Addr().String()
+	closed := l.Addr().String()
 	l.Close() // nothing answers there
+	relay := strings.TrimPrefix(guardedRelay(t, newGuard(defaultAddr, nil, "")), "http://")
 	exe, dir := fakeExe(t), t.TempDir()
 	logs := filepath.Join(dir, "logs")
-	reg := []string{exe, "run", "--supervise", "-addr", addr, "-config", filepath.Join(dir, "relay.json"), "-logs", logs}
-	err = checkRestarted(exe, reg, 300*time.Millisecond)
-	if err == nil {
-		t.Fatal("no error while nothing answers")
+	reg := func(addr string) []string {
+		return []string{exe, "run", "--supervise", "-addr", addr, "-config", filepath.Join(dir, "relay.json"), "-logs", logs}
 	}
-	for _, want := range []string{addr, "watch.log", logs, oldExe(exe)} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error lacks %q: %v", want, err)
+	if err := checkRestarted(exe, reg(relay), version, 5*time.Second); err != nil {
+		t.Errorf("the relay answers with version %s: %v", version, err)
+	}
+	for addr, seen := range map[string]string{closed: "nothing answers", relay: fmt.Sprintf("version %q", version)} {
+		err := checkRestarted(exe, reg(addr), "9.9.9", 600*time.Millisecond)
+		if err == nil {
+			t.Fatalf("%s: no error", addr)
+		}
+		for _, want := range []string{addr, seen, "watch.log", logs, oldExe(exe)} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error lacks %q: %v", want, err)
+			}
 		}
 	}
 }

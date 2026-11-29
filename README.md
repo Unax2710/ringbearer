@@ -360,11 +360,15 @@ shasum -a 256 -c checksums.txt 2>&1 | grep ': OK$'   # macOS: the line of your a
 Planned:
 
 - **GitHub artifact attestations** (Sigstore build provenance) as soon as the repository is public. You will then be able to check that an archive was built by this repository's release workflow with `gh attestation verify <file> --repo Unax2710/ringbearer`.
-- **Windows Authenticode signing through [SignPath Foundation](https://signpath.org)** (free code signing for open source), once the application is accepted. Signed releases will then say "Free code signing provided by SignPath.io, certificate by SignPath Foundation", and a `CODE_SIGNING_POLICY.md` will describe who can approve signing.
+- **Windows Authenticode signing through [SignPath Foundation](https://signpath.org)** (free code signing for open source): the application is pending. Signed releases will say so on their release page, with SignPath's credit.
 
 **Windows SmartScreen** may warn the first time you run an unsigned `ringbearer.exe`: choose **More info**, then **Run anyway**, if you trust the file you checked. Even signed programs only stop getting this warning once they have built up reputation over time.
 
 **Managed or corporate machines:** endpoint security (EDR, antivirus) may block or quarantine any unsigned program that starts at logon. Prefer the manual archive install there, and ask your IT team to allowlist ringbearer (by path or file hash today, by certificate once releases are signed). Never try to bypass endpoint security.
+
+### Code signing policy
+
+Who can approve signing, how releases are built, and the privacy statement are in the [code signing policy](CODE_SIGNING_POLICY.md). In short: releases are built by GitHub Actions with GoReleaser from the tagged commit, and the program sends nothing to other networked systems unless you ask it to (it talks to the MCP servers you configure, and to GitHub when you run `ringbearer update`).
 
 ## Limitations and FAQ
 

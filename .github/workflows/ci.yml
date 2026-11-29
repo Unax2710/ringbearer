@@ -36,6 +36,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # goreleaser derives the snapshot version from the tags
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -43,11 +45,22 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/ringbearer" .
           .github/smoke.sh "$RUNNER_TEMP/ringbearer"
-      # Built like the release (no console window) to test the same exe.
+      # Built by goreleaser as the release is (no console window, version resource) to test the same exe.
       - if: runner.os == 'Windows'
+        uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        with:
+          version: "~> v2"
+          args: build --snapshot --clean --single-target --id ringbearer-windows --output ${{ runner.temp }}/ringbearer.exe
+      - if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          go build -ldflags "-H windowsgui" -o "$RUNNER_TEMP/ringbearer.exe" .
-          bash .github/smoke-windows.sh "$RUNNER_TEMP/ringbearer.exe"
+          $v = (Get-Item "$env:RUNNER_TEMP\ringbearer.exe").VersionInfo
+          $v | Format-List ProductName, ProductVersion, FileVersion, FileDescription, CompanyName, LegalCopyright
+          if ($v.ProductName -ne 'ringbearer' -or $v.ProductVersion -notmatch '^\d+\.\d+\.\d+' -or $v.FileVersion -ne $v.ProductVersion -or $v.CompanyName -ne 'Unax2710') {
+            throw 'the Windows version resource is missing or incomplete'
+          }
+      - if: runner.os == 'Windows'
+        run: bash .github/smoke-windows.sh "$RUNNER_TEMP/ringbearer.exe"
   desktop-bridge:
     # The release build (-H windowsgui) as a stdio child of Node, as Claude Desktop runs it, and its RAM.
     timeout-minutes: 5

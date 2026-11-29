@@ -530,7 +530,9 @@ async function poll() {
     denied = r.status === 401;
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
-    proxied = location.protocol === 'https:' && !location.port && data.port !== '443';
+    const wasProxied = proxied;
+    proxied = data.port !== pagePort;
+    if (proxied !== wasProxied && $('cx').open) renderConnect();
     lastOk = new Date();
     if (stale()) say('Relay reachable again');
     document.body.classList.remove('stale'); $('banner').hidden = true; $('tokbtn').hidden = true;
@@ -825,12 +827,14 @@ const sh = s => /^[\w.:\/@%+=,-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''
 const js = o => JSON.stringify(o, null, 2);
 // The bridge connects to the relay's default address unless told otherwise. A GUI app does not pass RINGBEARER_TOKEN
 // on to the programs it starts: with a token, the bridge reads it from a file.
-// HTTPS on the default port: a reverse proxy with a public certificate, which the bridge does not support (it pins the
-// relay's own -tls-cert and needs its port), unless the relay itself listens on 443: poll sets this again from the
-// port /admin/status reports. renderConnect shows this message instead of the snippet.
+// The page reached through another port than the relay's own (/admin/status reports it; poll sets this): a reverse
+// proxy, which the bridge does not support (it pins the relay's own -tls-cert and dials the relay's own address).
+// Until the first status, HTTPS on the default port is taken for one. renderConnect shows this message instead of the snippet.
+// shortcut: a plain port forward (ssh -L, docker -p) also counts as a proxy, though the bridge would work through it.
+const pagePort = location.port || (location.protocol === 'https:' ? '443' : '80');
 let proxied = location.protocol === 'https:' && !location.port;
 // The bridge's -addr needs a port, which the page's URL omits on the default one.
-const pageHost = location.port ? location.host : location.host + (location.protocol === 'https:' ? ':443' : ':80');
+const pageHost = location.port ? location.host : location.host + ':' + pagePort;
 function bridgeArgs(n, tok) {
   if (proxied) throw new Error('Not available through a reverse proxy: the bridge connects to the relay itself (its address and its own -tls-cert certificate). Run it on a machine that reaches the relay directly, or use a client that speaks Streamable HTTP.');
   const a = ['bridge'];

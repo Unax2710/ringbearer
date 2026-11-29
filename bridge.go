@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +80,11 @@ func newBridge(o options, name string) (*bridge, error) {
 	// A new connection per request: then only a refused dial proves a request was not sent. On a reused connection
 	// that a restarted relay closed, the request fails with EOF, which also happens after the relay read it.
 	tr.DisableKeepAlives = true
+	if token != "" && o.tlsCert == "" {
+		// The check above saw one resolution; each request resolves and dials again (DNS, IPv6, network change).
+		tr.Proxy = nil // a proxy would get the token in clear
+		tr.DialContext = localOnly(tr.DialContext)
+	}
 	if o.tlsCert != "" {
 		pin, err := leafCert(o.tlsCert)
 		if err != nil {
@@ -105,24 +111,51 @@ func newBridge(o options, name string) (*bridge, error) {
 	}, nil
 }
 
-// localAddr reports whether addr is on this machine: loopback, or an address of one of its interfaces (a relay
-// bound on this host's LAN address), where the traffic does not leave the host.
+// localAddr reports whether addr resolves to an address of this machine (see localIP).
 // Not for listening: a relay on a LAN address is reachable from other machines (see exposed).
 func localAddr(addr string) bool {
 	a, err := net.ResolveTCPAddr("tcp", addr)
-	if err != nil {
-		return false
-	}
-	if a.IP.IsLoopback() {
+	return err == nil && localIP(a.IP, a.Zone)
+}
+
+// localIP reports whether ip is loopback or an address of one of this machine's interfaces (a relay bound on this
+// host's LAN address), where the traffic does not leave the host. The interfaces are read on each call: they change.
+// A link-local IPv6 address is only ours on its own interface: its zone must name that interface.
+func localIP(ip net.IP, zone string) bool {
+	if ip.IsLoopback() {
 		return true
 	}
-	ifs, _ := net.InterfaceAddrs()
-	for _, ia := range ifs {
-		if n, ok := ia.(*net.IPNet); ok && n.IP.Equal(a.IP) {
-			return true
+	ifs, _ := net.Interfaces()
+	for _, ifi := range ifs {
+		addrs, _ := ifi.Addrs()
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if !ok || !n.IP.Equal(ip) {
+				continue
+			}
+			if !ip.IsLinkLocalUnicast() || zone == ifi.Name || zone == strconv.Itoa(ifi.Index) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// localOnly wraps a dialer so that a connection to an address that is not this machine's is closed before
+// anything is written on it: the token goes in clear over plain HTTP.
+func localOnly(dial func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		if ta, ok := c.RemoteAddr().(*net.TCPAddr); !ok || !localIP(ta.IP, ta.Zone) {
+			remote := c.RemoteAddr()
+			c.Close()
+			return nil, fmt.Errorf("refusing to send the token over plain HTTP to %s (dialed for %s), which is not an address of this machine: give the relay's certificate with -tls-cert", remote, addr)
+		}
+		return c, nil
+	}
 }
 
 // leafCert returns the first certificate of a PEM file (the leaf in a full chain).
