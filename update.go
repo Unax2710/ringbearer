@@ -66,7 +66,8 @@ func updateCmd(args []string) int {
 		// Windows locks a running exe against overwrite and delete, and this process runs from it.
 		// shortcut: the swap is left to the user; renaming the running exe away or a helper process would do it, both look like malware to an EDR.
 		task := ours && strings.HasPrefix(where, taskWhere)
-		// Windows paths cannot contain a double quote: quoting them that way is safe.
+		// For cmd.exe: a Windows path cannot contain a double quote, so double quotes enclose any path.
+		// shortcut: a path containing %NAME% of a defined variable would be expanded by cmd; no simple escape exists inside quotes.
 		swap := func(cmds ...string) {
 			if task {
 				fmt.Println("  schtasks /End /TN ringbearer")
@@ -78,12 +79,12 @@ func updateCmd(args []string) int {
 				fmt.Println("  schtasks /Run /TN ringbearer")
 			}
 		}
-		fmt.Printf("downloaded version %s and checked its sha256: %s\nWindows does not let a running program replace itself. To finish (cmd or PowerShell):\n", ver, newExe)
+		fmt.Printf("downloaded version %s and checked its sha256: %s\nWindows does not let a running program replace itself. To finish, in cmd.exe (not PowerShell):\n", ver, newExe)
 		// The copy keeps the current version to put back if the new one does not start.
-		swap(fmt.Sprintf("cmd /c copy /Y \"%s\" \"%s\"", exe, oldExe(exe)), fmt.Sprintf("cmd /c move /Y \"%s\" \"%s\"", newExe, exe))
+		swap(fmt.Sprintf("copy /Y \"%s\" \"%s\"", exe, oldExe(exe)), fmt.Sprintf("move /Y \"%s\" \"%s\"", newExe, exe))
 		fmt.Println("The move fails while another ringbearer process still runs from that file, such as the bridges of Claude Desktop: quit it first (from the tray).")
-		fmt.Println("If the new version does not start (see watch.log in the logs folder that `ringbearer status` shows), put the previous one back:")
-		swap(fmt.Sprintf("cmd /c move /Y \"%s\" \"%s\"", oldExe(exe), exe))
+		fmt.Println("If the new version does not start (see watch.log in the logs folder that `ringbearer status` shows), put the previous one back, in cmd.exe:")
+		swap(fmt.Sprintf("move /Y \"%s\" \"%s\"", oldExe(exe), exe))
 		return 0
 	}
 	if err := swapIn(exe, newExe); err != nil {
@@ -151,17 +152,14 @@ func swapIn(exe, newExe string) error {
 // service manager does.
 func checkRestarted(exe string, reg []string, ver string, wait time.Duration) error {
 	_, o, err := parseArgs(reg[1:])
-	seen := "nothing answers"
-	for end := time.Now().Add(wait); err == nil && time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
-		c, v := probeVersion(o)
-		if (c == http.StatusOK || c == http.StatusUnauthorized) && v == ver {
-			fmt.Println("restarted the autostart on the new version; check it with `ringbearer status`.")
-			warnTokenEnv(o)
-			return nil
-		}
-		if c != 0 {
-			seen = fmt.Sprintf("HTTP %d, version %q", c, v)
-		}
+	if err != nil {
+		return err
+	}
+	ok, seen := waitVersion(o, ver, wait)
+	if ok {
+		fmt.Println("restarted the autostart on the new version; check it with `ringbearer status`.")
+		warnTokenEnv(o)
+		return nil
 	}
 	logs, _ := logsFromArgs(reg)
 	return fmt.Errorf("restarted, but version %s does not answer on %s/admin/status after %s (%s): see watch.log and relay.log in %s.\n%s",

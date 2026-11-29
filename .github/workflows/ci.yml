@@ -45,7 +45,9 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/ringbearer" .
           .github/smoke.sh "$RUNNER_TEMP/ringbearer"
-      # Built by goreleaser as the release is (no console window, version resource) to test the same exe.
+      # Built as the release is (version resource, then goreleaser: no console window) to test the same exe.
+      - if: runner.os == 'Windows'
+        run: sh .github/winres.sh 0.0.0-ci
       - if: runner.os == 'Windows'
         uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
@@ -56,7 +58,7 @@ jobs:
         run: |
           $v = (Get-Item "$env:RUNNER_TEMP\ringbearer.exe").VersionInfo
           $v | Format-List ProductName, ProductVersion, FileVersion, FileDescription, CompanyName, LegalCopyright
-          if ($v.ProductName -ne 'ringbearer' -or $v.ProductVersion -notmatch '^\d+\.\d+\.\d+' -or $v.FileVersion -ne $v.ProductVersion -or $v.CompanyName -ne 'Unax2710') {
+          if ($v.ProductName -ne 'ringbearer' -or $v.ProductVersion -ne '0.0.0-ci' -or $v.FileVersion -ne '0.0.0-ci' -or $v.CompanyName -ne 'Unax2710') {
             throw 'the Windows version resource is missing or incomplete'
           }
       - if: runner.os == 'Windows'
@@ -130,3 +132,39 @@ jobs:
           path: |
             ${{ runner.temp }}/shots
             ${{ runner.temp }}/logs
+  # The release build exactly as release.yml runs it, without publishing (snapshot): every archive, the checksums,
+  # and the version resource in both Windows binaries.
+  release-dry-run:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sh .github/winres.sh 0.0.0-ci
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean
+      - name: Archives, checksums and Windows version resources
+        run: |
+          ls -l dist
+          for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
+            ls dist/ringbearer_*_$t >/dev/null || { echo "no archive for $t"; exit 1; }
+            grep -q "_$t\$" dist/checksums.txt || { echo "no checksum for $t"; exit 1; }
+          done
+          test "$(ls dist/*.tar.gz dist/*.zip | wc -l)" -eq 6
+          # The resource strings are UTF-16; Go's own strings are UTF-8, so these only match the resource.
+          u16() { printf '%s' "$1" | sed 's/./&\x00/g'; }
+          exes=$(find dist -name ringbearer.exe)
+          echo "$exes"
+          test "$(echo "$exes" | wc -l)" -eq 2
+          for exe in $exes; do
+            for s in ProductName ringbearer 0.0.0-ci Unax2710; do
+              grep -q -a -P "$(u16 "$s")" "$exe" || { echo "$exe: no UTF-16 \"$s\" (version resource missing)"; exit 1; }
+            done
+          done

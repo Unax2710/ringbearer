@@ -315,6 +315,26 @@ func (c *fakeConn) Close() error {
 	return nil
 }
 
+func TestOnInterface(t *testing.T) {
+	eth := net.Interface{Index: 2, Name: "eth0"}
+	for _, c := range []struct {
+		ip, zone string
+		want     bool
+	}{
+		{"169.254.1.1", "", true}, // IPv4 link-local has no zone
+		{"192.168.1.5", "", true},
+		{"2001:db8::1", "", true},
+		{"fe80::1", "eth0", true},
+		{"fe80::1", "2", true}, // Windows may give the interface index
+		{"fe80::1", "", false},
+		{"fe80::1", "eth1", false},
+	} {
+		if got := onInterface(net.ParseIP(c.ip), c.zone, eth); got != c.want {
+			t.Errorf("%s%%%s: %v, want %v", c.ip, c.zone, got, c.want)
+		}
+	}
+}
+
 // Every connection that would carry the token in clear is checked: a peer that is not this machine is closed
 // before anything is written, whatever the name resolved to when the bridge started.
 func TestLocalOnly(t *testing.T) {

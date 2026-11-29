@@ -1,12 +1,8 @@
 version: 2
 project_name: ringbearer
 
-before:
-  hooks:
-    # Windows version resource (product name and version, required for code signing): rsrc_windows_<arch>.syso files,
-    # gitignored, that only the Windows builds link. A pinned build tool, not a dependency of the program.
-    - go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --arch amd64,arm64 --product-version {{ .Version }} --file-version {{ .Version }}
-
+# The Windows builds link the version resource rsrc_windows_<arch>.syso, made beforehand by .github/winres.sh
+# (in its own workflow step, away from the release token).
 builds:
   - id: ringbearer
     main: .
@@ -45,7 +41,7 @@ archives:
 release:
   prerelease: auto  # v1.2.3-rc1 is published as a pre-release
   footer: |
-    [Code signing policy](https://github.com/Unax2710/ringbearer/blob/main/CODE_SIGNING_POLICY.md) · [Changelog](https://github.com/Unax2710/ringbearer/blob/main/CHANGELOG.md)
+    [Code signing policy](https://github.com/Unax2710/ringbearer/blob/{{ .Tag }}/CODE_SIGNING_POLICY.md) · [Changelog](https://github.com/Unax2710/ringbearer/blob/{{ .Tag }}/CHANGELOG.md)
 
 checksum:
   name_template: checksums.txt

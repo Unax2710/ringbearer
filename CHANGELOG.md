@@ -10,7 +10,7 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 
 ### Added
 
-- `ringbearer update`: downloads a release from GitHub, checks it against `checksums.txt` and never runs it before it is in place. On Linux and macOS it replaces the binary (the previous one is kept as `ringbearer.old`), restarts the autostart and checks that the new version answers; on Windows it prints the commands that finish the swap, and those that put the previous version back.
+- `ringbearer update`: downloads a release from GitHub, checks it against `checksums.txt` and never runs it before it is in place. On Linux and macOS it replaces the binary (the previous one is kept as `ringbearer.old`), restarts the autostart (on Linux after `systemctl --user reset-failed`, as `install` does, so that a unit that hit its start limit restarts too) and checks that the new version answers; on Windows it prints the commands that finish the swap, and those that put the previous version back.
 - Claude Desktop: `ringbearer bridge <server>` (a stdio to Streamable HTTP bridge), `ringbearer connect desktop` and `ringbearer import desktop`.
 - Activity per client: the dashboard lists recent calls with the client that made them (Claude Code, Codex...), also at `/admin/calls`.
 - Legacy HTTP+SSE transport at `/servers/<name>/sse`, for clients that still use that older transport.
@@ -25,7 +25,7 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 
 - Windows autostart: a per-user scheduled task started at logon, instead of the Run registry value.
 - A supervisor (`run --supervise`) runs the relay on every OS and restarts it with a backoff; the service manager only restarts a supervisor that died.
-- Linux: restarting the service (`update`) first clears a unit that hit its start limit (`systemctl --user reset-failed`), as `install` does.
+- `install` reports success only when the relay answers with its own version, not when an older relay still holds the port.
 - `connect` infers that a token is needed only from a 401 that carries the `Ringbearer-Version` header, so that another program on the port is not mistaken for ringbearer.
 
 ### Security

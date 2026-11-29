@@ -212,8 +212,8 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 	if err := registerAutostart(exe, flagArgs(o, cfg, logs), logs); err != nil {
 		return err
 	}
-	if !waitReady(o, 5*time.Second) {
-		return fmt.Errorf("registered, but nothing answers on %s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", baseURL(o), logs)
+	if ok, seen := waitVersion(o, version, 5*time.Second); !ok {
+		return fmt.Errorf("registered, but version %s does not answer on %s/admin/status after 5 s (%s: port already taken? bad config?); see watch.log and relay.log in %s", version, baseURL(o), seen, logs)
 	}
 	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: %s/\n  config:    %s\n  logs:      %s\n", baseURL(o), cfg, logs)
 	warnTokenEnv(o)
@@ -281,6 +281,22 @@ func waitReady(o options, d time.Duration) bool {
 		}
 	}
 	return false
+}
+
+// waitVersion waits until the admin API answers (200, or 401 when it wants a token) with version ver in its
+// Ringbearer-Version header: an older relay still holding the port does not count. seen describes the last answer.
+func waitVersion(o options, ver string, d time.Duration) (ok bool, seen string) {
+	seen = "nothing answers"
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		c, v := probeVersion(o)
+		if (c == http.StatusOK || c == http.StatusUnauthorized) && v == ver {
+			return true, ""
+		}
+		if c != 0 {
+			seen = fmt.Sprintf("HTTP %d, version %q", c, v)
+		}
+	}
+	return false, seen
 }
 
 func uninstallCmd() error {

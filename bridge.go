@@ -130,15 +130,18 @@ func localIP(ip net.IP, zone string) bool {
 		addrs, _ := ifi.Addrs()
 		for _, a := range addrs {
 			n, ok := a.(*net.IPNet)
-			if !ok || !n.IP.Equal(ip) {
-				continue
-			}
-			if !ip.IsLinkLocalUnicast() || zone == ifi.Name || zone == strconv.Itoa(ifi.Index) {
+			if ok && n.IP.Equal(ip) && onInterface(ip, zone, ifi) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// onInterface reports whether ip, an address of ifi, was reached there: an IPv6 link-local address exists on each
+// link, so its zone must name ifi. IPv4 link-local (169.254/16) has no zone.
+func onInterface(ip net.IP, zone string, ifi net.Interface) bool {
+	return ip.To4() != nil || !ip.IsLinkLocalUnicast() || zone == ifi.Name || zone == strconv.Itoa(ifi.Index)
 }
 
 // localOnly wraps a dialer so that a connection to an address that is not this machine's is closed before
