@@ -7,7 +7,7 @@ If you run several Claude Code or Codex sessions, each session usually starts it
 - **One copy per server, shared by every session** (Claude Code, Codex, or any MCP client that speaks Streamable HTTP), at `http://127.0.0.1:8802/servers/<name>/mcp`. Claude Desktop, which only runs stdio servers, reaches the same copies through a small built-in bridge.
 - **Crashed servers restart by themselves** (with a backoff from 1 s to 1 min), without touching the other servers. Client sessions stay open across the restart.
 - **Idle servers can sleep**: with `idleTimeout`, a server starts on first use and stops after a quiet period.
-- **A dashboard** shows state, RAM, CPU, calls and logs, and lets you start, stop, restart, add and edit servers.
+- **A dashboard** shows state, RAM, CPU, logs and who calls what (per client), and lets you start, stop, restart, add and edit servers.
 - **A single static binary** with no runtime dependencies, for Windows, macOS and Linux. It installs as a per-user autostart (no admin rights).
 
 ## How it works
@@ -25,7 +25,7 @@ If you run several Claude Code or Codex sessions, each session usually starts it
 - Each server in the config gets one child process, started with its `command`, `args` and `env`.
 - The child is initialized once, with the first client's `initialize` parameters. Later sessions get the cached result, and their requests are multiplexed onto the same child: ringbearer rewrites request ids and progress tokens so sessions never see each other's traffic.
 - ringbearer relays raw JSON-RPC and has no MCP SDK inside. It only touches ids, progress tokens and `initialize`. Methods it does not know, extensions and new capabilities pass through unchanged. For example, the MCP skills extension (`skills/list`, `skills/get`) reaches the server; whether a client shows or uses those skills is up to the client.
-- Clients on protocol revisions **2025-06-18**, **2025-11-25** and **2026-07-28** can be connected at the same time. Children always stay on 2025-11-25. For 2026-07-28 clients (no `initialize`, no session), the relay answers `server/discover` and `subscriptions/listen` itself and forwards everything else. In our tests (2026-11), Claude Code 2.1.332 used the 2026-07-28 path and Codex 0.172.0 the `initialize` path (including `skills/list`), both through the same relay.
+- Clients on protocol revisions **2025-06-18**, **2025-11-25** and **2026-07-28** can be connected at the same time, and on **2024-11-05** and **2025-03-26** through the legacy SSE endpoint (`/sse`, see [Works with](#works-with)). Children always stay on 2025-11-25. For 2026-07-28 clients (no `initialize`, no session), the relay answers `server/discover` and `subscriptions/listen` itself and forwards everything else. In our tests (2026-11), Claude Code 2.1.332 used the 2026-07-28 path and Codex 0.172.0 the `initialize` path (including `skills/list`), both through the same relay.
 - Each server's stderr goes to its own log file. Relay events (starts, exits, restarts, config changes) go to `relay.log`.
 
 ## Quick start
@@ -140,6 +140,33 @@ Then start Claude Desktop again. The config file is `%APPDATA%\Claude\claude_des
 - Memory per bridge, measured on a GitHub Windows runner: about 2 MB private working set (Task Manager's "Memory" column) and 10 MB working set (the dashboard's measure, which also counts the program's pages shared with the relay and the other bridges). On a Windows 11 workstation with endpoint security, the working set was 19 MB. Windows also reports about 45 MB committed, of which 32 MB is a buffer of Go's crypto package that is reserved but never touched. A duplicate Node.js or Python server usually takes far more.
 - Logs go to stderr, which Claude Desktop keeps in its own MCP log files.
 
+### Works with
+
+ringbearer speaks plain MCP, so any MCP client can use it. The dashboard's **Connect a client** button shows the exact snippet for each client below, with your real URLs (open `http://127.0.0.1:8802/#connect` to go straight there).
+
+| Client | Transport | How to connect |
+|---|---|---|
+| Claude Code | Streamable HTTP | `ringbearer connect claude`, or `claude mcp add --transport http -s user <name> <url>` ([docs](https://code.claude.com/docs/en/mcp)) |
+| Codex | Streamable HTTP | `ringbearer connect codex`, or `codex mcp add <name> --url <url>` ([docs](https://developers.openai.com/codex/mcp)) |
+| Claude Desktop | stdio, through `ringbearer bridge` | `ringbearer connect desktop` (Desktop only starts local programs; see [Claude Desktop](#5-claude-desktop)) ([docs](https://modelcontextprotocol.io/docs/develop/connect-local-servers)) |
+| Cursor | Streamable HTTP | `~/.cursor/mcp.json`: `"url"` ([docs](https://cursor.com/docs/context/mcp)) |
+| VS Code (Copilot) | Streamable HTTP | `mcp.json`: `"servers"`, `"type": "http"`, `"url"` ([docs](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration)) |
+| Windsurf | Streamable HTTP | `mcp_config.json`: `"serverUrl"` ([docs](https://docs.devin.ai/windsurf/plugins/cascade/mcp)) |
+| Gemini CLI | Streamable HTTP | `~/.gemini/settings.json`: `"httpUrl"` (`"url"` means SSE there) ([docs](https://geminicli.com/docs/tools/mcp-server/)) |
+| Zed | Streamable HTTP, or the bridge with a token | `settings.json`: `"context_servers"`, `"url"` ([docs](https://zed.dev/docs/ai/mcp)) |
+| Cline | Streamable HTTP | `"type": "streamableHttp"`, `"url"` (without `type` it assumes SSE) ([docs](https://docs.cline.bot/mcp/configuring-mcp-servers)) |
+| Continue, Goose, OpenCode, LM Studio | Streamable HTTP, or the bridge | see their MCP docs: [Continue](https://docs.continue.dev/customize/deep-dives/mcp), [Goose](https://goose-docs.ai/docs/getting-started/using-extensions), [OpenCode](https://opencode.ai/docs/mcp-servers/), [LM Studio](https://lmstudio.ai/docs/app/mcp) |
+| Any stdio-only client | stdio | command `ringbearer bridge <name>` |
+| Clients that only speak the old HTTP+SSE transport (2024-11-05) | HTTP+SSE | `http://127.0.0.1:8802/servers/<name>/sse` |
+
+`<url>` is `http://127.0.0.1:8802/servers/<name>/mcp`. With a token, clients send `Authorization: Bearer <token>`; the snippets read it from the `RINGBEARER_TOKEN` environment variable of the client (`${RINGBEARER_TOKEN}`, `${env:RINGBEARER_TOKEN}` or `bearer_token_env_var`, depending on the client), never from the file itself. The bridge reads `RINGBEARER_TOKEN` from its own environment, but a GUI app such as Claude Desktop usually does not pass your shell's variables on to it: give it `-token-file <path>` instead (the dashboard snippets do).
+
+CI connects to a real relay with the official MCP SDK clients that most apps embed: the TypeScript SDK (Streamable HTTP and SSE) and the Python SDK (Streamable HTTP with `initialize` and with the 2026-07-28 `server/discover`, and SSE), each doing a handshake, `tools/list` and `tools/call`.
+
+**Not supported: cloud web apps** such as claude.ai or ChatGPT connectors. They reach MCP servers from the vendor's cloud, not from your machine, so they need a public HTTPS URL with OAuth. ringbearer is a local relay with a bearer token: putting it on the internet would expose every server it runs, with your credentials. It does not implement OAuth.
+
+**Legacy SSE.** `/servers/<name>/sse` serves the HTTP+SSE transport of protocol 2024-11-05: `GET` opens an event stream whose first `endpoint` event gives the URL to `POST` messages to, and the replies come back on the stream. It uses the same shared server, sessions and access checks as `/mcp`. A client that asks for 2024-11-05 or 2025-03-26 gets that version back. One SSE session serves at most 32 requests at a time; more get an error. Prefer `/mcp` whenever the client supports it.
+
 ## Configuration
 
 ### Where the files are
@@ -238,9 +265,11 @@ Flags of `run`, `install` and `status`:
 
 Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 
-- **Header**: health, relay uptime, relay RAM, total sessions, and buttons for **Relay log**, **Reload config** and **Add server**.
+- **Header**: health, relay uptime, relay RAM, total RAM (the relay plus every running MCP server; memory pages shared between processes are counted once per process, so it is slightly overestimated), total sessions, and buttons for **Connect a client**, **Relay log**, **Reload config** and **Add server**.
 - **One card per server**: state (running, idle, starting, crashed, stopped), sessions, requests in flight, calls, restarts, uptime, and RAM and CPU of the server's whole process tree with a 5-minute history. Buttons: **Restart**, **Stop**, **Start**.
 - **Details panel** (click a server name): its MCP endpoint URL with a copy button, the last exit, calls per method, and a live tail of its log.
+- **Activity**: who calls what, live. Each request shows its time, client (Claude Code, Codex, ... with a stable color), server, tool, prompt or resource, duration and status (`ok`, `error <code>`, `tool error`, `cancelled`). Filter by client and by server; a summary gives calls, errors and share per client since the relay started. The client is the `clientInfo` name the client sends (through the bridge too, which passes on the real client's `initialize`), else its `User-Agent`. Arguments and results are never recorded, and a resource URI loses its user info and query. The relay keeps the last 500 calls in memory only (`GET /admin/calls?since=<seq>`), and per-client counters per server in `/admin/status`.
+- **Connect a client**: the configuration snippet or command for each client, with this relay's real URLs (see [Works with](#works-with)).
 - **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Names added from the dashboard are 1 to 64 characters among `A-Z a-z 0-9 . _ -` (starting with a letter or digit) and unique regardless of case; `relay` is reserved.
 - **Saving** rewrites `relay.json` atomically, keeps the previous version as `relay.json.bak`, and refuses a file the relay could not load. Keys come out sorted, and keys the dashboard does not know are kept. On Unix, both files are `0600` after an edit. A `relay.json` that is a symlink stays one: the target is replaced, and the `.bak` goes next to the target.
 - **Secrets in the form**: `command` and `args` are returned in clear, so put secrets in `env` as `${VAR}` references. An environment value is shown only if it is exactly one `${VAR}`; any other value is never sent back by the API: it shows as `•••• (unchanged)` and is kept if you leave it empty. This hides values from casual viewing, but it is not a barrier against someone who can edit the config (they can change the command). The real barrier is the access checks: a token when the relay is exposed, and `-read-only-config` if you want the dashboard to stay read-only.
@@ -309,7 +338,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **JSON-RPC batches** (removed from MCP in 2025-06-18) are refused.
 - **Updating:** `ringbearer update` (see [Commands and flags](#commands-and-flags)). It keeps the registered flags. You can also replace the binary yourself with the install scripts. On Windows, run `schtasks /End /TN ringbearer` first (the script refuses to overwrite a running `ringbearer.exe`) and `schtasks /Run /TN ringbearer` after; on Linux and macOS, run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them).
 - **Uninstalling:**
-  1. `ringbearer connect claude -remove` and `ringbearer connect codex -remove` (do this first: `connect` reads the installed relay's settings);
+  1. `ringbearer connect claude -remove`, `ringbearer connect codex -remove` and `ringbearer connect desktop -remove` (do this first: `connect` reads the installed relay's settings);
   2. `ringbearer uninstall`;
   3. delete the binary, and if you want, the config and logs folders (paths shown by `ringbearer status`). On Windows, also remove `%LOCALAPPDATA%\Programs\ringbearer` from your user `Path` if `install.ps1` added it.
 

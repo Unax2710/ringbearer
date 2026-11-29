@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 )
 
 // Protocol revision 2026-07-28 ("modern": no initialize, no session, the version travels in each request's _meta).
@@ -51,6 +52,9 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 	}
 	// The first client may be modern: the child's legacy initialize is then built from its _meta.
 	caps, info := meta[metaCaps], meta[metaInfo]
+	// Never registered: it only carries the client's name and maps this request's id for the reply and the cancellation.
+	sess := &session{byOrig: map[string]int64{}}
+	sess.client, sess.clientVer = clientInfo(info)
 	var obj msg
 	if json.Unmarshal(caps, &obj) != nil || obj == nil {
 		caps = json.RawMessage(`{}`) // missing or not an object: sharedParams pins the version only on an object
@@ -61,7 +65,7 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 	s.setInitParams(mustJSON(msg{"capabilities": caps, "clientInfo": info}), "2026-07-28 request "+method)
 	switch method {
 	case "server/discover":
-		s.discover(w, r, m)
+		s.discover(w, r, m, sess)
 	case "subscriptions/listen":
 		s.listen(w, r, m, params)
 	case "ping": // answered here, like a legacy ping: it must not wake an idle child
@@ -79,16 +83,17 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 			params["_meta"] = mustJSON(meta)
 		}
 		m["params"] = mustJSON(params)
-		// Never registered: it only maps this request's id for the reply and the cancellation.
-		s.request(w, r, &session{byOrig: map[string]int64{}}, m, method, true)
+		s.request(w, r, sess, m, method, true)
 	}
 }
 
 // discover answers server/discover from the child's cached initialize result.
-func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg) {
+func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg, sess *session) {
+	start := time.Now()
 	if err := s.waitInit(r.Context()); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(errorMsg(m["id"], -32000, err.Error()))
+		s.record(sess, r, m, "server/discover", start, "error", -32000)
 		return
 	}
 	s.mu.Lock()
@@ -104,6 +109,7 @@ func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg) {
 		result["instructions"] = init["instructions"]
 	}
 	writeJSON(w, msg{"jsonrpc": v2, "id": m["id"], "result": mustJSON(result)})
+	s.record(sess, r, m, "server/discover", start, "ok", 0)
 }
 
 // listen keeps a subscriptions/listen stream open: the acknowledgement first, then only the requested
@@ -132,7 +138,7 @@ func (s *server) listen(w http.ResponseWriter, r *http.Request, m msg, params ms
 	}()
 	// Registered before the acknowledgement so nothing is lost; what arrives meanwhile waits in the
 	// stream's buffer, behind the acknowledgement written first.
-	s.stream(w, r, sess.stream, mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/subscriptions/acknowledged"),
+	s.stream(w, r, sess.stream, "message", mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/subscriptions/acknowledged"),
 		"params": mustJSON(msg{"_meta": subMeta(sess.subID), "notifications": mustJSON(acked)})}))
 }
 

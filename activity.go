@@ -1,0 +1,144 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// callRecord is one client request as the dashboard shows it. Never arguments or results: they may hold secrets.
+type callRecord struct {
+	Seq     int64     `json:"seq"`
+	Time    time.Time `json:"time"`
+	Client  string    `json:"client"`
+	Version string    `json:"clientVersion,omitempty"`
+	Server  string    `json:"server"`
+	Method  string    `json:"method"`
+	Name    string    `json:"name,omitempty"` // tool, prompt or skill name, or resource URI
+	Ms      float64   `json:"ms"`             // duration, µs precision: cached lists and relay answers take well under 1 ms
+	Status  string    `json:"status"`         // ok, error (JSON-RPC error), tool error (isError result), cancelled (by the client, or it left first)
+	Code    int       `json:"code,omitempty"` // JSON-RPC error code
+}
+
+type clientCount struct {
+	Calls  int64 `json:"calls"`
+	Errors int64 `json:"errors"`
+}
+
+const ringSize = 500
+
+// activityLog keeps the last ringSize calls of all servers in a fixed array: RAM stays flat, nothing goes to disk.
+type activityLog struct {
+	mu   sync.Mutex
+	seq  int64
+	ring [ringSize]callRecord
+}
+
+var activity activityLog
+
+func (a *activityLog) add(c callRecord) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seq++
+	c.Seq = a.seq
+	a.ring[a.seq%ringSize] = c
+}
+
+// since returns the calls after seq (at most the ringSize last ones) and the last seq.
+func (a *activityLog) since(seq int64) ([]callRecord, int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if seq > a.seq { // the relay restarted since the dashboard's last poll
+		seq = 0
+	}
+	out := []callRecord{}
+	for i := max(seq+1, a.seq-ringSize+1, 1); i <= a.seq; i++ {
+		out = append(out, a.ring[i%ringSize])
+	}
+	return out, a.seq
+}
+
+// maxClients bounds each server's per-client counters: client names come from the clients themselves.
+// shortcut: names past the first 32 per server are counted as "other"; raise it if a real setup has more.
+const maxClients = 32
+
+// record adds a finished client request to the activity log and to the server's per-client counters.
+func (s *server) record(sess *session, r *http.Request, m msg, method string, start time.Time, status string, code int) {
+	var p struct {
+		Name string `json:"name"`
+		URI  string `json:"uri"`
+	}
+	name := ""
+	switch method {
+	case "tools/call", "prompts/get", "skills/get":
+		json.Unmarshal(m["params"], &p)
+		name = p.Name
+	case "resources/read":
+		json.Unmarshal(m["params"], &p)
+		// No user info, query or fragment: they may carry credentials.
+		if u, err := url.Parse(p.URI); err == nil {
+			u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+			name = u.String()
+		}
+	}
+	s.mu.Lock()
+	client, ver := sess.client, sess.clientVer
+	if client == "" {
+		client, ver = userAgent(r.UserAgent())
+	}
+	if client == "" {
+		client = "unknown"
+	}
+	key := client
+	if _, ok := s.clients[key]; !ok && len(s.clients) >= maxClients {
+		key = "other"
+	}
+	cc := s.clients[key]
+	cc.Calls++
+	if status == "error" || status == "tool error" {
+		cc.Errors++
+	}
+	s.clients[key] = cc
+	s.mu.Unlock()
+	activity.add(callRecord{Time: start, Client: client, Version: ver, Server: s.name, Method: clip(method, 64), Name: clip(name, 200),
+		Ms: float64(time.Since(start).Microseconds()) / 1000, Status: status, Code: code})
+}
+
+// outcome is the activity status of a final delivery.
+func outcome(d delivery) (string, int) {
+	switch {
+	case d.code != 0:
+		return "error", d.code
+	case d.toolErr:
+		return "tool error", 0
+	}
+	return "ok", 0
+}
+
+// clientInfo reads an MCP clientInfo object ({"name", "version"}).
+func clientInfo(raw json.RawMessage) (string, string) {
+	var ci struct{ Name, Version string }
+	json.Unmarshal(raw, &ci)
+	return clip(ci.Name, 64), clip(ci.Version, 32)
+}
+
+// userAgent turns "python-httpx/0.28.1 ..." into ("python-httpx", "0.28.1"): the client of a request without clientInfo.
+func userAgent(ua string) (string, string) {
+	f := strings.Fields(ua)
+	if len(f) == 0 {
+		return "", ""
+	}
+	name, ver, _ := strings.Cut(f[0], "/")
+	return clip(name, 64), clip(ver, 32)
+}
+
+// clip copies at most n bytes: a slice of a large request would keep all of it alive in the ring.
+func clip(s string, n int) string {
+	if len(s) > n {
+		s = s[:n]
+	}
+	return strings.Clone(s)
+}

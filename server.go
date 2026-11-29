@@ -30,8 +30,12 @@ type msg map[string]json.RawMessage
 var v2 = json.RawMessage(`"2.0"`)
 
 type delivery struct {
-	data  []byte
-	final bool
+	data    []byte
+	final   bool
+	code    int  // final only: JSON-RPC error code, 0 for a result
+	toolErr bool // final only: a result with isError
+	// final only: the client cancelled it on a legacy SSE session, nothing to send back (MCP: no response to a cancelled request)
+	cancelled bool
 }
 
 // pending is a request forwarded to the child and not yet answered.
@@ -52,6 +56,10 @@ type session struct {
 	// 2026-07-28 subscriptions/listen stream only: its id and the notification methods it asked for.
 	subID json.RawMessage
 	want  map[string]bool
+	// From clientInfo (initialize, or 2026-07-28 _meta), for the activity log. Under server.mu.
+	client, clientVer string
+	sse               context.Context // legacy HTTP+SSE session: lives as long as its GET stream; nil otherwise
+	running           int             // legacy SSE session: requests being served, under server.mu
 }
 
 type server struct {
@@ -86,6 +94,7 @@ type server struct {
 	restarts   int
 	lastExit   string
 	calls      map[string]int64
+	clients    map[string]clientCount
 	errors     int64
 	lastCPU    time.Duration // last sample, to compute CPU % between two samples at least 1 s apart
 	lastSample time.Time
@@ -98,7 +107,7 @@ func newServer(name string, def serverDef, logw io.Writer) *server {
 	s := &server{
 		name: name, def: def, log: logw,
 		ready: make(chan struct{}), paramsSet: make(chan struct{}), wake: make(chan struct{}, 1),
-		pending: map[int64]*pending{}, sessions: map[string]*session{}, listeners: map[*session]bool{}, calls: map[string]int64{},
+		pending: map[int64]*pending{}, sessions: map[string]*session{}, listeners: map[*session]bool{}, calls: map[string]int64{}, clients: map[string]clientCount{},
 		listCache: map[string]json.RawMessage{}, state: "starting",
 	}
 	if def.idleTimeout() > 0 { // lazy: started by the first request
@@ -252,7 +261,7 @@ func (s *server) runChild() {
 		if p.sess != nil {
 			delete(p.sess.byOrig, key(p.origID))
 			// Never replayed: the request may have executed (e.g. a database write).
-			p.ch <- delivery{errorMsg(p.origID, -32000, fmt.Sprintf("server %s stopped during the request (not replayed)", s.name)), true}
+			p.ch <- delivery{data: errorMsg(p.origID, -32000, fmt.Sprintf("server %s stopped during the request (not replayed)", s.name)), final: true, code: -32000}
 		}
 	}
 	if s.state != "idle" { // only idleStop sets "idle" while a child runs: an idle stop is not an exit to report
@@ -525,7 +534,9 @@ func (s *server) childResponse(m msg) {
 	var result struct {
 		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
 	}
+	var rpcErr struct{ Code int }
 	json.Unmarshal(m["result"], &result)
+	json.Unmarshal(m["error"], &rpcErr)
 	if _, isErr := m["error"]; !isErr && p.cacheAs != "" {
 		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
 	}
@@ -540,7 +551,7 @@ func (s *server) childResponse(m msg) {
 	if p.modern != "" {
 		modernResult(m, p.modern)
 	}
-	p.ch <- delivery{mustJSON(m), true}
+	p.ch <- delivery{data: mustJSON(m), final: true, code: rpcErr.Code, toolErr: result.IsError}
 }
 
 // cacheable lists the methods whose 2026-07-28 results must carry ttlMs and cacheScope
@@ -682,36 +693,52 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		s.get(w, r)
 	case http.MethodDelete:
-		s.mu.Lock()
-		delete(s.sessions, r.Header.Get("Mcp-Session-Id"))
-		s.mu.Unlock()
+		if s.session(r) != nil {
+			s.mu.Lock()
+			delete(s.sessions, r.Header.Get("Mcp-Session-Id"))
+			s.mu.Unlock()
+		}
 		w.WriteHeader(http.StatusOK)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
 
+// session returns the Streamable HTTP session of a /mcp request. A legacy SSE session is not one: its stream
+// belongs to its own GET, which a /mcp GET must not replace.
 func (s *server) session(r *http.Request) *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.sessions[r.Header.Get("Mcp-Session-Id")]
+	if sess := s.sessions[r.Header.Get("Mcp-Session-Id")]; sess != nil && sess.sse == nil {
+		return sess
+	}
+	return nil
 }
 
-func (s *server) post(w http.ResponseWriter, r *http.Request) {
+// readMsg reads the JSON-RPC message of a POST; on failure it has answered 400 and returns nil.
+func readMsg(w http.ResponseWriter, r *http.Request) msg {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return nil
 	}
 	body = bytes.TrimSpace(body)
 	// shortcut: JSON-RPC batches (removed from MCP in 2025-06-18) are refused; add support if a client still sends them.
 	if len(body) > 0 && body[0] == '[' {
 		http.Error(w, "JSON-RPC batch not supported", http.StatusBadRequest)
-		return
+		return nil
 	}
 	var m msg
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := json.Unmarshal(body, &m); err != nil || m == nil {
 		http.Error(w, "JSON invalide", http.StatusBadRequest)
+		return nil
+	}
+	return m
+}
+
+func (s *server) post(w http.ResponseWriter, r *http.Request) {
+	m := readMsg(w, r)
+	if m == nil {
 		return
 	}
 	method := str(m["method"])
@@ -749,27 +776,49 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) initializeSession(w http.ResponseWriter, r *http.Request, m msg) {
-	s.setInitParams(m["params"], fmt.Sprintf("HTTP protocol %q", r.Header.Get("Mcp-Protocol-Version")))
-	if err := s.waitInit(r.Context()); err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write(errorMsg(m["id"], -32000, err.Error()))
-		return
+	sess := &session{byOrig: map[string]int64{}}
+	reply, ok := s.handshake(r, m, sess)
+	if ok {
+		id := newSessionID()
+		s.mu.Lock()
+		s.sessions[id] = sess
+		s.mu.Unlock()
+		w.Header().Set("Mcp-Session-Id", id)
 	}
-	b := make([]byte, 16)
-	rand.Read(b)
-	id := hex.EncodeToString(b)
-	s.mu.Lock()
-	result := s.initResult
-	s.sessions[id] = &session{byOrig: map[string]int64{}}
-	s.calls["initialize"]++
-	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(reply)
+}
+
+// handshake answers an initialize for sess with the child's (cached) initialize result, or an error (ok false).
+func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte, ok bool) {
+	start := time.Now()
 	var asked struct {
-		ProtocolVersion string `json:"protocolVersion"`
+		ProtocolVersion string          `json:"protocolVersion"`
+		ClientInfo      json.RawMessage `json:"clientInfo"`
 	}
 	json.Unmarshal(m["params"], &asked)
+	client, ver := clientInfo(asked.ClientInfo)
+	s.mu.Lock()
+	sess.client, sess.clientVer = client, ver
+	s.mu.Unlock()
+	s.setInitParams(m["params"], fmt.Sprintf("HTTP protocol %q", r.Header.Get("Mcp-Protocol-Version")))
+	if err := s.waitInit(r.Context()); err != nil {
+		s.record(sess, r, m, "initialize", start, "error", -32000)
+		return errorMsg(m["id"], -32000, err.Error()), false
+	}
+	s.mu.Lock()
+	result := s.initResult
+	s.calls["initialize"]++
+	s.mu.Unlock()
 	s.logf("new session, requested protocol %s", asked.ProtocolVersion)
-	w.Header().Set("Mcp-Session-Id", id)
-	writeJSON(w, msg{"jsonrpc": v2, "id": m["id"], "result": result})
+	s.record(sess, r, m, "initialize", start, "ok", 0)
+	return mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": result}), true
+}
+
+func newSessionID() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // setInitParams keeps the first client's params to initialize the child (once for all clients).
@@ -812,6 +861,13 @@ func (s *server) clientNotification(sess *session, m msg, method string) {
 		json.Unmarshal(m["params"], &params)
 		s.mu.Lock()
 		id, ok := sess.byOrig[key(params["requestId"])]
+		// On a long-lived SSE stream nothing else would end the request: a child that honors the
+		// cancellation never replies. Streamable HTTP requests end with their POST.
+		if p := s.pending[id]; ok && p != nil && sess.sse != nil {
+			delete(s.pending, id)
+			delete(sess.byOrig, key(params["requestId"]))
+			p.ch <- delivery{final: true, cancelled: true}
+		}
 		s.mu.Unlock()
 		if !ok {
 			return
@@ -823,18 +879,21 @@ func (s *server) clientNotification(sess *session, m msg, method string) {
 }
 
 func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, m msg, method string, modern bool) {
+	start := time.Now()
 	if res := s.cachedList(m, method); res != nil {
 		resp := msg{"jsonrpc": v2, "id": m["id"], "result": res}
 		if modern {
 			modernResult(resp, method)
 		}
 		writeJSON(w, resp)
+		s.record(sess, r, m, method, start, "ok", 0)
 		return
 	}
 	p, err := s.forward(r.Context(), sess, m, method, modern)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(errorMsg(m["id"], -32000, err.Error()))
+		s.record(sess, r, m, method, start, "error", -32000)
 		return
 	}
 	sse := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
@@ -850,6 +909,9 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		select {
 		case d := <-p.ch:
 			switch {
+			case d.cancelled:
+				s.record(sess, r, m, method, start, "cancelled", 0)
+				return
 			case sse:
 				writeEvent(w, d.data)
 			case d.final:
@@ -861,6 +923,8 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				s.mu.Unlock()
 			}
 			if d.final {
+				status, code := outcome(d)
+				s.record(sess, r, m, method, start, status, code)
 				return
 			}
 		case <-keep.C:
@@ -869,6 +933,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				flush(w)
 			}
 		case <-r.Context().Done():
+			s.record(sess, r, m, method, start, "cancelled", 0)
 			if modern {
 				s.cancelDropped(sess, p)
 			}
@@ -987,16 +1052,16 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Unlock()
 	}()
-	s.stream(w, r, ch, nil)
+	s.stream(w, r, ch, "", nil)
 }
 
-// stream writes an SSE stream: first (if any), then what arrives on ch, until the client leaves.
-func (s *server) stream(w http.ResponseWriter, r *http.Request, ch chan []byte, first []byte) {
+// stream writes an SSE stream: first as a firstEvent event (if any), then what arrives on ch, until the client leaves.
+func (s *server) stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 	if first != nil {
-		writeEvent(w, first)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", firstEvent, first)
 	}
 	flush(w)
 	keep := time.NewTicker(20 * time.Second)
@@ -1059,19 +1124,20 @@ func (s *server) restart() {
 }
 
 type serverStatus struct {
-	Name        string           `json:"name"`
-	State       string           `json:"state"`
-	IdleTimeout string           `json:"idleTimeout,omitempty"`
-	Pid         int              `json:"pid,omitempty"`
-	Uptime      string           `json:"uptime,omitempty"`
-	Restarts    int              `json:"restarts"`
-	LastExit    string           `json:"lastExit,omitempty"`
-	Sessions    int              `json:"sessions"`
-	InFlight    int              `json:"inFlight"`
-	Errors      int64            `json:"errors"`
-	MemoryMB    float64          `json:"memoryMB"` // working set of the server's whole process tree
-	CPU         float64          `json:"cpuPercent"`
-	Calls       map[string]int64 `json:"calls"`
+	Name        string                 `json:"name"`
+	State       string                 `json:"state"`
+	IdleTimeout string                 `json:"idleTimeout,omitempty"`
+	Pid         int                    `json:"pid,omitempty"`
+	Uptime      string                 `json:"uptime,omitempty"`
+	Restarts    int                    `json:"restarts"`
+	LastExit    string                 `json:"lastExit,omitempty"`
+	Sessions    int                    `json:"sessions"`
+	InFlight    int                    `json:"inFlight"`
+	Errors      int64                  `json:"errors"`
+	MemoryMB    float64                `json:"memoryMB"` // working set of the server's whole process tree
+	CPU         float64                `json:"cpuPercent"`
+	Calls       map[string]int64       `json:"calls"`
+	Clients     map[string]clientCount `json:"clients"` // by clientInfo name (or User-Agent): calls and errors
 }
 
 // status must never expose serverDef: env may contain secrets.
@@ -1089,7 +1155,7 @@ func (s *server) status() serverStatus {
 	defer s.mu.Unlock()
 	// 2026-07-28 clients have no session: their open listen streams are what shows them connected.
 	st := serverStatus{Name: s.name, State: s.state, Pid: s.pid, Restarts: s.restarts, LastExit: s.lastExit,
-		Sessions: len(s.sessions) + len(s.listeners), InFlight: len(s.pending), Errors: s.errors, Calls: map[string]int64{}}
+		Sessions: len(s.sessions) + len(s.listeners), InFlight: len(s.pending), Errors: s.errors, Calls: map[string]int64{}, Clients: map[string]clientCount{}}
 	if s.pid != 0 {
 		st.Uptime = time.Since(s.startedAt).Round(time.Second).String()
 	}
@@ -1112,6 +1178,9 @@ func (s *server) status() serverStatus {
 	}
 	for k, v := range s.calls {
 		st.Calls[k] = v
+	}
+	for k, v := range s.clients {
+		st.Clients[k] = v
 	}
 	return st
 }
