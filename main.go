@@ -89,7 +89,7 @@ func watchRelay() {
 			log.Printf("cannot start relay: %v", err)
 		} else {
 			j := attachJob(cmd.Process) // Windows: the Job kills the relay and its servers with the supervisor. Unix: the relay stays in the supervisor's
-			// process group (Ctrl+C / launchd reach it); Linux Pdeathsig kills it, macOS relies on stdin EOF. Servers die when the relay dies, same way.
+			// process group (Ctrl+C / launchd reach it); Linux Pdeathsig kills it; on macOS a kill -9 of the supervisor alone orphans it. Servers: Pdeathsig (Linux) or stdin EOF (macOS).
 			log.Printf("relay started, pid %d", cmd.Process.Pid)
 			err := cmd.Wait()
 			j.kill()

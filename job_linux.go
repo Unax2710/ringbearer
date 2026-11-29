@@ -24,7 +24,7 @@ const clockTick = time.Second / 100
 // No cache: the dashboard poll is the only caller and /proc is cheap.
 const usageTTL = 0
 
-// supervisorAttr: the relay stays in the supervisor's process group; Pdeathsig kills it with the supervisor.
+// superviseAttr: the relay stays in the supervisor's process group; Pdeathsig kills it with the supervisor.
 // shortcut: Pdeathsig only covers the direct child (npx dies, its node survives until stdin EOF), walk the group on shutdown if that matters.
 func superviseAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}

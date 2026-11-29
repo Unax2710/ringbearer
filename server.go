@@ -850,7 +850,7 @@ func (s *server) status() serverStatus {
 	if s.pid != 0 {
 		st.Uptime = time.Since(s.startedAt).Round(time.Second).String()
 	}
-	if j != nil {
+	if j != nil && j == s.job { // the child may have been replaced while usage() ran unlocked
 		now := time.Now()
 		prevCPU, prevAt := s.lastCPU, s.lastSample
 		if prevAt.Before(s.startedAt) || cpu < prevCPU { // new child: average since its start
