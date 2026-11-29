@@ -40,6 +40,7 @@ type pending struct {
 	origID  json.RawMessage
 	origTok json.RawMessage
 	modern  string // method of a 2026-07-28 request, whose result needs the fields that revision requires
+	cacheAs string // listCache key of an un-paginated list request, "" otherwise
 	// All sends happen under server.mu and progress always leaves a free slot:
 	// the final response is never blocked.
 	ch chan delivery
@@ -70,12 +71,13 @@ type server struct {
 	nextID     int64
 	pending    map[int64]*pending
 	sessions   map[string]*session
-	listeners  map[*session]bool // open 2026-07-28 subscriptions/listen streams
-	stopped    bool              // stopped via the admin API
-	manual     bool              // restart requested via the admin API, or idle stop: not a crash
-	asleep     bool              // idleTimeout set and no child until the next request
-	lastUsed   time.Time         // last client request, for the idle stop
-	wake       chan struct{}     // nudges supervise; the flags it re-checks decide, so a stale token is harmless
+	listeners  map[*session]bool          // open 2026-07-28 subscriptions/listen streams
+	listCache  map[string]json.RawMessage // method -> last un-paginated list result, served while asleep
+	stopped    bool                       // stopped via the admin API
+	manual     bool                       // restart requested via the admin API, or idle stop: not a crash
+	asleep     bool                       // idleTimeout set and no child until the next request
+	lastUsed   time.Time                  // last client request, for the idle stop
+	wake       chan struct{}              // nudges supervise; the flags it re-checks decide, so a stale token is harmless
 
 	state      string
 	pid        int
@@ -97,7 +99,7 @@ func newServer(name string, def serverDef, logw io.Writer) *server {
 		name: name, def: def, log: logw,
 		ready: make(chan struct{}), paramsSet: make(chan struct{}), wake: make(chan struct{}, 1),
 		pending: map[int64]*pending{}, sessions: map[string]*session{}, listeners: map[*session]bool{}, calls: map[string]int64{},
-		state: "starting",
+		listCache: map[string]json.RawMessage{}, state: "starting",
 	}
 	if def.idleTimeout() > 0 { // lazy: started by the first request
 		s.asleep, s.state = true, "idle"
@@ -235,7 +237,9 @@ func (s *server) runChild() {
 			p.ch <- delivery{errorMsg(p.origID, -32000, fmt.Sprintf("server %s stopped during the request (not replayed)", s.name)), true}
 		}
 	}
-	s.lastExit = time.Now().Format(time.DateTime) + " " + exitText(err)
+	if s.state != "idle" { // only idleStop sets "idle" while a child runs: an idle stop is not an exit to report
+		s.lastExit = time.Now().Format(time.DateTime) + " " + exitText(err)
+	}
 	s.mu.Unlock()
 	s.event("stopped: %s, %d in-flight request(s) failed", exitText(err), len(failed))
 }
@@ -468,6 +472,7 @@ func (s *server) fromChild(line []byte) {
 	case method == "notifications/cancelled":
 		// the relay forwards no request from the child: nothing to cancel on the client side
 	case method != "":
+		s.dropListCache(method)
 		s.broadcast(mustJSON(m)) // list_changed, logs, resources/updated: all sessions
 	case hasID:
 		s.childResponse(m)
@@ -502,6 +507,9 @@ func (s *server) childResponse(m msg) {
 		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
 	}
 	json.Unmarshal(m["result"], &result)
+	if _, isErr := m["error"]; !isErr && p.cacheAs != "" {
+		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
+	}
 	if p.sess != nil { // client requests only: the relay's own initialize is not a client error
 		if _, isErr := m["error"]; isErr || result.IsError {
 			s.errors++
@@ -540,6 +548,47 @@ func modernResult(m msg, method string) {
 		}
 	}
 	m["result"] = mustJSON(r)
+}
+
+// listMethods are the list requests an idle server answers from its child's last result, so a client
+// listing does not start it. skills/list is only cached once the child answered it, i.e. has the skills extension.
+var listMethods = map[string]bool{"tools/list": true, "prompts/list": true, "resources/list": true,
+	"resources/templates/list": true, "skills/list": true}
+
+// listKey returns the listCache key of an un-paginated list request, "" otherwise.
+func listKey(m msg, method string) string {
+	var params msg
+	json.Unmarshal(m["params"], &params)
+	if !listMethods[method] || params["cursor"] != nil {
+		return ""
+	}
+	return method
+}
+
+// dropListCache forgets a list the child said changed: the next request goes to the child.
+func (s *server) dropListCache(notification string) {
+	kind, ok := strings.CutSuffix(strings.TrimPrefix(notification, "notifications/"), "/list_changed")
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.listCache, kind+"/list")
+	if kind == "resources" {
+		delete(s.listCache, "resources/templates/list")
+	}
+}
+
+// cachedList returns the cached result of a list request while the server is asleep, nil otherwise.
+func (s *server) cachedList(m msg, method string) json.RawMessage {
+	k := listKey(m, method)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if k == "" || !s.asleep || s.stopped || s.listCache[k] == nil {
+		return nil
+	}
+	s.count(method, m)
+	return s.listCache[k]
 }
 
 func (s *server) routeProgress(m msg) {
@@ -755,6 +804,14 @@ func (s *server) clientNotification(sess *session, m msg, method string) {
 }
 
 func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, m msg, method string, modern bool) {
+	if res := s.cachedList(m, method); res != nil {
+		resp := msg{"jsonrpc": v2, "id": m["id"], "result": res}
+		if modern {
+			modernResult(resp, method)
+		}
+		writeJSON(w, resp)
+		return
+	}
 	p, err := s.forward(r.Context(), sess, m, method, modern)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -806,7 +863,7 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 	if err := s.waitReady(ctx); err != nil {
 		return nil, err
 	}
-	p := &pending{sess: sess, origID: m["id"], ch: make(chan delivery, 32)}
+	p := &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), ch: make(chan delivery, 32)}
 	if modern {
 		p.modern = method
 	}
@@ -1035,6 +1092,7 @@ func (s *server) setDef(def serverDef) bool {
 		return false
 	}
 	s.def = def
+	clear(s.listCache) // another command or version may list other tools
 	if def.idleTimeout() == 0 {
 		s.asleep = false // idle stop turned off: run again (the caller restarts, which nudges)
 	}

@@ -154,21 +154,22 @@ func (g *registry) list() []*server {
 	return out
 }
 
-func readConfig(path string) (map[string]serverDef, error) {
+// readConfig returns the valid enabled servers, and the names of the invalid ones (logged).
+func readConfig(path string) (map[string]serverDef, map[string]bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var cfg struct {
 		McpServers map[string]serverDef `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if cfg.McpServers == nil {
-		return nil, fmt.Errorf("%s: mcpServers section missing", path)
+		return nil, nil, fmt.Errorf("%s: mcpServers section missing", path)
 	}
-	defs := map[string]serverDef{}
+	defs, invalid := map[string]serverDef{}, map[string]bool{}
 	for name, def := range cfg.McpServers {
 		if def.Enabled != nil && !*def.Enabled {
 			continue
@@ -176,23 +177,25 @@ func readConfig(path string) (map[string]serverDef, error) {
 		// One bad server must not block the others: it is left out with a clear line.
 		if name == "relay" {
 			log.Printf("server %q ignored: the name is reserved (/admin/logs/relay is the relay's own log)", name)
+			invalid[name] = true
 			continue
 		}
 		// Under 1 s is no real use and would make the idle checker spin (or panic on a zero ticker).
 		if t, err := time.ParseDuration(def.IdleTimeout); def.IdleTimeout != "" && (err != nil || t < 0 || t > 0 && t < time.Second) {
 			log.Printf("server %q ignored: idleTimeout %q is not a duration of at least 1s like \"15m\" (\"0\" or absent: never stop)", name, def.IdleTimeout)
+			invalid[name] = true
 			continue
 		}
 		defs[name] = def
 	}
-	return defs, nil
+	return defs, invalid, nil
 }
 
 // reload applies the config: only added, removed or modified servers are touched.
 // An unreadable config (e.g. file being saved) changes nothing.
 func (g *registry) reload() error {
 	st, statErr := os.Stat(g.cfgPath)
-	defs, err := readConfig(g.cfgPath)
+	defs, invalid, err := readConfig(g.cfgPath)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if statErr == nil {
@@ -203,6 +206,10 @@ func (g *registry) reload() error {
 		return err
 	}
 	for name, s := range g.servers {
+		if invalid[name] { // fail-safe: a typo must not stop a running server
+			s.event("invalid definition in config, previous one kept")
+			continue
+		}
 		if _, ok := defs[name]; !ok {
 			s.event("removed from config")
 			s.stop()

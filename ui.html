@@ -238,7 +238,7 @@ function makeCard(name) {
 
 function actions(c, mapped) {
   const box = c.querySelector('.actions'), f = document.activeElement, had = box.contains(f);
-  for (const b of box.children) b.hidden = (b.dataset.a === 'start') !== (mapped === 'stopped');
+  for (const b of box.children) b.hidden = mapped === 'idle' ? b.dataset.a === 'restart' : (b.dataset.a === 'start') !== (mapped === 'stopped');
   // Hiding the focused button (Stop -> Start) would drop keyboard focus to <body>.
   if (had && f.hidden) box.querySelector('.btn:not([hidden])').focus();
 }

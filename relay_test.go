@@ -379,6 +379,13 @@ func TestReload(t *testing.T) {
 	if err := reg.reload(); err != nil || reg.get("c") != nil || len(reg.list()) != 2 {
 		t.Fatalf("c should have been removed: %v %d", err, len(reg.list()))
 	}
+
+	// Invalid idleTimeout on reload: a keeps running its previous definition.
+	pidA = reg.get("a").status().Pid
+	write(`{"mcpServers":{"a":{"command":"x","idleTimeout":"soon"},"b":` + def("1") + `}}`)
+	if err := reg.reload(); err != nil || reg.get("a") == nil || reg.get("a").status().Pid != pidA {
+		t.Fatalf("a must keep running: %v", err)
+	}
 }
 
 func TestBuildCmdEnv(t *testing.T) {
@@ -702,7 +709,9 @@ func TestIdleStopAndWake(t *testing.T) {
 	}()
 
 	pid1 := childState(t, base, a).Pid
-	waitStatus(t, s, "idle stop", isIdle)
+	if st := waitStatus(t, s, "idle stop", isIdle); st.LastExit != "" {
+		t.Fatalf("an idle stop is not an exit to report: %+v", st)
+	}
 	// A ping is answered by the relay: it does not wake the child.
 	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":"p","method":"ping"}`); len(msgs) != 1 || msgs[0]["result"] == nil {
 		t.Fatalf("ping: %v", msgs)
@@ -809,13 +818,50 @@ func TestReadConfigRejects(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "relay.json")
 	os.WriteFile(cfg, []byte(`{"mcpServers":{"relay":{"command":"x"},"bad":{"command":"x","idleTimeout":"15 minutes"},
 		"neg":{"command":"x","idleTimeout":"-1m"},"tiny":{"command":"x","idleTimeout":"1ns"},"ok":{"command":"x","idleTimeout":"15m"},"off":{"command":"x","idleTimeout":"0"}}}`), 0o644)
-	defs, err := readConfig(cfg)
+	defs, invalid, err := readConfig(cfg)
 	var names []string
 	for n := range defs {
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	if err != nil || !slices.Equal(names, []string{"off", "ok"}) {
-		t.Fatalf("only the valid servers expected: %v %v", err, names)
+	if err != nil || !slices.Equal(names, []string{"off", "ok"}) || len(invalid) != 4 {
+		t.Fatalf("only the valid servers expected: %v %v %v", err, names, invalid)
+	}
+}
+
+func TestIdleListCache(t *testing.T) {
+	def := fakeDef(t)
+	def.IdleTimeout = "300ms"
+	s, base := newTestServerDef(t, def)
+	a := newSession(t, base)
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	hasSleep := func(msgs []rpcMsg) bool {
+		return len(msgs) == 1 && strings.Contains(string(msgs[0]["result"]), `"sleep"`)
+	}
+	if msgs, _ := post(t, base, a, list); !hasSleep(msgs) { // goes to the child: fills the cache
+		t.Fatalf("tools/list: %v", msgs)
+	}
+	waitStatus(t, s, "idle stop", isIdle)
+
+	// Asleep: answered from the cache, legacy and modern, without starting a child.
+	if msgs, _ := post(t, base, a, list); !hasSleep(msgs) || string(msgs[0]["id"]) != "1" || strings.Contains(string(msgs[0]["result"]), "resultType") {
+		t.Fatalf("cached tools/list: %v", msgs)
+	}
+	if msgs, _ := send(t, newModernPost(context.Background(), base, modernBody("2", "tools/list", ""))); !hasSleep(msgs) || !strings.Contains(string(msgs[0]["result"]), `"ttlMs":0`) {
+		t.Fatalf("cached modern tools/list: %v", msgs)
+	}
+	if st := s.status(); !isIdle(st) {
+		t.Fatalf("woken by a cached list: %+v", st)
+	}
+
+	// A cursor is not cached: it wakes the child.
+	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"cursor":"c"}}`); !hasSleep(msgs) || s.status().Pid == 0 {
+		t.Fatalf("tools/list with a cursor must wake the child: %v %+v", msgs, s.status())
+	}
+	// The child's list_changed drops the cached list: the next one wakes the child.
+	post(t, base, a, `{"jsonrpc":"2.0","id":4,"method":"notify"}`)
+	waitStatus(t, s, "idle stop", isIdle)
+	if msgs, _ := post(t, base, a, list); !hasSleep(msgs) || s.status().Pid == 0 {
+		t.Fatalf("tools/list after list_changed must wake the child: %v %+v", msgs, s.status())
 	}
 }
