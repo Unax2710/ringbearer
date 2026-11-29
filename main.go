@@ -33,6 +33,17 @@ type serverDef struct {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "connect", "version", "-version", "--version":
+			attachConsole()
+			if os.Args[1] == "connect" {
+				os.Exit(connectCmd(os.Args[2:]))
+			}
+			fmt.Println("ringbearer", version)
+			return
+		}
+	}
 	cmd, o, err := parseArgs(os.Args[1:])
 	if cmd != "run" || err != nil {
 		attachConsole() // the release exe has no console (-H windowsgui): reach the parent's to print
