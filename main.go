@@ -297,18 +297,27 @@ func (g *registry) watch() {
 
 func newMux(reg *registry, g *guard) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/servers/{name}/mcp", func(w http.ResponseWriter, r *http.Request) {
-		s := reg.get(r.PathValue("name"))
-		if s == nil {
-			http.NotFound(w, r)
-			return
+	mcp := func(serve func(*server, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			s := reg.get(r.PathValue("name"))
+			if s == nil {
+				http.NotFound(w, r)
+				return
+			}
+			// A JSON content type forces a CORS preflight on any cross-origin page; SDK clients always send it.
+			if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); r.Method == http.MethodPost && (err != nil || mt != "application/json") {
+				http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+				return
+			}
+			serve(s, w, r)
 		}
-		// A JSON content type forces a CORS preflight on any cross-origin page; SDK clients always send it.
-		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); r.Method == http.MethodPost && (err != nil || mt != "application/json") {
-			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
-			return
-		}
-		s.ServeHTTP(w, r)
+	}
+	mux.HandleFunc("/servers/{name}/mcp", mcp((*server).ServeHTTP))
+	mux.HandleFunc("/servers/{name}/sse", mcp((*server).sse))
+	mux.HandleFunc("GET /admin/calls", func(w http.ResponseWriter, r *http.Request) {
+		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+		calls, seq := activity.since(since)
+		writeJSON(w, map[string]any{"seq": seq, "calls": calls})
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

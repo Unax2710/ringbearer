@@ -1,0 +1,86 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+)
+
+// sse serves the legacy HTTP+SSE transport (protocol 2024-11-05) for clients older than Streamable HTTP:
+// GET opens the stream and names the endpoint to POST to, and replies come back on that stream.
+// Same sessions and same shared child as /mcp.
+func (s *server) sse(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		id := newSessionID()
+		sess := &session{byOrig: map[string]int64{}, stream: make(chan []byte, 64), sse: r.Context()}
+		s.mu.Lock()
+		s.sessions[id] = sess
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			delete(s.sessions, id)
+			s.mu.Unlock()
+		}()
+		s.stream(w, r, sess.stream, "endpoint", []byte("/servers/"+url.PathEscape(s.name)+"/sse?sessionId="+id))
+	case http.MethodPost:
+		s.ssePost(w, r)
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *server) ssePost(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	sess := s.sessions[r.URL.Query().Get("sessionId")]
+	s.mu.Unlock()
+	if sess == nil || sess.sse == nil {
+		http.Error(w, "session inconnue", http.StatusNotFound)
+		return
+	}
+	m := readMsg(w, r)
+	if m == nil {
+		return
+	}
+	method := str(m["method"])
+	_, hasID := m["id"]
+	// The reply goes to the stream, not to this POST: the request lives as long as the stream.
+	r = r.Clone(sess.sse)
+	r.Header.Del("Accept") // request() then writes each reply as one JSON message, which out puts on the stream
+	out := &streamWriter{ctx: sess.sse, ch: sess.stream, h: http.Header{}}
+	switch {
+	case method == "initialize":
+		go func() {
+			reply, _ := s.handshake(r, m, sess)
+			out.Write(reply)
+		}()
+	case !hasID || method == "":
+		s.clientNotification(sess, m, method)
+	case method == "ping":
+		out.Write(mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": json.RawMessage(`{}`)}))
+	default:
+		go s.request(out, r, sess, m, method, false)
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// streamWriter is the ResponseWriter of a request on a legacy SSE session: each write is one message
+// for the session's stream. Unlike notifications, replies wait for room instead of being dropped.
+type streamWriter struct {
+	ctx context.Context
+	ch  chan []byte
+	h   http.Header
+}
+
+func (sw *streamWriter) Header() http.Header { return sw.h }
+func (sw *streamWriter) WriteHeader(int)     {}
+func (sw *streamWriter) Write(b []byte) (int, error) {
+	select {
+	case sw.ch <- bytes.TrimSpace(bytes.Clone(b)): // json.Encoder reuses its buffer
+		return len(b), nil
+	case <-sw.ctx.Done():
+		return 0, sw.ctx.Err()
+	}
+}
