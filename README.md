@@ -14,18 +14,18 @@ If you run several Claude Code or Codex sessions, each session usually starts it
 
 ```
  Claude Code --+
- Claude Code --+   HTTP    +-------------------------------+  stdio   +------------------+
- Codex --------+---------->| ringbearer     127.0.0.1:8802 |--------->| github   (1 copy)|
- other client -+           |  /servers/<name>/mcp          |--------->| postgres (1 copy)|
-                           |  /         dashboard          |--------->| fetch    (1 copy)|
-                           |  /admin/*  admin API          |          +------------------+
+ Claude Code --+   HTTP    +-------------------------------+  stdio   +---------------------+
+ Codex --------+---------->| ringbearer     127.0.0.1:8802 |--------->| filesystem (1 copy) |
+ other client -+           |  /servers/<name>/mcp          |--------->| postgres   (1 copy) |
+                           |  /         dashboard          |--------->| fetch      (1 copy) |
+                           |  /admin/*  admin API          |          +---------------------+
                            +-------------------------------+
 ```
 
 - Each server in the config gets one child process, started with its `command`, `args` and `env`.
 - The child is initialized once, with the first client's `initialize` parameters. Later sessions get the cached result, and their requests are multiplexed onto the same child: ringbearer rewrites request ids and progress tokens so sessions never see each other's traffic.
-- ringbearer relays raw JSON-RPC and has no MCP SDK inside. It only touches ids, progress tokens and `initialize`. Methods it does not know, extensions and new capabilities (for example the MCP skills extension: `skills/list`, `skills/get`) pass through unchanged.
-- Clients on protocol revisions **2025-06-18**, **2025-11-25** and **2026-07-28** can be connected at the same time. Children always stay on 2025-11-25. For 2026-07-28 clients (no `initialize`, no session), the relay answers `server/discover` and `subscriptions/listen` itself and forwards everything else.
+- ringbearer relays raw JSON-RPC and has no MCP SDK inside. It only touches ids, progress tokens and `initialize`. Methods it does not know, extensions and new capabilities pass through unchanged. For example, the MCP skills extension (`skills/list`, `skills/get`) reaches the server; whether a client shows or uses those skills is up to the client.
+- Clients on protocol revisions **2025-06-18**, **2025-11-25** and **2026-07-28** can be connected at the same time. Children always stay on 2025-11-25. For 2026-07-28 clients (no `initialize`, no session), the relay answers `server/discover` and `subscriptions/listen` itself and forwards everything else. In our tests (2026-11), Claude Code 2.1.332 used the 2026-07-28 path and Codex 0.172.0 the `initialize` path (including `skills/list`), both through the same relay.
 - Each server's stderr goes to its own log file. Relay events (starts, exits, restarts, config changes) go to `relay.log`.
 
 ## Quick start
@@ -38,7 +38,7 @@ If you run several Claude Code or Codex sessions, each session usually starts it
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.sh | sh
 ```
 
-Set `RINGBEARER_INSTALL_DIR` to install somewhere else.
+Set `RINGBEARER_INSTALL_DIR` to install somewhere else. If `ringbearer` is not found afterwards, add `~/.local/bin` to your `PATH` (the script tells you how).
 
 **Windows** (PowerShell 5.1 or later; installs into `%LOCALAPPDATA%\Programs\ringbearer` and adds it to your user `Path`, no admin):
 
@@ -52,11 +52,11 @@ irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
 go install github.com/Unax2710/ringbearer@latest
 ```
 
-On Windows, a binary built this way is a console program, so a console window opens at each logon once it is installed. Use the release archive or `install.ps1` on Windows, or build with `-ldflags "-H windowsgui"`.
+Note: on Windows this builds a console program (a console window at each logon); prefer `install.ps1` there.
 
-**Release archives** for linux, darwin and windows (amd64 and arm64), with `checksums.txt`, are on the [releases page](https://github.com/Unax2710/ringbearer/releases).
+**Release archives** (linux, darwin, windows; amd64 and arm64; with `checksums.txt`) are on the [releases page](https://github.com/Unax2710/ringbearer/releases).
 
-The install scripts only put the binary in place. The next steps are yours.
+The install scripts only copy the binary: the next steps are separate commands.
 
 ### 2. Start it at logon
 
@@ -72,13 +72,23 @@ This registers ringbearer for the **current user** and starts it right away:
 | macOS | LaunchAgent `~/Library/LaunchAgents/io.github.ringbearer.plist` | `KeepAlive` |
 | Windows | `HKCU\...\CurrentVersion\Run` value `ringbearer`, which starts a built-in supervisor (`run --supervise`) | within about 1 s, by the supervisor |
 
-`install` prints the dashboard URL and the config and log paths, then checks that the relay answers. Run it again to change flags or to restart on a new binary: the registered command line is rebuilt from the flags you give that time, so pass the full set (a flag you leave out, such as `-token-file` or `-read-only-config`, goes back to its default). On a headless Linux server, also run `loginctl enable-linger $USER` so the unit starts without a login session. Without systemd (some WSL setups, containers), run `ringbearer run --supervise` from your session startup instead.
+`install` prints the dashboard URL and the config and log paths, then checks that the relay answers.
 
-To run in the foreground without installing anything: `ringbearer run` (or just `ringbearer`).
+- Re-running `install` replaces the registered flags: pass the full set each time (a flag left out goes back to its default).
+- Headless Linux: `loginctl enable-linger $USER` so it starts without a login session. No systemd (some WSL setups, containers): run `ringbearer run --supervise` from your session startup.
+- To run in the foreground without installing: `ringbearer run` (or just `ringbearer`).
 
 ### 3. Add your servers
 
-Either open the dashboard at <http://127.0.0.1:8802/> and press **Add server**, or edit `relay.json` (see [Configuration](#configuration)). The relay picks up changes within a few seconds.
+Either open the dashboard at <http://127.0.0.1:8802/> and press **Add server**, or edit `relay.json` (path printed by `install`; see [Configuration](#configuration)). The relay picks up changes within a few seconds. A minimal config:
+
+```json
+{
+  "mcpServers": {
+    "fetch": { "command": "uvx", "args": ["mcp-server-fetch"] }
+  }
+}
+```
 
 ### 4. Point your clients at it
 
@@ -97,7 +107,9 @@ ringbearer connect codex
 
 If the client's CLI is not on your `PATH`, `connect` prints the commands for you to run yourself.
 
-`connect claude` replaces a user-scope Claude Code entry that has the same name as a ringbearer server (it prints a warning, but does not ask). If you already have such an entry, copy its command and env into `relay.json` first (try `-dry-run` to see what will change).
+Then restart your Claude Code / Codex session, and check with `claude mcp list` / `codex mcp list`.
+
+`connect claude` replaces a user-scope Claude Code entry that has the same name as a ringbearer server (it prints a notice, but does not ask). If you already have such an entry, copy its command and env into `relay.json` first (try `-dry-run` to see what will change).
 
 Remove the per-session copies of these servers from your client config, or you will still have them running alongside the shared ones.
 
@@ -114,7 +126,7 @@ Remove the per-session copies of these servers from your client config, or you w
 
 On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are honored. `-config` and `-logs` override both. If the default config does not exist, it is created empty (`{"mcpServers":{}}`). An explicit `-config` that does not exist is an error.
 
-In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), and `watch.log` (the Windows supervisor). They roll over at 5 MB, and one previous file is kept as `.1`.
+In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), `watch.log` (the supervisor, `run --supervise`, on any OS) and `supervisor.pid`. Log files roll over at 5 MB, and one previous file is kept as `.1`.
 
 ### Format
 
@@ -123,10 +135,10 @@ The `mcpServers` format of Claude Desktop and mcp-proxy. Only command-based (std
 ```json
 {
   "mcpServers": {
-    "github": {
+    "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-github"],
-      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}" },
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/projects"],
+      "env": { "NODE_OPTIONS": "--max-old-space-size=128" },
       "idleTimeout": "15m"
     },
     "fetch": {
@@ -154,7 +166,7 @@ The `mcpServers` format of Claude Desktop and mcp-proxy. Only command-based (std
 
 When installed as a service on Linux or macOS, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
 
-**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (an `idleTimeout` that is not a duration of at least `1s`, or the reserved name `relay`, in any case) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (an `idleTimeout` that is not a duration of at least `1s`, or the reserved name `relay` in any case) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
 
 ## Commands and flags
 
@@ -194,7 +206,7 @@ Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 - **Header**: health, relay uptime, relay RAM, total sessions, and buttons for **Relay log**, **Reload config** and **Add server**.
 - **One card per server**: state (running, idle, starting, crashed, stopped), sessions, requests in flight, calls, restarts, uptime, and RAM and CPU of the server's whole process tree with a 5-minute history. Buttons: **Restart**, **Stop**, **Start**.
 - **Details panel** (click a server name): its MCP endpoint URL with a copy button, the last exit, calls per method, and a live tail of its log.
-- **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Names are unique regardless of case, and `relay` (in any case) is reserved.
+- **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Names added from the dashboard are 1 to 64 characters among `A-Z a-z 0-9 . _ -` (starting with a letter or digit) and unique regardless of case; `relay` is reserved.
 - **Saving** rewrites `relay.json` atomically, keeps the previous version as `relay.json.bak`, and refuses a file the relay could not load. Keys come out sorted, and keys the dashboard does not know are kept. On Unix, both files are `0600` after an edit. A `relay.json` that is a symlink stays one: the target is replaced, and the `.bak` goes next to the target.
 - **Secrets in the form**: `command` and `args` are returned in clear, so put secrets in `env` as `${VAR}` references. An environment value is shown only if it is exactly one `${VAR}`; any other value is never sent back by the API: it shows as `•••• (unchanged)` and is kept if you leave it empty. This hides values from casual viewing, but it is not a barrier against someone who can edit the config (they can change the command). The real barrier is the access checks: a token when the relay is exposed, and `-read-only-config` if you want the dashboard to stay read-only.
 
@@ -224,9 +236,9 @@ Set `idleTimeout` on a server (for example `"15m"`):
 Many servers run on Node.js, Python or .NET, whose default heap sizes are generous. You can cap them per server through `env`. These are tips, not guarantees: how much a server really needs depends on the server, and too low a cap makes it crash (it is then restarted, see the dashboard's restart count).
 
 ```json
-"github": {
+"filesystem": {
   "command": "npx",
-  "args": ["-y", "@modelcontextprotocol/server-github"],
+  "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/projects"],
   "env": { "NODE_OPTIONS": "--max-old-space-size=128" }
 }
 ```
@@ -268,13 +280,13 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Why not X?
 
-Other projects solve related problems. As of 2026-11, from their READMEs and code:
+Other projects solve related problems. As of 2026-11:
 
 | Project | What it is | Difference from ringbearer |
 |---|---|---|
-| [mcp-proxy](https://github.com/sparfenyuk/mcp-proxy) (Python) | Exposes stdio servers over HTTP | Stops when a child dies; drops MCP extensions |
-| mcpmu (Go) | Shares one child per server by default, aggregated behind one endpoint | Rejects JSON-RPC methods it does not know; no automatic restart of crashed children found; no OS service install; Windows support is best-effort |
-| mcp-mux (Go) | Shares children, with an idle timeout, through a stdio shim and a daemon | Clients go through its stdio shim; ringbearer clients connect over Streamable HTTP |
+| [mcp-proxy](https://github.com/sparfenyuk/mcp-proxy) (Python) | Exposes stdio servers over HTTP | In our tests with v0.15.0 (Windows): the whole proxy stopped when one child died, and MCP `extensions` capabilities were not passed through (`skills/list` rejected with -32602) |
+| [mcpmu](https://github.com/bigsy/mcpmu) (Go) | Shares one child per server by default | From reading its code: aggregates servers behind one endpoint; unknown JSON-RPC methods return method-not-found; no automatic restart of crashed children found; no OS service install |
+| [mcp-mux](https://github.com/thebtf/mcp-mux) (Go) | Shares children, with an idle timeout, through a stdio shim and a daemon | Clients go through its stdio shim; ringbearer clients connect over Streamable HTTP |
 | [MetaMCP](https://github.com/metatool-ai/metamcp) (TypeScript) | Aggregator with an admin UI | Archived on 2026-11-12; lists 2-4 GB of RAM as a requirement |
 | [IBM ContextForge](https://github.com/IBM/mcp-context-forge) (Python) | Enterprise MCP gateway | A larger system aimed at organizations; ringbearer is a single binary for one user's machine |
 
