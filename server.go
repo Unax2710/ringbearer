@@ -228,7 +228,7 @@ func buildCmd(def serverDef) (*exec.Cmd, error) {
 		cmd.Env = append(cmd.Env, k+"="+expand(v))
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("variable(s) d'environnement absente(s) : %s", strings.Join(missing, ", "))
+		return nil, fmt.Errorf("missing environment variable(s): %s", strings.Join(missing, ", "))
 	}
 	hideWindow(cmd)
 	return cmd, nil

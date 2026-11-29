@@ -89,7 +89,7 @@ func attachJob(p *os.Process) *job {
 	const processSetQuotaAndTerminate = 0x0100 | 0x0001
 	if ph, err := syscall.OpenProcess(processSetQuotaAndTerminate, false, uint32(p.Pid)); err == nil {
 		if ok, _, err := procAssignProcessToJobObject.Call(h, uintptr(ph)); ok == 0 {
-			log.Printf("AssignProcessToJobObject pid %d : %v", p.Pid, err)
+			log.Printf("AssignProcessToJobObject pid %d: %v", p.Pid, err)
 		}
 		syscall.CloseHandle(ph)
 	}

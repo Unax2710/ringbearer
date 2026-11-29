@@ -162,7 +162,7 @@ func childState(t *testing.T, base, sess string) (st struct {
 	t.Helper()
 	msgs, _ := post(t, base, sess, `{"jsonrpc":"2.0","id":"st","method":"state"}`)
 	if len(msgs) != 1 || json.Unmarshal(msgs[0]["result"], &st) != nil {
-		t.Fatalf("state : %v", msgs)
+		t.Fatalf("state: %v", msgs)
 	}
 	return st
 }
@@ -186,7 +186,7 @@ func TestSharedChild(t *testing.T) {
 			ms := map[string]string{"A": "300", "B": "50"}[v]
 			msgs, _ := post(t, base, sess, `{"jsonrpc":"2.0","id":1,"method":"echo","params":{"value":"`+v+`","ms":`+ms+`}}`)
 			if len(msgs) != 1 || string(msgs[0]["id"]) != "1" || !strings.Contains(string(msgs[0]["result"]), `"`+v+`"`) {
-				t.Errorf("session %s : %v", v, msgs)
+				t.Errorf("session %s: %v", v, msgs)
 			}
 		}()
 	}
@@ -200,7 +200,7 @@ func TestSharedChild(t *testing.T) {
 	// Progress token returned to the client in its original form.
 	msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":3,"method":"echo","params":{"_meta":{"progressToken":"tok"},"value":"p"}}`)
 	if len(msgs) != 2 || !strings.Contains(string(msgs[0]["params"]), `"progressToken":"tok"`) || string(msgs[1]["id"]) != "3" {
-		t.Fatalf("progression : %v", msgs)
+		t.Fatalf("progress: %v", msgs)
 	}
 
 	// Cancelling A's request 4 does not affect B's request 4.
@@ -232,7 +232,7 @@ func TestCrashRestart(t *testing.T) {
 	req.Header.Set("Mcp-Session-Id", a)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET : %v %v", err, resp)
+		t.Fatalf("GET: %v %v", err, resp)
 	}
 	go func() {
 		sc := bufio.NewScanner(resp.Body)
@@ -276,7 +276,7 @@ func TestAdminStopStart(t *testing.T) {
 	req, _ := http.NewRequest("POST", base+"/admin/servers/fake/stop", nil)
 	req.Header.Set("Origin", "https://exemple.com")
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("origine externe : %d", resp.StatusCode)
+		t.Fatalf("external origin: %d", resp.StatusCode)
 	}
 }
 
@@ -346,7 +346,7 @@ func TestBuildCmdEnv(t *testing.T) {
 	t.Setenv("RELAY_TEST_SECRET", "s3cr3t")
 	cmd, err := buildCmd(serverDef{Command: "node", Args: []string{"--k=${RELAY_TEST_SECRET}"}, Env: map[string]string{"K": "a${RELAY_TEST_SECRET}b"}})
 	if err != nil || cmd.Args[1] != "--k=s3cr3t" || !slices.Contains(cmd.Env, "K=as3cr3tb") {
-		t.Fatalf("substitution : %v %v", err, cmd)
+		t.Fatalf("substitution: %v %v", err, cmd)
 	}
 	if _, err := buildCmd(serverDef{Command: "node", Env: map[string]string{"K": "${RELAY_TEST_ABSENTE}"}}); err == nil || !strings.Contains(err.Error(), "RELAY_TEST_ABSENTE") {
 		t.Fatalf("missing variable: error expected, got %v", err)
