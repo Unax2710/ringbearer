@@ -15,6 +15,9 @@ import (
 const (
 	defaultTokenEnv = "RINGBEARER_TOKEN"
 	maxBody         = 16 << 20
+
+	// versionHeader marks every response as ringbearer's, so that a 401 from another program on the port is not taken for ours.
+	versionHeader = "Ringbearer-Version"
 )
 
 // guard protects every route against DNS rebinding (Host), cross-site pages (Origin, X-Ringbearer)
@@ -42,6 +45,7 @@ func newGuard(addr string, allowHosts []string, token string) *guard {
 func (g *guard) wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set(versionHeader, version)
 		if !g.hosts[hostname(r.Host)] {
 			http.Error(w, "host refused: to accept this name, start ringbearer with -allow-host <name> (and a -token-file)", http.StatusForbidden)
 			return

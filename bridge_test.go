@@ -244,10 +244,19 @@ func TestNewBridgeTokenAndTLS(t *testing.T) {
 		t.Fatalf("token env: %v %+v", err, b)
 	}
 	// A token never goes over plain HTTP to another machine; a wildcard -addr is dialed on loopback.
-	if _, err := newBridge(options{addr: "192.0.2.1:8802", tokenEnv: "RB_TEST_TOKEN"}, "x"); err == nil || !strings.Contains(err.Error(), "plain HTTP") {
+	if _, err := newBridge(options{addr: "192.0.2.1:8802", tokenEnv: "RB_TEST_TOKEN"}, "x"); err == nil || !strings.Contains(err.Error(), "plain HTTP") || strings.Contains(err.Error(), "loopback") {
 		t.Fatalf("token over plain HTTP to a remote address: %v", err)
 	}
-	for _, o := range []options{{addr: "0.0.0.0:8802", tokenEnv: "RB_TEST_TOKEN"}, {addr: "[::1]:8802", tokenEnv: "RB_TEST_TOKEN"}, {addr: "192.0.2.1:8802", tokenEnv: "RB_NO_SUCH_VAR"}} {
+	local := []options{{addr: "0.0.0.0:8802", tokenEnv: "RB_TEST_TOKEN"}, {addr: "[::1]:8802", tokenEnv: "RB_TEST_TOKEN"}, {addr: "192.0.2.1:8802", tokenEnv: "RB_NO_SUCH_VAR"}}
+	// A relay bound on this host's LAN address: the token does not leave the machine either.
+	ifs, _ := net.InterfaceAddrs()
+	for _, ia := range ifs {
+		if n, ok := ia.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil {
+			local = append(local, options{addr: net.JoinHostPort(n.IP.String(), "8802"), tokenEnv: "RB_TEST_TOKEN"})
+			break
+		}
+	}
+	for _, o := range local {
 		if _, err := newBridge(o, "x"); err != nil {
 			t.Errorf("%+v: %v", o, err)
 		}

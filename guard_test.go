@@ -83,6 +83,9 @@ func expect(t *testing.T, base string, c call, want int) string {
 	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("%s %s: no nosniff", c.method, c.path)
 	}
+	if resp.Header.Get(versionHeader) != version {
+		t.Errorf("%s %s: %s %q", c.method, c.path, versionHeader, resp.Header.Get(versionHeader))
+	}
 	return body
 }
 
@@ -130,6 +133,15 @@ func TestGuardToken(t *testing.T) {
 	// install/status probes send no token: a relay that requires one still counts as running.
 	if o := (options{addr: strings.TrimPrefix(base, "http://")}); probe(o) != http.StatusUnauthorized || !answers(o) {
 		t.Errorf("probe: %d", probe(o))
+	}
+	// connect infers a token only from a 401 that ringbearer sent, not from another program on the port.
+	if !wantsToken(options{addr: strings.TrimPrefix(base, "http://")}) {
+		t.Error("wantsToken: false for a relay that requires a token")
+	}
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer other.Close()
+	if wantsToken(options{addr: strings.TrimPrefix(other.URL, "http://")}) {
+		t.Error("wantsToken: true for a 401 without the ringbearer header")
 	}
 }
 

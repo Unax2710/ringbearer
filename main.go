@@ -357,11 +357,13 @@ func newMux(reg *registry, g *guard) http.Handler {
 	})
 	mux.HandleFunc("GET /admin/status", func(w http.ResponseWriter, r *http.Request) {
 		servers := reg.list()
+		_, port, _ := net.SplitHostPort(fmt.Sprint(r.Context().Value(http.LocalAddrContextKey)))
 		out := struct {
 			Uptime   string         `json:"uptime"`
 			MemoryMB float64        `json:"memoryMB"`
 			Servers  []serverStatus `json:"servers"`
-		}{Uptime: time.Since(reg.started).Round(time.Second).String(), MemoryMB: round1(float64(relayMemory()) / (1 << 20))}
+			Port     string         `json:"port"` // the relay's own port: the dashboard tells a reverse proxy from the relay serving HTTPS itself
+		}{Uptime: time.Since(reg.started).Round(time.Second).String(), MemoryMB: round1(float64(relayMemory()) / (1 << 20)), Port: port}
 		for _, s := range servers {
 			out.Servers = append(out.Servers, s.status())
 		}

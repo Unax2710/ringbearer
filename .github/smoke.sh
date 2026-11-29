@@ -67,6 +67,14 @@ restarted() { local n; n=$(relay_pid); [ -n "$n" ] && [ "$n" != "$relay" ] && up
 wait_for 15 restarted || fail "relay not restarted by the supervisor within 15 s"
 [ "$(sup_pid)" = "$sup" ] && kill -0 "$sup" || fail "supervisor $sup replaced by $(sup_pid): the service manager restarted it, not the supervisor the relay"
 
+# A killed supervisor is the service manager's job: systemd after RestartSec=5, launchd throttled to once per 10 s.
+# The old relay must go with it, else it keeps the port and /admin/status answers from an orphan.
+relay=$(relay_pid)
+kill -9 "$sup"
+sup_back() { local n; n=$(sup_pid); [ -n "$n" ] && [ "$n" != "$sup" ] && kill -0 "$n" 2>/dev/null && [ "$(relay_pid)" != "$relay" ] && up; }
+wait_for 40 sup_back || fail "supervisor not restarted by the service manager within 40 s (supervisor.pid: $(sup_pid))"
+! kill -0 "$relay" 2>/dev/null || fail "relay $relay outlived its killed supervisor"
+
 "$BIN" status | tee "$TMP/status.txt"
 grep -q 'registered: true' "$TMP/status.txt" || fail "status does not report a registration"
 

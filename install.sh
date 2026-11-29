@@ -1,13 +1,13 @@
 #!/bin/sh
 # One-line install: curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.sh | sh
 # Installs the latest release into ~/.local/bin. No sudo; does not run `ringbearer install`.
-# A given release, e.g. a release candidate (not "latest"): ... | RINGBEARER_VERSION=v0.1.0-rc2 sh
+# A given release, e.g. a release candidate (not "latest"), with or without the "v": ... | RINGBEARER_VERSION=v0.1.0-rc2 sh
 set -eu
 
 OWNER=Unax2710
 BASE="https://github.com/$OWNER/ringbearer/releases/latest/download"
 if [ -n "${RINGBEARER_VERSION:-}" ]; then
-	BASE="https://github.com/$OWNER/ringbearer/releases/download/$RINGBEARER_VERSION"
+	BASE="https://github.com/$OWNER/ringbearer/releases/download/v${RINGBEARER_VERSION#v}"
 fi
 DEST="${RINGBEARER_INSTALL_DIR:-$HOME/.local/bin}"
 
@@ -58,7 +58,8 @@ main() {
 	tar -xzf "$tmp/$archive" -C "$tmp" ringbearer
 	mv "$tmp/ringbearer" "$DEST/ringbearer"
 	chmod +x "$DEST/ringbearer"
-	echo "ringbearer installed to $DEST/ringbearer"
+	# The version is the one in the archive name: the downloaded binary is not run.
+	echo "ringbearer $(echo "$archive" | cut -d _ -f 2) installed to $DEST/ringbearer"
 	case ":$PATH:" in
 	*":$DEST:"*) ;;
 	*) echo "note: $DEST is not on your PATH; add it, e.g.  export PATH=\"$DEST:\$PATH\"" ;;

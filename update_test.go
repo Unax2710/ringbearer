@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func zipOf(t *testing.T, files map[string]string) []byte {
@@ -203,6 +205,48 @@ func TestUpdateLatestNotNewer(t *testing.T) {
 	}
 	if _, newExe, err := downloadUpdate(exe, "v9.9.9"); err != nil || newExe == "" {
 		t.Errorf("-tag v9.9.9: %q, %v; want it downloaded", newExe, err)
+	}
+}
+
+func TestSwapInKeepsOld(t *testing.T) {
+	exe := fakeExe(t)
+	newExe := exe + ".new"
+	if err := os.WriteFile(newExe, []byte("new binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(oldExe(exe), []byte("older backup"), 0o755) // replaced, not kept
+	if err := swapIn(exe, newExe); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{exe: "new binary", oldExe(exe): "old binary"} {
+		if b, _ := os.ReadFile(p); string(b) != want {
+			t.Errorf("%s: %q, want %q", p, b, want)
+		}
+	}
+	if _, err := os.Stat(newExe); !os.IsNotExist(err) {
+		t.Errorf("%s left behind: %v", newExe, err)
+	}
+}
+
+// A restarted relay that does not answer: the error says where to look and how to go back.
+func TestCheckRestartedNotReady(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close() // nothing answers there
+	exe, dir := fakeExe(t), t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	reg := []string{exe, "run", "--supervise", "-addr", addr, "-config", filepath.Join(dir, "relay.json"), "-logs", logs}
+	err = checkRestarted(exe, reg, 300*time.Millisecond)
+	if err == nil {
+		t.Fatal("no error while nothing answers")
+	}
+	for _, want := range []string{addr, "watch.log", logs, oldExe(exe)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
 	}
 }
 

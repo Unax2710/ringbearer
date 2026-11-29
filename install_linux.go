@@ -87,4 +87,7 @@ func autostartStatus() (args []string, where string, ok bool) {
 }
 
 // restartAutostart restarts the unit, so the relay runs the new binary.
-func restartAutostart([]string) error { return systemctl("restart", unitName) }
+func restartAutostart([]string) error {
+	systemctl("reset-failed", unitName) // as in registerAutostart: a unit that hit its start limit refuses `restart`
+	return systemctl("restart", unitName)
+}

@@ -221,10 +221,11 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 }
 
 // warnTokenEnv: systemd and launchd do not get this shell's variables. The scheduled task gets the user's
-// persistent ones (setx), as of its start: a relay that answers 401 got the token, whichever way.
+// persistent ones (setx), as of its start. Only a relay that answers 200 without a token runs without one
+// (401: it got the token, whichever way; 0: unknown, say nothing).
 func warnTokenEnv(o options) {
 	name := tokenEnvName(o)
-	if o.tokenFile != "" || os.Getenv(name) == "" || probe(o) == http.StatusUnauthorized {
+	if o.tokenFile != "" || os.Getenv(name) == "" || probe(o) != http.StatusOK {
 		return
 	}
 	fix := "Put it in a file and install again with -token-file <path>."
@@ -258,6 +259,17 @@ func probe(o options) int {
 	}
 	resp.Body.Close()
 	return resp.StatusCode
+}
+
+// wantsToken reports whether a ringbearer answers 401 on the admin API: a 401 without its version header is
+// another program on the port (or a relay older than 0.1.0-rc2).
+func wantsToken(o options) bool {
+	resp, err := probeClient.Get(baseURL(o) + "/admin/status")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusUnauthorized && resp.Header.Get(versionHeader) != ""
 }
 
 // answers reports whether a ringbearer admin API responds; 401 is a relay that requires a token.

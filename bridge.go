@@ -72,8 +72,8 @@ func newBridge(o options, name string) (*bridge, error) {
 		return nil, err
 	}
 	// A wildcard -addr is dialed on loopback (baseURL).
-	if token != "" && o.tlsCert == "" && !isWildcard(hostname(o.addr)) && !loopbackAddr(o.addr) {
-		return nil, fmt.Errorf("refusing to send the token over plain HTTP to %s: give the relay's certificate with -tls-cert, or use a loopback -addr", o.addr)
+	if token != "" && o.tlsCert == "" && !isWildcard(hostname(o.addr)) && !localAddr(o.addr) {
+		return nil, fmt.Errorf("refusing to send the token over plain HTTP to %s, which is not an address of this machine: give the relay's certificate with -tls-cert", o.addr)
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	// A new connection per request: then only a refused dial proves a request was not sent. On a reused connection
@@ -103,6 +103,26 @@ func newBridge(o options, name string) (*bridge, error) {
 		out:      os.Stdout,
 		inflight: map[string]context.CancelFunc{},
 	}, nil
+}
+
+// localAddr reports whether addr is on this machine: loopback, or an address of one of its interfaces (a relay
+// bound on this host's LAN address), where the traffic does not leave the host.
+// Not for listening: a relay on a LAN address is reachable from other machines (see exposed).
+func localAddr(addr string) bool {
+	a, err := net.ResolveTCPAddr("tcp", addr)
+	if err != nil {
+		return false
+	}
+	if a.IP.IsLoopback() {
+		return true
+	}
+	ifs, _ := net.InterfaceAddrs()
+	for _, ia := range ifs {
+		if n, ok := ia.(*net.IPNet); ok && n.IP.Equal(a.IP) {
+			return true
+		}
+	}
+	return false
 }
 
 // leafCert returns the first certificate of a PEM file (the leaf in a full chain).

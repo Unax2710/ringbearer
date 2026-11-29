@@ -252,7 +252,9 @@ func runKeyValue() (args []string, exists bool) {
 	if typ != syscall.REG_SZ || size < 2 {
 		return nil, true
 	}
-	buf := make([]uint16, size/2)
+	// One more element: an odd size or a value that grew since the first call still fits, NUL included.
+	buf := make([]uint16, size/2+1)
+	size = uint32(len(buf) * 2)
 	if syscall.RegQueryValueEx(k, name, nil, &typ, (*byte)(unsafe.Pointer(&buf[0])), &size) != nil {
 		return nil, true
 	}

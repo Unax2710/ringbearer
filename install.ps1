@@ -1,6 +1,7 @@
 # One-line install: irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
 # Installs the latest release into %LOCALAPPDATA%\Programs\ringbearer and adds it to the USER Path.
-# A given release, e.g. a release candidate (not "latest"): $env:RINGBEARER_VERSION = 'v0.1.0-rc2'; irm ... | iex
+# A given release, e.g. a release candidate (not "latest"), with or without the "v", leaving no variable set behind:
+#   & { $env:RINGBEARER_VERSION = 'v0.1.0-rc2'; try { irm ... | iex } finally { Remove-Item Env:RINGBEARER_VERSION } }
 # Does not run `ringbearer install`. Compatible with Windows PowerShell 5.1.
 # The body is a script block so $ErrorActionPreference and friends do not leak into the caller's session under `| iex`.
 & {
@@ -11,7 +12,7 @@
 
     $Owner = 'Unax2710'
     $Base = "https://github.com/$Owner/ringbearer/releases/latest/download"
-    if ($env:RINGBEARER_VERSION) { $Base = "https://github.com/$Owner/ringbearer/releases/download/$env:RINGBEARER_VERSION" }
+    if ($env:RINGBEARER_VERSION) { $Base = "https://github.com/$Owner/ringbearer/releases/download/v$($env:RINGBEARER_VERSION -replace '^v', '')" }
     $Dest = Join-Path $env:LOCALAPPDATA 'Programs\ringbearer'
 
     # PROCESSOR_ARCHITEW6432 is set when a 32-bit PowerShell runs on a 64-bit OS.
@@ -58,7 +59,8 @@
         Write-Host "Added $Dest to your user Path (new terminals pick it up)."
     }
     if (($env:Path -split ';') -notcontains $Dest) { $env:Path = "$env:Path;$Dest" }
-    Write-Host "ringbearer installed to $Dest\ringbearer.exe"
+    # The version is the one in the archive name: the downloaded exe is not run.
+    Write-Host "ringbearer $(($name -split '_')[1]) installed to $Dest\ringbearer.exe"
     Write-Host 'Next steps:'
     Write-Host '  ringbearer install'
     Write-Host '  ringbearer connect claude   # and/or: ringbearer connect codex'

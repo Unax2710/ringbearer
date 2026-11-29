@@ -46,15 +46,17 @@ Set `RINGBEARER_INSTALL_DIR` to install somewhere else. If `ringbearer` is not f
 irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
 ```
 
-**A release candidate** (or any given release): the scripts install the latest stable release by default, which does not include pre-releases. Name the version instead:
+**A release candidate** (or any given release): the scripts install the latest stable release by default, which does not include pre-releases. Name the version instead (with or without the `v`):
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.sh | RINGBEARER_VERSION=v0.1.0-rc2 sh
 ```
 
 ```powershell
-$env:RINGBEARER_VERSION = 'v0.1.0-rc2'; irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
+& { $env:RINGBEARER_VERSION = 'v0.1.0-rc2'; try { irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex } finally { Remove-Item Env:RINGBEARER_VERSION } }
 ```
+
+The PowerShell form removes the variable afterwards, so a later run of the script in that session installs the latest stable release again.
 
 **Managed or corporate machines: install by hand from the release archive** (recommended there). Security software (EDR, antivirus) often flags a script piped from the internet into a shell. Instead, download the archive for your OS and architecture and `checksums.txt` from the [releases page](https://github.com/Unax2710/ringbearer/releases), check the SHA-256 (`sha256sum -c checksums.txt --ignore-missing`, `shasum -a 256` on macOS, `Get-FileHash` on Windows), extract `ringbearer` (`ringbearer.exe`) into a folder on your `PATH`, such as `~/.local/bin` or `%LOCALAPPDATA%\Programs\ringbearer`, and continue with step 2.
 
@@ -255,7 +257,7 @@ ringbearer version
 | `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Quick start](#4-point-your-clients-at-it)). |
 | `connect desktop`, `import desktop` | Point Claude Desktop at the relay, and copy its own servers into the relay (see [Claude Desktop](#5-claude-desktop)). |
 | `bridge <server>` | stdio to Streamable HTTP bridge to one relay server; what `connect desktop` registers. |
-| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed; before the first stable release, use `-tag` (for example `-tag v0.1.0-rc2`). The downloaded binary is never run before it is in place. Linux and macOS: replace this binary, and restart the autostart if it runs this binary. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands that finish (end the task, move the file, run the task). |
+| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed; before the first stable release, use `-tag` (for example `-tag v0.1.0-rc2`). The downloaded binary is never run before it is in place. Linux and macOS: replace this binary, keeping the previous one as `ringbearer.old`, restart the autostart if it runs this binary, and wait up to 10 s for it to answer; if it does not, it points at `watch.log` and prints how to put `ringbearer.old` back. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands that finish (end the task, copy the current exe to `ringbearer.old.exe`, move the file, run the task). |
 | `version` | Print the version (`-version` and `--version` work too). |
 
 Run `install`, `uninstall` and, on Linux and macOS, `update` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through. The same goes for the commands `update` prints on Windows.
@@ -349,7 +351,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **Windows:** a supervisor killed by hand (Task Manager, `taskkill`) is not restarted before the next logon; run `ringbearer install` again to start it now.
 - **Linux and macOS services only get your `PATH`** (see [Configuration](#format)).
 - **JSON-RPC batches** (removed from MCP in 2025-06-18) are refused.
-- **Updating:** `ringbearer update` (see [Commands and flags](#commands-and-flags)). It keeps the registered flags. You can also replace the binary yourself with the install scripts. On Windows, run `schtasks /End /TN ringbearer` first (the script refuses to overwrite a running `ringbearer.exe`) and `schtasks /Run /TN ringbearer` after; with either way, quit Claude Desktop first if it uses the bridge, since each bridge runs from the same `ringbearer.exe`; on Linux and macOS, run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them).
+- **Updating:** `ringbearer update` (see [Commands and flags](#commands-and-flags)). It keeps the registered flags. You can also replace the binary yourself with the install scripts. On Windows, run `schtasks /End /TN ringbearer` first (the script refuses to overwrite a running `ringbearer.exe`) and `schtasks /Run /TN ringbearer` after; with either way, quit Claude Desktop first if it uses the bridge, since each bridge runs from the same `ringbearer.exe`; on Linux and macOS, run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them). Coming from 0.1.0-rc1, run `ringbearer install` again in any case: the autostart changed (see [CHANGELOG.md](CHANGELOG.md)).
 - **Uninstalling:**
   1. `ringbearer connect claude -remove`, `ringbearer connect codex -remove` and `ringbearer connect desktop -remove` (do this first: `connect` reads the installed relay's settings);
   2. `ringbearer uninstall`;
