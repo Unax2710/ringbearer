@@ -12,6 +12,7 @@ import (
 	"time"
 )
 
+// shortcut: a descendant that calls setsid/setpgid escapes both the group kill and the metrics (the Windows Job has no such hole); use cgroups/subreapers if it matters.
 // job is the child's process group: killing the group kills the whole tree (npx -> node).
 // The child is the group leader, so pgid == pid.
 type job struct {
@@ -22,9 +23,6 @@ type job struct {
 	mem uint64
 	cpu time.Duration
 }
-
-// usageTTL bounds how often the process table is scanned (macOS execs ps on every scan).
-const usageTTL = 2 * time.Second
 
 func attachJob(p *os.Process) *job { return &job{p: p} }
 
@@ -39,8 +37,8 @@ func (j *job) usage() (uint64, time.Duration) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if time.Since(j.at) > usageTTL {
+		j.at = time.Now() // stamped before the scan so the cache never outlives the TTL by the scan duration
 		j.mem, j.cpu = groupUsage(j.p.Pid)
-		j.at = time.Now()
 	}
 	return j.mem, j.cpu
 }
@@ -75,8 +73,15 @@ func groupPS(out string, pgid int) (mem uint64, cpu time.Duration) {
 	return
 }
 
+// psCmd forces the C locale: ps prints a decimal comma in TIME under e.g. fr_FR.
+func psCmd(args ...string) *exec.Cmd {
+	cmd := exec.Command("ps", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	return cmd
+}
+
 func psGroupUsage(pgid int) (uint64, time.Duration) {
-	out, err := exec.Command("ps", "-ax", "-o", "pgid=,rss=,time=").Output()
+	out, err := psCmd("-ax", "-o", "pgid=,rss=,time=").Output()
 	if err != nil {
 		return 0, 0
 	}

@@ -17,11 +17,17 @@ func hideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// ps execs on every scan: cache for 1 s, clearly below the 2 s dashboard poll.
+const usageTTL = time.Second
+
+// superviseAttr: nothing, the relay must stay in the supervisor's process group.
+func superviseAttr(*exec.Cmd) {}
+
 func groupUsage(pgid int) (uint64, time.Duration) { return psGroupUsage(pgid) }
 
 // relayMemory returns the resident set of the relay itself (exec of ps, called once per dashboard poll).
 func relayMemory() uint64 {
-	out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(os.Getpid())).Output()
+	out, err := psCmd("-o", "rss=", "-p", strconv.Itoa(os.Getpid())).Output()
 	if err != nil {
 		return 0
 	}

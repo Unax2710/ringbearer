@@ -834,6 +834,15 @@ type serverStatus struct {
 
 // status must never expose serverDef: env may contain secrets.
 func (s *server) status() serverStatus {
+	// usage() may exec ps (macOS): keep it outside s.mu so request routing is not blocked.
+	s.mu.Lock()
+	j := s.job
+	s.mu.Unlock()
+	var mem uint64
+	var cpu time.Duration
+	if j != nil {
+		mem, cpu = j.usage()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := serverStatus{Name: s.name, State: s.state, Pid: s.pid, Restarts: s.restarts, LastExit: s.lastExit,
@@ -841,8 +850,7 @@ func (s *server) status() serverStatus {
 	if s.pid != 0 {
 		st.Uptime = time.Since(s.startedAt).Round(time.Second).String()
 	}
-	if s.job != nil {
-		mem, cpu := s.job.usage()
+	if j != nil {
 		now := time.Now()
 		prevCPU, prevAt := s.lastCPU, s.lastSample
 		if prevAt.Before(s.startedAt) || cpu < prevCPU { // new child: average since its start
