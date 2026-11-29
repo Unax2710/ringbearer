@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,10 +45,21 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Absolute before the Chdir below and before being baked into the registered command line.
+	for _, p := range []*string{&o.tlsCert, &o.tlsKey, &o.tokenFile} {
+		if *p != "" {
+			*p, _ = filepath.Abs(*p)
+		}
+	}
+	token, secErr := loadToken(o)
+	if secErr == nil {
+		secErr = checkListen(o, token != "")
+	}
 
 	switch cmd {
 	case "install":
-		fatalIf(installCmd(o.addr, cfgPath, logDir, isDefaultCfg))
+		fatalIf(secErr)
+		fatalIf(installCmd(o, cfgPath, logDir, isDefaultCfg))
 		return
 	case "uninstall":
 		fatalIf(uninstallCmd())
@@ -61,11 +72,20 @@ func main() {
 	}
 	if o.supervise {
 		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))
-		watchRelay(append([]string{"run"}, flagArgs(o.addr, cfgPath, logDir)...), logDir)
+		if secErr != nil {
+			log.Fatal(secErr) // here rather than in a relay that would fail every 5 s
+		}
+		watchRelay(append([]string{"run"}, flagArgs(o, cfgPath, logDir)...), logDir)
 		return
 	}
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
+	if secErr != nil {
+		log.Fatal(secErr)
+	}
+	// Every MCP server inherits this environment (buildCmd): remove the token variable so none of them sees it.
+	// Only here: the supervisor must keep it to pass it on to the relay.
+	os.Unsetenv(tokenEnvName(o))
 
 	if err := ensureConfig(cfgPath, isDefaultCfg); err != nil {
 		log.Fatal(err)
@@ -80,13 +100,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// checkListen resolved the name; this is the address we actually got.
+	if token == "" && !ln.Addr().(*net.TCPAddr).IP.IsLoopback() {
+		log.Fatal(noTokenErr(o.addr))
+	}
 	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now()}
 	if err := reg.reload(); err != nil {
 		log.Fatal(err)
 	}
 	go reg.watch()
 	log.Printf("ringbearer listening on %s (%d servers)", o.addr, len(reg.list()))
-	srv := &http.Server{Handler: newMux(reg), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: newMux(reg, newGuard(o.addr, o.allowHosts, token)), ReadHeaderTimeout: 10 * time.Second}
+	if o.tlsCert != "" {
+		// The alternative to -tls-*: a reverse proxy that terminates TLS, with -allow-host <its public name> and -token-file.
+		// shortcut: the certificate is loaded once, so a renewed one needs a restart; reload it per handshake (GetCertificate) if that hurts.
+		log.Fatal(srv.ServeTLS(ln, o.tlsCert, o.tlsKey))
+	}
 	log.Fatal(srv.Serve(ln))
 }
 
@@ -225,7 +254,7 @@ func (g *registry) watch() {
 	}
 }
 
-func newMux(reg *registry) http.Handler {
+func newMux(reg *registry, g *guard) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/servers/{name}/mcp", func(w http.ResponseWriter, r *http.Request) {
 		s := reg.get(r.PathValue("name"))
@@ -233,10 +262,18 @@ func newMux(reg *registry) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// A JSON content type forces a CORS preflight on any cross-origin page; SDK clients always send it.
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); r.Method == http.MethodPost && (err != nil || mt != "application/json") {
+			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+			return
+		}
 		s.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		h := w.Header()
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Referrer-Policy", "no-referrer")
 		w.Write(uiPage)
 	})
 	mux.HandleFunc("GET /admin/status", func(w http.ResponseWriter, r *http.Request) {
@@ -294,7 +331,7 @@ func newMux(reg *registry) http.Handler {
 		}
 		writeJSON(w, s.status())
 	})
-	return localOnly(mux)
+	return g.wrap(mux)
 }
 
 // tailLines returns the last n lines of a file (reads at most the last 256 KB).
@@ -314,20 +351,6 @@ func tailLines(path string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
-}
-
-// localOnly rejects requests coming from a web page on another site (DNS rebinding, required by the MCP spec).
-func localOnly(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if o := r.Header.Get("Origin"); o != "" {
-			u, err := url.Parse(o)
-			if err != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
-				http.Error(w, "origin refused", http.StatusForbidden)
-				return
-			}
-		}
-		h.ServeHTTP(w, r)
-	})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
