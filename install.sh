@@ -1,10 +1,14 @@
 #!/bin/sh
 # One-line install: curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.sh | sh
 # Installs the latest release into ~/.local/bin. No sudo; does not run `ringbearer install`.
+# A given release, e.g. a release candidate (not "latest"): ... | RINGBEARER_VERSION=v0.1.0-rc2 sh
 set -eu
 
 OWNER=Unax2710
 BASE="https://github.com/$OWNER/ringbearer/releases/latest/download"
+if [ -n "${RINGBEARER_VERSION:-}" ]; then
+	BASE="https://github.com/$OWNER/ringbearer/releases/download/$RINGBEARER_VERSION"
+fi
 DEST="${RINGBEARER_INSTALL_DIR:-$HOME/.local/bin}"
 
 detect_os() {

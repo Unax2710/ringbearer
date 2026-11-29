@@ -31,9 +31,11 @@ func registerAutostart(exe string, flags []string, logs string) error {
 		return err
 	}
 	old, readErr := os.ReadFile(p) // to restore if the new unit fails: a working install must survive a failed re-install
-	if err := os.WriteFile(p, []byte(unitFile(exe, append([]string{"run"}, flags...), os.Getenv("PATH"))), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(unitFile(exe, append([]string{"run", "--supervise"}, flags...), os.Getenv("PATH"))), 0o644); err != nil {
 		return err
 	}
+	// A unit that hit its start limit refuses `restart` until this clears it; not loaded yet is fine.
+	systemctl("reset-failed", unitName)
 	// enable then restart (not enable --now): a re-install must apply the new flags to a running unit.
 	for _, a := range [][]string{{"daemon-reload"}, {"enable", unitName}, {"restart", unitName}} {
 		if err := systemctl(a...); err != nil {

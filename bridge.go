@@ -71,6 +71,10 @@ func newBridge(o options, name string) (*bridge, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A wildcard -addr is dialed on loopback (baseURL).
+	if token != "" && o.tlsCert == "" && !isWildcard(hostname(o.addr)) && !loopbackAddr(o.addr) {
+		return nil, fmt.Errorf("refusing to send the token over plain HTTP to %s: give the relay's certificate with -tls-cert, or use a loopback -addr", o.addr)
+	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	// A new connection per request: then only a refused dial proves a request was not sent. On a reused connection
 	// that a restarted relay closed, the request fails with EOF, which also happens after the relay read it.

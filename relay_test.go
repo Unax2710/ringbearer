@@ -110,7 +110,7 @@ func fakeChild() {
 		case "notifications/initialized":
 		default:
 			if m.ID != nil {
-				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "inconnu"}})
+				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "unknown method"}})
 			}
 		}
 	}
@@ -342,7 +342,7 @@ func waitPid(t *testing.T, s *server, not int) int {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("%s : pas de nouveau processus", s.name)
+	t.Fatalf("%s: no new process", s.name)
 	return 0
 }
 

@@ -36,6 +36,25 @@ func TestActivityRing(t *testing.T) {
 	}
 }
 
+// Method and tool names come from the clients: the per-method counters are clipped and capped.
+func TestCallCountersBounded(t *testing.T) {
+	s := &server{calls: map[string]int64{}}
+	long := strings.Repeat("x", 1000)
+	s.count("tools/call", msg{"params": json.RawMessage(`{"name":"` + long + `"}`)})
+	s.count(long, msg{})
+	for k := range s.calls {
+		if len(k) > 64+1+128 {
+			t.Errorf("a key of %d bytes", len(k))
+		}
+	}
+	for i := range 2 * maxCallKeys {
+		s.count("m"+strconv.Itoa(i), msg{})
+	}
+	if len(s.calls) != maxCallKeys+1 || s.calls["other"] != int64(maxCallKeys+2) {
+		t.Errorf("%d keys, other=%d", len(s.calls), s.calls["other"])
+	}
+}
+
 // callsOf waits until the activity log since seq holds n calls of client (records of other tests are skipped:
 // a request of an earlier test may be recorded late) and returns them.
 func callsOf(t *testing.T, base string, seq int64, client string, n int) []callRecord {
@@ -265,6 +284,11 @@ func TestLegacySSE(t *testing.T) {
 	}
 	if e := next(t, b.events); !strings.Contains(e[1], `"id":132`) || !strings.Contains(e[1], "in flight") {
 		t.Fatalf("over the cap: %v", e)
+	}
+	// initialize counts too: it may wait for the child to start.
+	postTo(t, b.endpoint, `{"jsonrpc":"2.0","id":200,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sseB","version":"1"}}}`)
+	if e := next(t, b.events); !strings.Contains(e[1], `"id":200`) || !strings.Contains(e[1], "in flight") {
+		t.Fatalf("initialize over the cap: %v", e)
 	}
 
 	// An SSE session is not a Streamable HTTP session.

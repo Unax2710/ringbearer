@@ -31,7 +31,11 @@ wait_for() { local n=$1; shift; for _ in $(seq "$n"); do "$@" && return 0; sleep
 up() { curl -fsS -m 2 "$URL/admin/status" >/dev/null 2>&1; }
 down() { ! up; }
 # pgrep -f also matches the shell running this script, hence the anchor on the executable path.
-relay_pids() { pgrep -f "^$BIN run " || true; }
+# This matches both the supervisor (run --supervise) and the relay it starts.
+procs() { pgrep -f "^$BIN run " || true; }
+sup_pid() { cat "$LOGS/supervisor.pid" 2>/dev/null || true; }
+# The relay's pid is in watch.log.
+relay_pid() { grep -o 'relay started, pid [0-9]*' "$LOGS/watch.log" 2>/dev/null | tail -n 1 | grep -o '[0-9]*$' || true; }
 
 if [ "$(uname)" = Linux ]; then
   # A bare runner has no user manager: linger starts it, the env var lets systemctl --user find its bus.
@@ -53,20 +57,22 @@ code=$(curl -sS -m 20 -o "$TMP/init.json" -w '%{http_code}' -X POST "$URL/server
 [ "$code" = 200 ] || fail "initialize returned HTTP $code: $(cat "$TMP/init.json")"
 grep -q '"smoke"' "$TMP/init.json" || fail "unexpected initialize reply: $(cat "$TMP/init.json")"
 
-pids=$(relay_pids)
-[ -n "$pids" ] || fail "relay process not found"
-# shellcheck disable=SC2086
-kill -9 $pids
-# The service manager may restart instantly, so no "went down" check: wait for a new pid that answers.
-restarted() { local n; n=$(relay_pids); [ -n "$n" ] && [ "$n" != "$pids" ] && up; }
-wait_for 15 restarted || fail "relay not restarted by the service manager within 15 s"
+# The service runs the supervisor, which restarts a killed relay itself (same backoff as on Windows).
+sup=$(sup_pid)
+[ -n "$sup" ] || fail "no supervisor.pid in $LOGS"
+relay=$(relay_pid)
+[ -n "$relay" ] || fail "relay pid not found in watch.log"
+kill -9 "$relay"
+restarted() { local n; n=$(relay_pid); [ -n "$n" ] && [ "$n" != "$relay" ] && up; }
+wait_for 15 restarted || fail "relay not restarted by the supervisor within 15 s"
+[ "$(sup_pid)" = "$sup" ] && kill -0 "$sup" || fail "supervisor $sup replaced by $(sup_pid): the service manager restarted it, not the supervisor the relay"
 
 "$BIN" status | tee "$TMP/status.txt"
 grep -q 'registered: true' "$TMP/status.txt" || fail "status does not report a registration"
 
 "$BIN" uninstall
 wait_for 15 down || fail "port still open 15 s after uninstall"
-[ -z "$(relay_pids)" ] || fail "relay process left after uninstall: $(relay_pids)"
+[ -z "$(procs)" ] || fail "supervisor or relay left after uninstall: $(procs)"
 [ -z "$(pgrep -f smoke-server.py || true)" ] || fail "smoke-server.py left after uninstall"
 "$BIN" status >"$TMP/status2.txt" || true # non-zero expected: nothing registered
 grep -q 'registered: false' "$TMP/status2.txt" || fail "status still reports a registration: $(cat "$TMP/status2.txt")"

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -219,12 +220,18 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 	return nil
 }
 
-// warnTokenEnv: the service (scheduled task, systemd, launchd) does not get this shell's variables.
+// warnTokenEnv: systemd and launchd do not get this shell's variables. The scheduled task gets the user's
+// persistent ones (setx), as of its start: a relay that answers 401 got the token, whichever way.
 func warnTokenEnv(o options) {
-	if name := tokenEnvName(o); o.tokenFile == "" && os.Getenv(name) != "" {
-		fmt.Printf("warning: the token in %s, set in this shell only, does not reach the service, which runs without one.\n"+
-			"Put it in a file and install again with -token-file <path>.\n", name)
+	name := tokenEnvName(o)
+	if o.tokenFile != "" || os.Getenv(name) == "" || probe(o) == http.StatusUnauthorized {
+		return
 	}
+	fix := "Put it in a file and install again with -token-file <path>."
+	if runtime.GOOS == "windows" {
+		fix = fmt.Sprintf("Set it for your user (setx %s <token>), sign out and in, and install again; or use -token-file <path>.", name)
+	}
+	fmt.Printf("warning: %s is set in this shell, but the service did not get it and runs without a token.\n%s\n", name, fix)
 }
 
 // baseURL is the relay's URL from this machine: a wildcard listen address is reached on loopback.
@@ -317,7 +324,9 @@ func statusCmd(o options) int {
 	return 0
 }
 
-// unitFile renders the systemd user unit.
+// unitFile renders the systemd user unit. It runs the supervisor (run --supervise), which restarts the relay
+// with its own backoff; systemd only restarts a supervisor that died, at most 5 times in 5 min, then gives up
+// (an exe that security software keeps killing must not be retried forever).
 // shortcut: only PATH is captured (here and in the plist); variables set in .bashrc/.zshrc don't reach the servers;
 // put them in the server's "env" in relay.json, or capture the login shell environment if this hurts.
 func unitFile(exe string, args []string, path string) string {
@@ -325,8 +334,8 @@ func unitFile(exe string, args []string, path string) string {
 	for _, a := range args {
 		q = append(q, unitQuote(a, true))
 	}
-	return "[Unit]\nDescription=ringbearer MCP relay\nStartLimitIntervalSec=0\n\n[Service]\nExecStart=" + strings.Join(q, " ") +
-		"\nRestart=always\nRestartSec=2\nEnvironment=" + unitQuote("PATH="+path, false) +
+	return "[Unit]\nDescription=ringbearer MCP relay\nStartLimitIntervalSec=300\nStartLimitBurst=5\n\n[Service]\nExecStart=" + strings.Join(q, " ") +
+		"\nRestart=on-failure\nRestartSec=5\nEnvironment=" + unitQuote("PATH="+path, false) +
 		"\n\n[Install]\nWantedBy=default.target\n"
 }
 
@@ -365,7 +374,8 @@ func xmlEscape(s string) string {
 	return e.String()
 }
 
-// plistFile renders the launchd agent.
+// plistFile renders the launchd agent. It runs the supervisor (run --supervise), which restarts the relay with its
+// own backoff; KeepAlive only restarts a supervisor that died, throttled by launchd to once per 10 s.
 func plistFile(exe string, args []string, path string) string {
 	esc := xmlEscape
 	var b strings.Builder

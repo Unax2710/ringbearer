@@ -680,7 +680,7 @@ func (s *server) toStreamLocked(sess *session, data []byte) {
 	select {
 	case sess.stream <- data:
 	default:
-		s.logf("flux d'une session plein, notification perdue")
+		s.logf("a session's stream is full, notification dropped")
 	}
 }
 
@@ -730,7 +730,7 @@ func readMsg(w http.ResponseWriter, r *http.Request) msg {
 	}
 	var m msg
 	if err := json.Unmarshal(body, &m); err != nil || m == nil {
-		http.Error(w, "JSON invalide", http.StatusBadRequest)
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return nil
 	}
 	return m
@@ -761,7 +761,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		// 404: the client opens a new session (e.g. after a relay restart)
 		s.logf("request without a valid session refused: %s (protocol %q)", method, r.Header.Get("Mcp-Protocol-Version"))
-		http.Error(w, "session inconnue", http.StatusNotFound)
+		http.Error(w, "unknown session", http.StatusNotFound)
 		return
 	}
 	switch {
@@ -984,13 +984,21 @@ func rewriteProgressToken(m msg, id int64) json.RawMessage {
 	return orig
 }
 
+// maxCallKeys bounds each server's per-method counters: method and tool names come from the clients.
+// shortcut: past 256 distinct names per server, calls count as "other"; raise it if a real server has more tools.
+const maxCallKeys = 256
+
 func (s *server) count(method string, m msg) {
+	method = clip(method, 64)
 	if method == "tools/call" {
 		var p struct {
 			Name string `json:"name"`
 		}
 		json.Unmarshal(m["params"], &p)
-		method += ":" + p.Name
+		method += ":" + clip(p.Name, 128)
+	}
+	if _, ok := s.calls[method]; !ok && len(s.calls) >= maxCallKeys {
+		method = "other"
 	}
 	s.calls[method]++
 }
@@ -1038,7 +1046,7 @@ func (s *server) waitReady(ctx context.Context) error {
 func (s *server) get(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
 	if sess == nil {
-		http.Error(w, "session inconnue", http.StatusNotFound)
+		http.Error(w, "unknown session", http.StatusNotFound)
 		return
 	}
 	ch := make(chan []byte, 64)

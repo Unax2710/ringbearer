@@ -148,15 +148,12 @@ func editDesktop(w io.Writer, ri relayInfo, remove, dry bool) error {
 	}
 	out.WriteByte('\n')
 	// The first backup holds the user's own entries: a later run must not replace it with bridges.
-	bak := old
-	if fileExists(path + ".bak") {
-		bak = nil
-	}
-	if err := replaceFile(path, bak, out.Bytes(), nil); err != nil {
+	backup := old != nil && !fileExists(path+".bak")
+	if err := replaceFile(path, old, backup, out.Bytes(), nil); err != nil {
 		return err
 	}
 	switch {
-	case bak != nil:
+	case backup:
 		fmt.Fprintf(w, "previous file kept as %s.bak\n", path)
 	case old != nil:
 		fmt.Fprintf(w, "%s.bak, from an earlier run, left as it was\n", path)

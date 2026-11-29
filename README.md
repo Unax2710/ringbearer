@@ -46,6 +46,18 @@ Set `RINGBEARER_INSTALL_DIR` to install somewhere else. If `ringbearer` is not f
 irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
 ```
 
+**A release candidate** (or any given release): the scripts install the latest stable release by default, which does not include pre-releases. Name the version instead:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.sh | RINGBEARER_VERSION=v0.1.0-rc2 sh
+```
+
+```powershell
+$env:RINGBEARER_VERSION = 'v0.1.0-rc2'; irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
+```
+
+**Managed or corporate machines: install by hand from the release archive** (recommended there). Security software (EDR, antivirus) often flags a script piped from the internet into a shell. Instead, download the archive for your OS and architecture and `checksums.txt` from the [releases page](https://github.com/Unax2710/ringbearer/releases), check the SHA-256 (`sha256sum -c checksums.txt --ignore-missing`, `shasum -a 256` on macOS, `Get-FileHash` on Windows), extract `ringbearer` (`ringbearer.exe`) into a folder on your `PATH`, such as `~/.local/bin` or `%LOCALAPPDATA%\Programs\ringbearer`, and continue with step 2.
+
 **With Go 1.27+**:
 
 ```sh
@@ -64,13 +76,13 @@ The install scripts only copy the binary: the next steps are separate commands.
 ringbearer install
 ```
 
-This registers ringbearer for the **current user** and starts it right away:
+This registers ringbearer for the **current user** and starts it right away. On every OS, the service runs a built-in supervisor (`run --supervise`), which starts the relay and restarts it within about 1 s if it exits:
 
-| OS | Mechanism | Restart if the relay exits |
+| OS | Mechanism | Restart if the supervisor itself exits |
 |---|---|---|
-| Linux | systemd user unit `~/.config/systemd/user/ringbearer.service` | `Restart=always` |
-| macOS | LaunchAgent `~/Library/LaunchAgents/io.github.ringbearer.plist` | `KeepAlive` |
-| Windows | Scheduled task `ringbearer` (Task Scheduler, current user, at logon), which runs a built-in supervisor (`run --supervise`) | within about 1 s, by the supervisor |
+| Linux | systemd user unit `~/.config/systemd/user/ringbearer.service` | `Restart=on-failure` after 5 s, at most 5 times in 5 min |
+| macOS | LaunchAgent `~/Library/LaunchAgents/io.github.ringbearer.plist` | `KeepAlive` (launchd waits at least 10 s between starts) |
+| Windows | Scheduled task `ringbearer` (Task Scheduler, current user, at logon) | not before the next logon or `ringbearer install` |
 
 `install` prints the dashboard URL and the config and log paths, then checks that the relay answers.
 
@@ -78,7 +90,7 @@ On Windows, the supervisor is started by Task Scheduler, not by the terminal tha
 
 On every OS, a relay that keeps exiting (three times or more in a row, whatever the reason, including a kill by security software) is restarted after a growing delay, up to 1 min, instead of every second; `watch.log` says so ("relay exited N times in a row, next attempt in X"). Five minutes up starts the count over.
 
-**Corporate machines:** security software (EDR, antivirus) may flag or quarantine a program that starts at logon, unsigned ones more so. Ask your IT team to allow `ringbearer.exe` before installing it; signed builds are planned.
+**Corporate machines:** security software (EDR, antivirus) may flag or quarantine a program that starts at logon, unsigned ones more so. Ask your IT team to allow `ringbearer.exe` before installing it, and prefer the manual install from the release archive (see step 1); signed builds are planned.
 
 - Re-running `install` replaces the registered flags: pass the full set each time (a flag left out goes back to its default).
 - Headless Linux: `loginctl enable-linger $USER` so it starts without a login session. No systemd (some WSL setups, containers): run `ringbearer run --supervise` from your session startup.
@@ -103,7 +115,7 @@ ringbearer connect claude
 ringbearer connect codex
 ```
 
-`connect` registers every enabled server in the client, at user scope, through the client's own CLI (`claude mcp add --transport http -s user ...`, `codex mcp add ... --url ...`). It never edits the clients' config files. It reads the address, TLS and token settings from the installed relay (or uses the defaults if none is installed). Servers already registered with the same URL and token variable are skipped.
+`connect` registers every enabled server in the client, at user scope, through the client's own CLI (`claude mcp add --transport http -s user ...`, `codex mcp add ... --url ...`). It never edits the clients' config files. It reads the address, TLS and token settings from the installed relay (or uses the defaults if none is installed). A relay installed without a token flag that still asks for a token (it got `RINGBEARER_TOKEN` from its environment, for example set with `setx` on Windows) is registered with `RINGBEARER_TOKEN`. Servers already registered with the same URL and token variable are skipped.
 
 | Option | Effect |
 |---|---|
@@ -136,6 +148,7 @@ Then start Claude Desktop again. The config file is `%APPDATA%\Claude\claude_des
 - `import desktop` adds each stdio entry of the Desktop file whose name `relay.json` does not have yet (same checks, `.bak` and atomic write as the dashboard). It skips `url` entries, entries that are already bridges, and names already in the relay, and says why for each. It never changes the Desktop file. `env` values are copied as they are: move secrets to `${VAR}` afterwards if you prefer. It is refused when the relay runs with `-read-only-config`.
 - `connect desktop` sets `mcpServers.<name>` to `{"command": "<path of ringbearer>", "args": ["bridge", ..., "<name>"]}` for each enabled server, with the relay's `-addr`, `-tls-cert` and `-token-file` when they are not the defaults. The path is that of the installed relay. Other keys and servers are kept, in their order. The file as it was before the first run is kept as `claude_desktop_config.json.bak` (later runs do not replace it). When it replaces a different entry with the same name, it prints that entry's command and its number of arguments (arguments, `env` values and URLs may hold secrets: see the `.bak`).
 - **Token:** Claude Desktop passes only a few of its environment variables to its servers, so a relay that reads its token from a variable (`-token-env`, `RINGBEARER_TOKEN`) cannot be reached that way: `connect desktop` refuses. Install the relay with `-token-file <path>`; the bridge reads the same file. The token is never written into the Desktop file. `-only`, `-remove` (bridge entries only) and `-dry-run` work as for the other clients.
+- **Another machine:** the bridge refuses to send a token over plain HTTP to an address that is not loopback: give it the relay's certificate with `-tls-cert` (the relay then serves HTTPS with that certificate), or run it on the relay's machine. A relay behind a reverse proxy with a public certificate is not supported by the bridge (it pins the relay's own certificate and dials the relay's own address); the dashboard does not offer the bridge snippets there. Clients that speak Streamable HTTP can use the proxy's URL.
 - The bridge re-opens its relay session by itself when the relay restarts (update, crash, sleep). A request sent while the relay is down waits up to 30 s, then gets an error; the Desktop session stays up. A request already running when the relay goes down gets an error and is not sent again (a tool call could run twice). A server removed or disabled in `relay.json` answers each request with an error right away.
 - Memory per bridge, measured on a GitHub Windows runner: about 2 MB private working set (Task Manager's "Memory" column) and 10 MB working set (the dashboard's measure, which also counts the program's pages shared with the relay and the other bridges). On a Windows 11 workstation with endpoint security, the working set was 19 MB. Windows also reports about 45 MB committed, of which 32 MB is a buffer of Go's crypto package that is reserved but never touched. A duplicate Node.js or Python server usually takes far more.
 - Logs go to stderr, which Claude Desktop keeps in its own MCP log files.
@@ -242,7 +255,7 @@ ringbearer version
 | `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Quick start](#4-point-your-clients-at-it)). |
 | `connect desktop`, `import desktop` | Point Claude Desktop at the relay, and copy its own servers into the relay (see [Claude Desktop](#5-claude-desktop)). |
 | `bridge <server>` | stdio to Streamable HTTP bridge to one relay server; what `connect desktop` registers. |
-| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed. Linux and macOS: check that it runs, replace this binary, and restart the autostart if it runs this binary. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands that finish (end the task, move the file, run the task). |
+| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed; before the first stable release, use `-tag` (for example `-tag v0.1.0-rc2`). The downloaded binary is never run before it is in place. Linux and macOS: replace this binary, and restart the autostart if it runs this binary. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands that finish (end the task, move the file, run the task). |
 | `version` | Print the version (`-version` and `--version` work too). |
 
 Run `install`, `uninstall` and, on Linux and macOS, `update` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through. The same goes for the commands `update` prints on Windows.
@@ -259,7 +272,7 @@ Flags of `run`, `install` and `status`:
 | `-allow-host` | none | Extra host name accepted in `Host` and `Origin`, for example the public name behind a reverse proxy. Repeatable. Requires a token. |
 | `-tls-cert`, `-tls-key` | none | Serve HTTPS with this certificate and key (both or neither). The certificate is loaded once at startup. |
 | `-read-only-config` | off | Forbid adding, editing and removing servers from the dashboard. Start, stop, restart and reload still work, and the file can still be edited on disk. |
-| `-supervise` (alias `-watch`) | off | Run a supervisor that restarts the relay within about 1 s if it exits. This is what the Windows autostart uses. |
+| `-supervise` (alias `-watch`) | off | Run a supervisor that restarts the relay within about 1 s if it exits. This is what the autostart runs, on every OS. |
 
 ## Dashboard
 
@@ -320,7 +333,7 @@ ringbearer can start any command written in its config, and the dashboard can ed
 - **Browser attacks are blocked.** Every request's `Host` must be `localhost`, `127.0.0.1`, `::1`, the listen host or an `-allow-host` name, which stops DNS rebinding. A browser `Origin` must match the same list, which stops cross-site requests. Admin changes also require an `X-Ringbearer: 1` header, and MCP posts require `Content-Type: application/json`: a web page cannot send either without a CORS preflight, which ringbearer never approves.
 - **Token.** With `-token-file` (or the `RINGBEARER_TOKEN` variable), every request except the static dashboard page needs `Authorization: Bearer <token>`. A token is required for any non-loopback address and for `-allow-host`. Keep the file `chmod 600`; ringbearer refuses a token file other users can read (on Unix). Clients registered by `connect` read the token from `RINGBEARER_TOKEN` (or the `-token-env` name) in their own environment.
 - **On loopback without a token, local processes are trusted.** The checks above stop web pages, not programs running on your machine. On a shared machine, use a token, and consider `-read-only-config`.
-- **TLS** is optional (`-tls-cert`, `-tls-key`). Alternatively, put a reverse proxy in front that terminates TLS, and start ringbearer with `-allow-host <public name>` and `-token-file`.
+- **TLS** is optional (`-tls-cert`, `-tls-key`). Alternatively, put a reverse proxy in front that terminates TLS, and start ringbearer with `-allow-host <public name>` and `-token-file` (Streamable HTTP clients only: the Claude Desktop bridge does not go through such a proxy).
 - **Secrets.** Environment values are never returned by the admin API, except exact `${VAR}` references, and the status API never includes server definitions. This does not protect a secret from someone who can edit the config: they can run a command that prints it.
 - **One relay = one identity.** Every client connected to a relay uses the same server processes with the same credentials (tokens in `env`, logged-in sessions, file access). Run one relay per user or trust boundary.
 - **Servers that need per-client context are not a fit.** A shared child cannot know which client a request comes from, so client capabilities `roots`, `sampling` and `elicitation` are not offered to it, and its requests for them are refused. Run such servers directly in each client.

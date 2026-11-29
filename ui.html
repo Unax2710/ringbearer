@@ -824,7 +824,11 @@ const sh = s => /^[\w.:\/@%+=,-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''
 const js = o => JSON.stringify(o, null, 2);
 // The bridge connects to the relay's default address unless told otherwise. A GUI app does not pass RINGBEARER_TOKEN
 // on to the programs it starts: with a token, the bridge reads it from a file.
+// HTTPS on the default port: a reverse proxy with a public certificate, which the bridge does not support (it pins the
+// relay's own -tls-cert and needs its port). renderConnect shows this message instead of the snippet.
+const proxied = location.protocol === 'https:' && !location.port;
 function bridgeArgs(n, tok) {
+  if (proxied) throw new Error('Not available through a reverse proxy: the bridge connects to the relay itself (its address and its own -tls-cert certificate). Run it on a machine that reaches the relay directly, or use a client that speaks Streamable HTTP.');
   const a = ['bridge'];
   if (location.host !== '127.0.0.1:8802') a.push('-addr', location.host);
   if (location.protocol === 'https:') a.push('-tls-cert', '<relay certificate file>');
@@ -863,7 +867,9 @@ function renderConnect() {
   if (!n) { set($('cx-where'), 'No server configured yet'); set($('cx-snippet'), ''); return; }
   const tok = !!sessionStorage.getItem(TOKEN); // the page only holds a token when the relay asked for one
   set($('cx-where'), where);
-  set($('cx-snippet'), snippet(`${location.protocol}//${location.host}/servers/${encodeURIComponent(n)}/mcp`, n, tok));
+  let text;
+  try { text = snippet(`${location.protocol}//${location.host}/servers/${encodeURIComponent(n)}/mcp`, n, tok); } catch (e) { text = e.message; }
+  set($('cx-snippet'), text);
   set($('cx-note'), note);
   $('cx-tok').hidden = !tok;
   $('cx-doc').hidden = !doc; $('cx-doc').href = doc || '#';

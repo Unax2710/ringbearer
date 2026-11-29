@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -226,7 +228,7 @@ func saveConfig(reg *registry, edited string, old []byte, top, servers map[strin
 		return err
 	}
 	// The relay refuses to start on a config it can't read: never put one in place.
-	return replaceFile(reg.cfgPath, old, data, func(tmp string) error {
+	return replaceFile(reg.cfgPath, old, true, data, func(tmp string) error {
 		if _, invalid, e := readConfig(tmp); e != nil {
 			return &rejectedErr{e}
 		} else if invalid[edited] {
@@ -236,9 +238,14 @@ func saveConfig(reg *registry, edited string, old []byte, top, servers map[strin
 	})
 }
 
-// replaceFile writes data to path atomically, after keeping old (nil: no backup) as path.bak:
+// errChanged: another process (the relay's dashboard, `ringbearer import desktop`, an editor, Claude Desktop) wrote
+// the file between the caller's read and its write; writing would silently drop that change.
+var errChanged = errors.New("config changed meanwhile (another program wrote it); nothing was written, retry")
+
+// replaceFile writes data to path atomically, after keeping old as path.bak if backup:
 // a crash mid-write leaves the old file, never a truncated one. check (optional) vets the temp file first.
-func replaceFile(path string, old, data []byte, check func(tmp string) error) error {
+// old is what the caller read and edited (nil: the file did not exist); if the file no longer holds it, errChanged.
+func replaceFile(path string, old []byte, backup bool, data []byte, check func(tmp string) error) error {
 	// A file symlinked from a dotfiles repo stays a link: the target is what gets replaced. A missing file: path itself.
 	if p, err := filepath.EvalSymlinks(path); err == nil {
 		path = p
@@ -258,10 +265,21 @@ func replaceFile(path string, old, data []byte, check func(tmp string) error) er
 	if err == nil && check != nil {
 		err = check(f.Name())
 	}
-	if err == nil && old != nil {
+	// Before the .bak too: an aborted write must leave the backup alone.
+	// shortcut: a write landing between this check and the rename is still lost (no lock across processes); lock the file if that ever shows up.
+	if err == nil {
+		cur, e := os.ReadFile(path)
+		switch {
+		case e != nil && !errors.Is(e, fs.ErrNotExist):
+			err = e
+		case !bytes.Equal(cur, old):
+			err = fmt.Errorf("%s: %w", path, errChanged)
+		}
+	}
+	if err == nil && backup {
 		err = os.WriteFile(path+".bak", old, 0o600)
 	}
-	if err == nil && old != nil {
+	if err == nil && backup {
 		err = os.Chmod(path+".bak", 0o600) // WriteFile keeps the mode of an existing file
 	}
 	// os.Rename replaces an existing file on Windows too (MoveFileEx with MOVEFILE_REPLACE_EXISTING).
@@ -283,6 +301,9 @@ func (e *rejectedErr) Error() string { return "the relay would reject this confi
 func saveStatus(err error) int {
 	if _, ok := err.(*rejectedErr); ok {
 		return http.StatusBadRequest
+	}
+	if errors.Is(err, errChanged) {
+		return http.StatusConflict
 	}
 	return http.StatusInternalServerError
 }

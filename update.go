@@ -5,7 +5,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,7 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -109,8 +107,8 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(sa, sb)
 }
 
-// downloadUpdate writes the release binary for this OS and architecture next to exe, after checking its sha256
-// (and on Linux and macOS, that it runs). It returns the release's version and the new file; newExe is "" when
+// downloadUpdate writes the release binary for this OS and architecture next to exe, after checking its sha256.
+// It returns the release's version and the new file; newExe is "" when
 // nothing is to be done: that version is the running one, or, without a tag, the latest is not newer.
 func downloadUpdate(exe, tag string) (ver, newExe string, err error) {
 	u := releasesURL + "/latest"
@@ -164,7 +162,7 @@ func downloadUpdate(exe, tag string) (ver, newExe string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	newExe, err = writeNew(exe, bin, ver)
+	newExe, err = writeNew(exe, bin)
 	return ver, newExe, err
 }
 
@@ -188,6 +186,10 @@ func fetch(u string) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && strings.HasSuffix(u, "/latest") {
+		// GitHub's "latest" skips pre-releases: before the first stable release, only -tag finds one.
+		return nil, fmt.Errorf("%s: not found: no stable release yet; use -tag <version>, e.g. -tag v0.1.0-rc2 (or the repository is private)", u)
+	}
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, fmt.Errorf("%s: not found (no such release, or the repository is private)", u)
 	}
@@ -265,10 +267,9 @@ func nonEmpty(b []byte, err error) ([]byte, error) {
 	return b, err
 }
 
-// writeNew writes bin next to exe. On Linux and macOS, it also checks that bin runs and reports version ver.
-// Not on Windows: running a program just downloaded into the user's folders is what security software watches
-// for, and there the swap is done by hand later.
-func writeNew(exe string, bin []byte, ver string) (string, error) {
+// writeNew writes bin next to exe. It does not run it, on any OS: running a program just downloaded into the
+// user's folders is what security software watches for. The checksum already proved it is the released file.
+func writeNew(exe string, bin []byte) (string, error) {
 	tmp := exe + ".new"
 	if runtime.GOOS == "windows" {
 		tmp = strings.TrimSuffix(exe, ".exe") + ".new.exe" // keeps the extension: the user's move puts it in place
@@ -276,16 +277,6 @@ func writeNew(exe string, bin []byte, ver string) (string, error) {
 	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
 		os.Remove(tmp)
 		return "", err
-	}
-	if runtime.GOOS == "windows" {
-		return tmp, nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, tmp, "version").Output()
-	if got := strings.TrimSpace(string(out)); err != nil || got != "ringbearer "+ver {
-		os.Remove(tmp)
-		return "", fmt.Errorf("the downloaded binary does not run as ringbearer %s (got %q, %v)", ver, got, err)
 	}
 	return tmp, nil
 }

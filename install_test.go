@@ -21,7 +21,7 @@ func TestUnitFile(t *testing.T) {
 	for _, want := range []string{
 		`ExecStart="/opt/my apps/ring bearer" "run" "-config" "/home/u/my dir/a&b.json" "-logs" "/home/u/logs"`,
 		`Environment="PATH=/usr/bin:/opt/a&b"`,
-		"Restart=always", "RestartSec=2", "StartLimitIntervalSec=0", "WantedBy=default.target",
+		"Restart=on-failure", "RestartSec=5", "StartLimitIntervalSec=300", "StartLimitBurst=5", "WantedBy=default.target",
 	} {
 		if !strings.Contains(u, want) {
 			t.Errorf("unit lacks %q:\n%s", want, u)

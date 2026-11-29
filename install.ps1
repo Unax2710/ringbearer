@@ -1,5 +1,6 @@
 # One-line install: irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
 # Installs the latest release into %LOCALAPPDATA%\Programs\ringbearer and adds it to the USER Path.
+# A given release, e.g. a release candidate (not "latest"): $env:RINGBEARER_VERSION = 'v0.1.0-rc2'; irm ... | iex
 # Does not run `ringbearer install`. Compatible with Windows PowerShell 5.1.
 # The body is a script block so $ErrorActionPreference and friends do not leak into the caller's session under `| iex`.
 & {
@@ -10,6 +11,7 @@
 
     $Owner = 'Unax2710'
     $Base = "https://github.com/$Owner/ringbearer/releases/latest/download"
+    if ($env:RINGBEARER_VERSION) { $Base = "https://github.com/$Owner/ringbearer/releases/download/$env:RINGBEARER_VERSION" }
     $Dest = Join-Path $env:LOCALAPPDATA 'Programs\ringbearer'
 
     # PROCESSOR_ARCHITEW6432 is set when a 32-bit PowerShell runs on a 64-bit OS.

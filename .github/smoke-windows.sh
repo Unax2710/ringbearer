@@ -54,6 +54,7 @@ reg add "$RUNKEY" /v ringbearer /t REG_SZ /d '"C:\nowhere\ringbearer.exe" run --
 wait_for 30 up || fail "/admin/status does not answer after install"
 ! reg query "$RUNKEY" /v ringbearer >/dev/null 2>&1 || fail "the old Run value is still there"
 schtasks /Query /TN ringbearer >/dev/null || fail "no scheduled task"
+! ls "$LOGS"/*.xml >/dev/null 2>&1 || fail "the task XML was left in the logs folder"
 sup=$(sup_pid)
 echo "supervisor pid $sup, parent: $(parent_of "$sup")" # Task Scheduler (svchost), not this shell
 

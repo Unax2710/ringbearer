@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -221,6 +223,40 @@ func TestConfigReadOnly(t *testing.T) {
 	}
 	if now, _ := os.ReadFile(cfg); string(now) != string(orig) {
 		t.Error("read-only relay changed the file")
+	}
+}
+
+// Another process wrote the file since it was read: nothing is written, the backup is left alone.
+func TestReplaceFileChangedMeanwhile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "relay.json")
+	os.WriteFile(p, []byte("read"), 0o600)
+	os.WriteFile(p+".bak", []byte("bak"), 0o600)
+	old := mustRead(t, p)
+	os.WriteFile(p, []byte("theirs"), 0o600)
+	if err := replaceFile(p, old, true, []byte("mine"), nil); !errors.Is(err, errChanged) {
+		t.Fatalf("got %v, want errChanged", err)
+	}
+	if string(mustRead(t, p)) != "theirs" || string(mustRead(t, p+".bak")) != "bak" {
+		t.Error("the file or its backup changed")
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp")); len(left) > 0 {
+		t.Errorf("temp files left: %v", left)
+	}
+	if saveStatus(fmt.Errorf("x: %w", errChanged)) != http.StatusConflict {
+		t.Error("the config API must answer 409")
+	}
+	// Unchanged since read: written, with the backup.
+	if err := replaceFile(p, []byte("theirs"), true, []byte("mine"), nil); err != nil || string(mustRead(t, p)) != "mine" || string(mustRead(t, p+".bak")) != "theirs" {
+		t.Errorf("unchanged file: %v", err)
+	}
+	// Read as missing (nil): written if still missing, refused if created meanwhile.
+	n := filepath.Join(dir, "new.json")
+	if err := replaceFile(n, nil, false, []byte("x"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(n, nil, false, []byte("y"), nil); !errors.Is(err, errChanged) || string(mustRead(t, n)) != "x" {
+		t.Errorf("file created meanwhile: %v", err)
 	}
 }
 

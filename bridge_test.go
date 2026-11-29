@@ -243,6 +243,15 @@ func TestNewBridgeTokenAndTLS(t *testing.T) {
 	if b, err = newBridge(options{addr: defaultAddr, tokenEnv: "RB_TEST_TOKEN"}, "x"); err != nil || b.token != "fromenv" {
 		t.Fatalf("token env: %v %+v", err, b)
 	}
+	// A token never goes over plain HTTP to another machine; a wildcard -addr is dialed on loopback.
+	if _, err := newBridge(options{addr: "192.0.2.1:8802", tokenEnv: "RB_TEST_TOKEN"}, "x"); err == nil || !strings.Contains(err.Error(), "plain HTTP") {
+		t.Fatalf("token over plain HTTP to a remote address: %v", err)
+	}
+	for _, o := range []options{{addr: "0.0.0.0:8802", tokenEnv: "RB_TEST_TOKEN"}, {addr: "[::1]:8802", tokenEnv: "RB_TEST_TOKEN"}, {addr: "192.0.2.1:8802", tokenEnv: "RB_NO_SUCH_VAR"}} {
+		if _, err := newBridge(o, "x"); err != nil {
+			t.Errorf("%+v: %v", o, err)
+		}
+	}
 	req, _ := http.NewRequest(http.MethodGet, "http://h/", nil)
 	if b.headers(req, ""); req.Header.Get("Authorization") != "Bearer fromenv" {
 		t.Fatalf("Authorization: %q", req.Header.Get("Authorization"))

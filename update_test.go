@@ -161,19 +161,18 @@ func TestUpdateBadChecksum(t *testing.T) {
 	}
 }
 
-func TestUpdateWrongVersionReported(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the downloaded binary is not run on Windows")
+// Before the first stable release, GitHub's /releases/latest is a 404: the error must point at -tag.
+func TestUpdateNoStableRelease(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	old := releasesURL
+	releasesURL = srv.URL
+	t.Cleanup(func() { releasesURL = old })
+	if _, _, err := downloadUpdate(fakeExe(t), ""); err == nil || !strings.Contains(err.Error(), "no stable release yet; use -tag") {
+		t.Errorf("latest: %v", err)
 	}
-	fakeReleases(t, goodSums)
-	t.Setenv("RINGBEARER_TEST_VERSION", "1.0.0") // the downloaded binary does not say 9.9.9
-	exe := fakeExe(t)
-	if _, _, err := downloadUpdate(exe, ""); err == nil {
-		t.Fatal("a binary reporting another version must abort")
-	}
-	entries, _ := os.ReadDir(filepath.Dir(exe))
-	if b, _ := os.ReadFile(exe); string(b) != "old binary" || len(entries) != 1 {
-		t.Errorf("exe changed to %q or extra files left (%d entries)", b, len(entries))
+	if _, _, err := downloadUpdate(fakeExe(t), "v1.0.0"); err == nil || strings.Contains(err.Error(), "stable") {
+		t.Errorf("-tag: %v", err)
 	}
 }
 

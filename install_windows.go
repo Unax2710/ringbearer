@@ -62,7 +62,8 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp("", "ringbearer-task-*.xml")
+	// In the logs folder, not %TEMP%: an XML file dropped in %TEMP% and fed to schtasks is a pattern security software flags.
+	f, err := os.CreateTemp(logs, "task-*.xml")
 	if err != nil {
 		return err
 	}
@@ -75,7 +76,9 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	// so that a failure stops nothing, then stop the old instance.
 	oldTask, _, _ := queryTask()
 	oldRun, _ := runKeyValue()
-	if _, err := schtasks("/Create", "/XML", f.Name(), "/TN", taskName, "/F"); err != nil {
+	_, err = schtasks("/Create", "/XML", f.Name(), "/TN", taskName, "/F")
+	os.Remove(f.Name())
+	if err != nil {
 		return fmt.Errorf("%w (nothing was stopped or changed)", err)
 	}
 	stopRegistered(oldTask, oldRun)
@@ -133,7 +136,7 @@ var (
 	procMultiByteToWideChar = kernel32.NewProc("MultiByteToWideChar")
 )
 
-// consoleText decodes the output of schtasks or reg: UTF-16, UTF-8, or else the console's code page (OEM without a console).
+// consoleText decodes the output of schtasks: UTF-16, UTF-8, or else the console's code page (OEM without a console).
 func consoleText(b []byte) string {
 	if bytes.Contains(b, []byte{0}) {
 		b = bytes.TrimPrefix(b, []byte{0xFF, 0xFE})
@@ -197,13 +200,27 @@ func unregisterAutostart() error {
 	return deleteRunValue()
 }
 
+// The Run key without its HKCU\ prefix, for the registry API (runKey is the form reg.exe and users know).
+var runKeyPath = strings.TrimPrefix(runKey, `HKCU\`)
+
+var procRegDeleteValue = syscall.NewLazyDLL("advapi32.dll").NewProc("RegDeleteValueW")
+
 // deleteRunValue removes the HKCU Run value that versions before the scheduled task used.
+// Registry API rather than reg.exe: a program spawning reg.exe on a Run key is what security software flags.
 func deleteRunValue() error {
-	if _, ok := runKeyValue(); !ok {
+	var k syscall.Handle
+	err := syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, syscall.StringToUTF16Ptr(runKeyPath), 0, syscall.KEY_SET_VALUE, &k)
+	if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
 		return nil
 	}
-	if out, err := exec.Command("reg", "delete", runKey, "/v", runValue, "/f").CombinedOutput(); err != nil {
-		return fmt.Errorf("reg delete: %v: %s", err, consoleText(out))
+	if err != nil {
+		return fmt.Errorf("open %s: %w", runKey, err)
+	}
+	defer syscall.RegCloseKey(k)
+	// Registry functions return their status, not a last error.
+	r, _, _ := procRegDeleteValue.Call(uintptr(k), uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(runValue))))
+	if e := syscall.Errno(r); e != 0 && e != syscall.ERROR_FILE_NOT_FOUND {
+		return fmt.Errorf("delete %s\\%s: %w", runKey, runValue, e)
 	}
 	return nil
 }
@@ -219,18 +236,28 @@ func queryTask() (args []string, disabled, exists bool) {
 	return args, disabled, true
 }
 
-// runKeyValue reports whether the Run value of an older version exists, and its command line.
+// runKeyValue reports whether the Run value of an older version exists, and its command line
+// (nil if it is not a readable string).
 func runKeyValue() (args []string, exists bool) {
-	out, err := exec.Command("reg", "query", runKey, "/v", runValue).Output()
-	if err != nil {
+	var k syscall.Handle
+	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, syscall.StringToUTF16Ptr(runKeyPath), 0, syscall.KEY_QUERY_VALUE, &k) != nil {
 		return nil, false
 	}
-	for _, l := range strings.Split(consoleText(out), "\n") {
-		if _, v, found := strings.Cut(strings.TrimSpace(l), "REG_SZ"); found {
-			return splitCommandLine(strings.TrimSpace(v)), true
-		}
+	defer syscall.RegCloseKey(k)
+	name := syscall.StringToUTF16Ptr(runValue)
+	var typ, size uint32
+	if syscall.RegQueryValueEx(k, name, nil, &typ, nil, &size) != nil {
+		return nil, false
 	}
-	return nil, true
+	if typ != syscall.REG_SZ || size < 2 {
+		return nil, true
+	}
+	buf := make([]uint16, size/2)
+	if syscall.RegQueryValueEx(k, name, nil, &typ, (*byte)(unsafe.Pointer(&buf[0])), &size) != nil {
+		return nil, true
+	}
+	// The stored string may lack its terminating NUL: UTF16ToString stops at the first one or at the end.
+	return splitCommandLine(syscall.UTF16ToString(buf)), true
 }
 
 func autostartStatus() (args []string, where string, ok bool) {
