@@ -1,0 +1,373 @@
+package main
+
+import (
+	"encoding/xml"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const defaultAddr = "127.0.0.1:8802"
+
+func fatalIf(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ringbearer:", err)
+		os.Exit(1)
+	}
+}
+
+type options struct {
+	addr, config, logs string // addr defaults to defaultAddr, the others are "" when absent
+	supervise          bool
+}
+
+// parseArgs splits "<subcommand> [flags]". Bare "[flags]" means run (backward compat).
+// Leftover arguments are an error: a typo like "stauts" must not start the relay.
+func parseArgs(args []string) (cmd string, o options, err error) {
+	cmd = "run"
+	if len(args) > 0 {
+		switch args[0] {
+		case "run", "install", "uninstall", "status":
+			cmd, args = args[0], args[1:]
+		}
+	}
+	var buf strings.Builder
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(&buf)
+	fs.StringVar(&o.addr, "addr", defaultAddr, "listen address")
+	fs.StringVar(&o.config, "config", "", "configuration, mcpServers format (default: relay.json next to the executable if it exists, else <user config dir>/ringbearer/relay.json)")
+	fs.StringVar(&o.logs, "logs", "", "log directory (default: logs next to the executable in that layout, else <user cache dir>/ringbearer/logs)")
+	fs.BoolVar(&o.supervise, "supervise", false, "supervise the relay and restart it within ~1 s if it exits")
+	fs.BoolVar(&o.supervise, "watch", false, "alias of -supervise")
+	err = fs.Parse(args)
+	if err == nil && fs.NArg() > 0 {
+		fmt.Fprintf(&buf, "unexpected argument %q\n", fs.Arg(0))
+		err = errors.New("bad arguments")
+	}
+	if err != nil {
+		buf.WriteString("usage: ringbearer [run|install|uninstall|status] [flags]\n")
+		fs.PrintDefaults()
+		err = errors.New(strings.TrimRight(buf.String(), "\n"))
+	}
+	return
+}
+
+func exeDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(exe)
+}
+
+// resolvePaths picks the config and log locations. Legacy layout: a relay.json next to the executable
+// wins (the first installs ran from their own folder, with no -config) and logs default to its ./logs.
+// Otherwise config is <user config dir>/ringbearer/relay.json and logs <user cache dir>/ringbearer/logs
+// (non-roaming on Windows). Explicit flags always win. isDefaultCfg: no -config given and no legacy file.
+func resolvePaths(cfgFlag, logFlag, exeDir string) (cfg, logs string, isDefaultCfg bool, err error) {
+	adjacent := false
+	if cfgFlag == "" {
+		if legacy := filepath.Join(exeDir, "relay.json"); exeDir != "" && fileExists(legacy) {
+			cfgFlag, adjacent = legacy, true
+		} else {
+			dir, e := os.UserConfigDir()
+			if e != nil {
+				return "", "", false, e
+			}
+			cfgFlag, isDefaultCfg = filepath.Join(dir, "ringbearer", "relay.json"), true
+		}
+	}
+	if logFlag == "" {
+		if adjacent {
+			logFlag = filepath.Join(exeDir, "logs")
+		} else {
+			dir, e := os.UserCacheDir()
+			if e != nil {
+				return "", "", false, e
+			}
+			logFlag = filepath.Join(dir, "ringbearer", "logs")
+		}
+	}
+	if cfg, err = filepath.Abs(cfgFlag); err != nil {
+		return
+	}
+	logs, err = filepath.Abs(logFlag)
+	return
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// ensureConfig creates a minimal valid config, but only for the default path:
+// a typo in an explicit -config must not silently start an empty relay.
+func ensureConfig(path string, isDefault bool) error {
+	if fileExists(path) {
+		return nil
+	}
+	if !isDefault {
+		return fmt.Errorf("config %s does not exist", path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte("{\"mcpServers\":{}}\n"), 0o644); err != nil {
+		return err
+	}
+	log.Printf("created empty config %s", path)
+	return nil
+}
+
+// pidFile lives in the logs dir: one per instance, so a manual dev supervisor never shadows the installed one.
+func pidFile(logs string) string { return filepath.Join(logs, "supervisor.pid") }
+
+func writePID(logs string) error {
+	return os.WriteFile(pidFile(logs), []byte(strconv.Itoa(os.Getpid())), 0o644)
+}
+
+// registeredLogs returns the logs dir of the registered command, which is where its supervisor.pid is.
+func registeredLogs() (string, bool) {
+	args, _, ok := autostartStatus()
+	if !ok {
+		return "", false
+	}
+	return logsFromArgs(args)
+}
+
+func logsFromArgs(args []string) (string, bool) {
+	if len(args) == 0 {
+		return "", false
+	}
+	_, o, err := parseArgs(args[1:])
+	if err != nil {
+		return "", false
+	}
+	_, logs, _, err := resolvePaths(o.config, o.logs, exeDir())
+	return logs, err == nil
+}
+
+// flagArgs is the flag part of the command line baked into the registration (absolute paths).
+func flagArgs(addr, cfg, logs string) []string {
+	return []string{"-addr", addr, "-config", cfg, "-logs", logs}
+}
+
+func installCmd(addr, cfg, logs string, isDefaultCfg bool) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		return err
+	}
+	if err := ensureConfig(cfg, isDefaultCfg); err != nil {
+		return err
+	}
+	if err := registerAutostart(exe, flagArgs(addr, cfg, logs), logs); err != nil {
+		return err
+	}
+	if !waitReady(addr, 5*time.Second) {
+		return fmt.Errorf("registered, but nothing answers on http://%s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", addr, logs)
+	}
+	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: http://%s/\n  config:    %s\n  logs:      %s\n", addr, cfg, logs)
+	return nil
+}
+
+// answers reports whether a ringbearer admin API responds at addr.
+func answers(addr string) bool {
+	resp, err := (&http.Client{Timeout: time.Second}).Get("http://" + addr + "/admin/status")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+func waitReady(addr string, d time.Duration) bool {
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		if answers(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func uninstallCmd() error {
+	if err := unregisterAutostart(); err != nil {
+		return err
+	}
+	fmt.Println("ringbearer uninstalled.")
+	return nil
+}
+
+// statusCmd returns the exit code: non-zero when not registered or not running.
+func statusCmd(o options) int {
+	args, where, registered := autostartStatus()
+	if registered && len(args) > 0 {
+		// Use what is actually registered, unless the user overrides it with flags.
+		if _, ro, err := parseArgs(args[1:]); err == nil {
+			if o.addr == defaultAddr {
+				o.addr = ro.addr
+			}
+			if o.config == "" {
+				o.config = ro.config
+			}
+			if o.logs == "" {
+				o.logs = ro.logs
+			}
+		}
+	}
+	cfg, logs, _, err := resolvePaths(o.config, o.logs, exeDir())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	running := waitReady(o.addr, 2*time.Second)
+	fmt.Printf("registered: %v (%s)\n", registered, where)
+	if registered && len(args) > 0 {
+		fmt.Printf("command:    %s\n", runCommandLine(args[0], args[1:]))
+	}
+	fmt.Printf("running:    %v (http://%s/)\nconfig:     %s\nlogs:       %s\n", running, o.addr, cfg, logs)
+	switch {
+	case !registered:
+		return 1
+	case !running:
+		fmt.Println("registered but not running: it starts at next login (or when its supervisor is restarted); run `ringbearer install` to start it now.")
+		return 1
+	}
+	return 0
+}
+
+// unitFile renders the systemd user unit.
+// shortcut: only PATH is captured (here and in the plist); variables set in .bashrc/.zshrc don't reach the servers;
+// put them in the server's "env" in relay.json, or capture the login shell environment if this hurts.
+func unitFile(exe string, args []string, path string) string {
+	q := []string{unitQuote(exe, true)}
+	for _, a := range args {
+		q = append(q, unitQuote(a, true))
+	}
+	return "[Unit]\nDescription=ringbearer MCP relay\nStartLimitIntervalSec=0\n\n[Service]\nExecStart=" + strings.Join(q, " ") +
+		"\nRestart=always\nRestartSec=2\nEnvironment=" + unitQuote("PATH="+path, false) +
+		"\n\n[Install]\nWantedBy=default.target\n"
+}
+
+// unitQuote quotes one systemd word; % is expanded everywhere, $ only in ExecStart.
+func unitQuote(s string, execStart bool) string {
+	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(s)
+	if execStart {
+		s = strings.ReplaceAll(s, "$", "$$")
+	}
+	return `"` + s + `"`
+}
+
+// splitUnitWords reads back the quoted words of an ExecStart= value written by unitFile.
+func splitUnitWords(s string) []string {
+	var out []string
+	for s = strings.TrimLeft(s, " "); strings.HasPrefix(s, `"`); s = strings.TrimLeft(s, " ") {
+		var w strings.Builder
+		i := 1
+		for ; i < len(s) && s[i] != '"'; i++ {
+			if s[i] == '\\' || ((s[i] == '%' || s[i] == '$') && i+1 < len(s) && s[i+1] == s[i]) {
+				i++
+			}
+			if i < len(s) {
+				w.WriteByte(s[i])
+			}
+		}
+		out = append(out, w.String())
+		s = s[min(i+1, len(s)):]
+	}
+	return out
+}
+
+// plistFile renders the launchd agent.
+func plistFile(exe string, args []string, path, logs string) string {
+	esc := func(s string) string {
+		var e strings.Builder
+		xml.EscapeText(&e, []byte(s))
+		return e.String()
+	}
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>io.github.ringbearer</string>
+	<key>ProgramArguments</key>
+	<array>
+`)
+	for _, a := range append([]string{exe}, args...) {
+		b.WriteString("\t\t<string>" + esc(a) + "</string>\n")
+	}
+	lg := esc(filepath.Join(logs, "launchd.log"))
+	b.WriteString("\t</array>\n\t<key>RunAtLoad</key><true/>\n\t<key>KeepAlive</key><true/>\n")
+	b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict><key>PATH</key><string>" + esc(path) + "</string></dict>\n")
+	b.WriteString("\t<key>StandardOutPath</key><string>" + lg + "</string>\n")
+	b.WriteString("\t<key>StandardErrorPath</key><string>" + lg + "</string>\n")
+	b.WriteString("</dict>\n</plist>\n")
+	return b.String()
+}
+
+// plistArgs reads back ProgramArguments from a plist written by plistFile.
+func plistArgs(p string) []string {
+	_, rest, _ := strings.Cut(p, "<array>")
+	rest, _, _ = strings.Cut(rest, "</array>")
+	var out []string
+	for _, f := range strings.Split(rest, "<string>")[1:] {
+		v, _, _ := strings.Cut(f, "</string>")
+		var u string
+		xml.Unmarshal([]byte("<s>"+v+"</s>"), &u)
+		out = append(out, u)
+	}
+	return out
+}
+
+// runCommandLine renders the Windows Run key value: the exe plus its arguments, quoted if needed.
+// shortcut: no handling of a backslash right before a closing quote; paths come from filepath.Abs, so only a drive root could hit it.
+func runCommandLine(exe string, args []string) string {
+	parts := []string{}
+	for _, s := range append([]string{exe}, args...) {
+		if s == "" || strings.ContainsAny(s, " \t\"") {
+			s = `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+		}
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, " ")
+}
+
+// splitCommandLine is the inverse of runCommandLine.
+func splitCommandLine(s string) []string {
+	var out []string
+	var cur strings.Builder
+	inWord, quoted := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' && quoted && i+1 < len(s) && s[i+1] == '"':
+			cur.WriteByte('"')
+			i++
+		case c == '"':
+			quoted, inWord = !quoted, true
+		case (c == ' ' || c == '\t') && !quoted:
+			if inWord {
+				out = append(out, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteByte(c)
+			inWord = true
+		}
+	}
+	if inWord {
+		out = append(out, cur.String())
+	}
+	return out
+}
