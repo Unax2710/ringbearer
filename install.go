@@ -76,7 +76,8 @@ func parseArgs(args []string) (cmd string, o options, err error) {
 		err = errors.New("bad arguments")
 	}
 	if err != nil {
-		buf.WriteString("usage: ringbearer [run|install|uninstall|status] [flags]\n")
+		buf.WriteString("usage: ringbearer [run|install|uninstall|status] [flags]\n" +
+			"       ringbearer connect claude|codex|desktop | import desktop | bridge <server> | update | version\n")
 		fs.PrintDefaults()
 		err = errors.New(strings.TrimRight(buf.String(), "\n"))
 	}
