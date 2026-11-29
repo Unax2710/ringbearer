@@ -36,6 +36,9 @@ archives:
       - README*
       - LICENSE*
 
+release:
+  prerelease: auto  # v1.2.3-rc1 is published as a pre-release
+
 checksum:
   name_template: checksums.txt
 
