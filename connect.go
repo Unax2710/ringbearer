@@ -14,7 +14,6 @@ import (
 // version is set at release time: -ldflags "-X main.version=1.2.3".
 var version = "dev"
 
-
 // relayInfo is what connect needs to know about the relay.
 type relayInfo struct {
 	names    []string // enabled servers, sorted
