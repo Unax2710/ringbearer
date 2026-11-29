@@ -159,12 +159,14 @@ jobs:
           done
           test "$(ls dist/*.tar.gz dist/*.zip | wc -l)" -eq 6
           # The resource strings are UTF-16; Go's own strings are UTF-8, so these only match the resource.
-          u16() { printf '%s' "$1" | sed 's/./&\x00/g'; }
+          has_u16() { perl -0777 -ne 'BEGIN { $s = shift; $u = join "", map { "$_\0" } split //, $s } exit(index($_, $u) < 0)' "$1" "$2"; }
           exes=$(find dist -name ringbearer.exe)
           echo "$exes"
           test "$(echo "$exes" | wc -l)" -eq 2
           for exe in $exes; do
             for s in ProductName ringbearer 0.0.0-ci Unax2710; do
-              grep -q -a -P "$(u16 "$s")" "$exe" || { echo "$exe: no UTF-16 \"$s\" (version resource missing)"; exit 1; }
+              has_u16 "$s" "$exe" || { echo "$exe: no UTF-16 \"$s\" (version resource missing)"; exit 1; }
             done
+            # Control: a string that is not in the resource must not match.
+            ! has_u16 "NotInTheResource" "$exe" || { echo "has_u16 matches anything"; exit 1; }
           done
