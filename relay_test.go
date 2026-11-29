@@ -127,7 +127,7 @@ func newTestServerDef(t *testing.T, def serverDef) (*server, string) {
 	s := newServer("fake", def, io.Discard)
 	go s.supervise()
 	reg := &registry{servers: map[string]*server{"fake": s}, logDir: t.TempDir(), started: time.Now()}
-	ts := httptest.NewServer(newMux(reg))
+	ts := httptest.NewServer(newMux(reg, newGuard(defaultAddr, nil, "")))
 	t.Cleanup(func() { ts.Close(); s.stop() })
 	return s, ts.URL
 }
@@ -303,16 +303,21 @@ func TestCrashRestart(t *testing.T) {
 func TestAdminStopStart(t *testing.T) {
 	base := newTestRelay(t)
 	a := newSession(t, base)
-	http.Post(base+"/admin/servers/fake/stop", "", nil)
+	admin := func(action string) *http.Request {
+		req, _ := http.NewRequest("POST", base+"/admin/servers/fake/"+action, nil)
+		req.Header.Set("X-Ringbearer", "1")
+		return req
+	}
+	http.DefaultClient.Do(admin("stop"))
 	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":6,"method":"state"}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["error"]), "maintenance") {
 		t.Fatalf("server stopped: error expected, got %v", msgs)
 	}
-	http.Post(base+"/admin/servers/fake/start", "", nil)
+	http.DefaultClient.Do(admin("start"))
 	if st := childState(t, base, a); st.Inits != 1 {
 		t.Fatalf("after start: %+v", st)
 	}
 	// Any origin other than localhost is refused.
-	req, _ := http.NewRequest("POST", base+"/admin/servers/fake/stop", nil)
+	req := admin("stop")
 	req.Header.Set("Origin", "https://exemple.com")
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("external origin: %d", resp.StatusCode)
