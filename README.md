@@ -72,7 +72,7 @@ This registers ringbearer for the **current user** and starts it right away:
 | macOS | LaunchAgent `~/Library/LaunchAgents/io.github.ringbearer.plist` | `KeepAlive` |
 | Windows | `HKCU\...\CurrentVersion\Run` value `ringbearer`, which starts a built-in supervisor (`run --supervise`) | within about 1 s, by the supervisor |
 
-`install` prints the dashboard URL and the config and log paths, then checks that the relay answers. Run it again (with the same flags) to change flags or to restart on a new binary. On a headless Linux server, also run `loginctl enable-linger $USER` so the unit starts without a login session. Without systemd (some WSL setups, containers), run `ringbearer run --supervise` from your session startup instead.
+`install` prints the dashboard URL and the config and log paths, then checks that the relay answers. Run it again to change flags or to restart on a new binary: the registered command line is rebuilt from the flags you give that time, so pass the full set (a flag you leave out, such as `-token-file` or `-read-only-config`, goes back to its default). On a headless Linux server, also run `loginctl enable-linger $USER` so the unit starts without a login session. Without systemd (some WSL setups, containers), run `ringbearer run --supervise` from your session startup instead.
 
 To run in the foreground without installing anything: `ringbearer run` (or just `ringbearer`).
 
@@ -97,6 +97,8 @@ ringbearer connect codex
 
 If the client's CLI is not on your `PATH`, `connect` prints the commands for you to run yourself.
 
+`connect claude` replaces a user-scope Claude Code entry that has the same name as a ringbearer server, without asking. If you already have such an entry, copy its command and env into `relay.json` first (try `-dry-run` to see what will change).
+
 Remove the per-session copies of these servers from your client config, or you will still have them running alongside the shared ones.
 
 ## Configuration
@@ -112,7 +114,7 @@ Remove the per-session copies of these servers from your client config, or you w
 
 On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are honored. `-config` and `-logs` override both. If the default config does not exist, it is created empty (`{"mcpServers":{}}`). An explicit `-config` that does not exist is an error.
 
-In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), `watch.log` (the Windows supervisor) and `launchd.log` (macOS). Each file rolls over at 5 MB, and one previous file is kept as `.1`.
+In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), `watch.log` (the Windows supervisor) and `launchd.log` (macOS). `relay.log`, `<name>.log` and `watch.log` roll over at 5 MB, and one previous file is kept as `.1`. `launchd.log` is written by launchd and is not rotated.
 
 ### Format
 
@@ -152,7 +154,7 @@ The `mcpServers` format of Claude Desktop and mcp-proxy. Only command-based (std
 
 When installed as a service on Linux or macOS, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
 
-**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (a bad `idleTimeout`, or the reserved name `relay`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (an `idleTimeout` that is not a duration of at least `1s`, or the reserved name `relay`, in any case) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
 
 ## Commands and flags
 
@@ -192,8 +194,9 @@ Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 - **Header**: health, relay uptime, relay RAM, total sessions, and buttons for **Relay log**, **Reload config** and **Add server**.
 - **One card per server**: state (running, idle, starting, crashed, stopped), sessions, requests in flight, calls, restarts, uptime, and RAM and CPU of the server's whole process tree with a 5-minute history. Buttons: **Restart**, **Stop**, **Start**.
 - **Details panel** (click a server name): its MCP endpoint URL with a copy button, the last exit, calls per method, and a live tail of its log.
-- **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Saving rewrites `relay.json` atomically (keys sorted, unknown keys kept), keeps the previous version as `relay.json.bak`, and refuses a file the relay could not load.
-- **Secrets in the form**: an environment value that is exactly one `${VAR}` reference is shown as is. Any other value is never sent back by the API: it shows as `•••• (unchanged)` and is kept if you leave it empty. Arguments are shown as they are, so put secrets in `env`, not in `args`.
+- **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Names are unique regardless of case, and `relay` (in any case) is reserved.
+- **Saving** rewrites `relay.json` atomically, keeps the previous version as `relay.json.bak`, and refuses a file the relay could not load. Keys come out sorted, and keys the dashboard does not know are kept. On Unix, both files are `0600` after an edit. A `relay.json` that is a symlink stays one: the target is replaced, and the `.bak` goes next to the target.
+- **Secrets in the form**: `command` and `args` are returned in clear, so put secrets in `env` as `${VAR}` references. An environment value is shown only if it is exactly one `${VAR}`; any other value is never sent back by the API: it shows as `•••• (unchanged)` and is kept if you leave it empty. This hides values from casual viewing, but it is not a barrier against someone who can edit the config (they can change the command). The real barrier is the access checks: a token when the relay is exposed, and `-read-only-config` if you want the dashboard to stay read-only.
 
 **With a token**, the page loads without it (it contains no data) and asks for it: press **Enter token** and paste it. It is kept in that browser tab only (`sessionStorage`). A link ending in `#token=<token>` also works and is removed from the address bar right away, but the token may still end up in your browser or shell history, so pasting it is the better habit.
 
@@ -239,7 +242,7 @@ ringbearer can start any command written in its config, and the dashboard can ed
 
 - **Loopback by default.** It listens on `127.0.0.1:8802`. It refuses to listen on any other address without a token.
 - **Browser attacks are blocked.** Every request's `Host` must be `localhost`, `127.0.0.1`, `::1`, the listen host or an `-allow-host` name, which stops DNS rebinding. A browser `Origin` must match the same list, which stops cross-site requests. Admin changes also require an `X-Ringbearer: 1` header, and MCP posts require `Content-Type: application/json`: a web page cannot send either without a CORS preflight, which ringbearer never approves.
-- **Token.** With `-token-file` (or the `RINGBEARER_TOKEN` variable), every request except the static dashboard page needs `Authorization: Bearer <token>`. A token is required for any non-loopback address and for `-allow-host`. Keep the file `chmod 600`; ringbearer refuses a token file other users can read (on Unix). Clients registered by `connect` read the token from `RINGBEARER_TOKEN` in their own environment.
+- **Token.** With `-token-file` (or the `RINGBEARER_TOKEN` variable), every request except the static dashboard page needs `Authorization: Bearer <token>`. A token is required for any non-loopback address and for `-allow-host`. Keep the file `chmod 600`; ringbearer refuses a token file other users can read (on Unix). Clients registered by `connect` read the token from `RINGBEARER_TOKEN` (or the `-token-env` name) in their own environment.
 - **On loopback without a token, local processes are trusted.** The checks above stop web pages, not programs running on your machine. On a shared machine, use a token, and consider `-read-only-config`.
 - **TLS** is optional (`-tls-cert`, `-tls-key`). Alternatively, put a reverse proxy in front that terminates TLS, and start ringbearer with `-allow-host <public name>` and `-token-file`.
 - **Secrets.** Environment values are never returned by the admin API, except exact `${VAR}` references, and the status API never includes server definitions. This does not protect a secret from someone who can edit the config: they can run a command that prints it.
@@ -257,7 +260,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **Windows:** the Run key starts the supervisor only at logon. If the supervisor itself is killed, nothing restarts it before the next logon; run `ringbearer install` again to start it now.
 - **Linux and macOS services only get your `PATH`** (see [Configuration](#format)).
 - **JSON-RPC batches** (removed from MCP in 2025-06-18) are refused.
-- **Updating:** replace the binary (the install scripts can be run again), then run `ringbearer install` again with the same flags to restart on the new version.
+- **Updating:** replace the binary (the install scripts can be run again), then run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them) to restart on the new version.
 - **Uninstalling:**
   1. `ringbearer connect claude -remove` and `ringbearer connect codex -remove` (do this first: `connect` reads the installed relay's settings);
   2. `ringbearer uninstall`;
