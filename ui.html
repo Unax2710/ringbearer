@@ -270,7 +270,7 @@
       <div class="field"><h3 class="hint" id="cx-where"></h3><pre class="snip" id="cx-snippet" tabindex="0" aria-labelledby="cx-where"></pre></div>
       <div><button class="btn" id="cx-copy" type="button">Copy</button></div>
       <p class="hint" id="cx-note"></p>
-      <p class="hint" id="cx-tok" hidden>This relay needs a token: the snippet reads it from the <code>RINGBEARER_TOKEN</code> environment variable of the client (set it there; it is never shown here). If the relay uses <code>-token-env</code>, use that name instead.</p>
+      <p class="hint" id="cx-tok" hidden>This relay needs a token: the snippet reads it from the <code>RINGBEARER_TOKEN</code> environment variable of the client (set it there; it is never shown here), or the bridge from a file only you can read. If the relay uses <code>-token-env</code>, use that name instead.</p>
       <p class="hint"><a id="cx-doc" target="_blank" rel="noopener noreferrer">Client documentation</a></p>
     </div>
   </form>
@@ -745,7 +745,8 @@ const MAXROWS = 200; // DOM and memory stay small; the relay keeps the last 500
 const CLIENT_NAMES = { 'claude-code': 'Claude Code', 'codex-mcp-client': 'Codex', 'codex': 'Codex', 'claude-ai': 'Claude Desktop',
   'cursor-vscode': 'Cursor', 'visual studio code': 'VS Code', 'visual-studio-code': 'VS Code', 'windsurf': 'Windsurf', 'windsurf-client': 'Windsurf',
   'gemini-cli-mcp-client': 'Gemini CLI', 'zed': 'Zed', 'cline': 'Cline', 'continue-cli-client': 'Continue', 'goose': 'Goose', 'opencode': 'OpenCode' };
-const clientName = c => CLIENT_NAMES[c.toLowerCase()] || c;
+// hasOwn: a client named "constructor" or "__proto__" must not reach Object.prototype.
+const clientName = c => Object.hasOwn(CLIENT_NAMES, c.toLowerCase()) ? CLIENT_NAMES[c.toLowerCase()] : c;
 let calls = [], callSeq = 0, actKey = '';
 
 function hue(s) { let h = 7; for (const ch of s) h = (h * 31 + ch.codePointAt(0)) % 3600; return h % 360; }
@@ -781,7 +782,7 @@ function options(sel, values, label) {
 function renderActivity() {
   const servers = last ? last.servers || [] : [], fc = $('act-client').value, fs = $('act-server').value;
   // Per-client summary: the relay's counters since it started, for the selected server or all of them.
-  const sum = {};
+  const sum = Object.create(null); // keys are client names: no prototype to collide with
   for (const s of servers) if (!fs || s.name === fs) for (const [c, v] of Object.entries(s.clients || {})) {
     const t = sum[c] || (sum[c] = { calls: 0, errors: 0 }); t.calls += v.calls; t.errors += v.errors;
   }
@@ -808,7 +809,7 @@ function renderActivity() {
     const call = td(); call.className = 'call';
     if (c.name) { const b = document.createElement('b'); b.textContent = c.name; call.append(b, ' '); }
     const m = document.createElement('span'); m.className = 'method'; m.textContent = c.method; call.append(m);
-    const d = td(); d.className = 'r num'; d.textContent = c.ms < 1000 ? `${c.ms} ms` : `${(c.ms / 1000).toFixed(1)} s`;
+    const d = td(); d.className = 'r num'; d.textContent = c.ms < 1 ? '<1 ms' : c.ms < 1000 ? `${Math.round(c.ms)} ms` : `${(c.ms / 1000).toFixed(1)} s`;
     const st = td(); st.className = 'st-' + c.status.split(' ')[0];
     st.textContent = c.code ? `${c.status} ${c.code}` : c.status;
     return tr;
@@ -821,11 +822,13 @@ $('act-client').onchange = $('act-server').onchange = renderActivity;
 const TV = '${RINGBEARER_TOKEN}', TVE = '${env:RINGBEARER_TOKEN}';
 const sh = s => /^[\w.:\/@%+=,-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''") + "'";
 const js = o => JSON.stringify(o, null, 2);
-// The bridge connects to the relay's default address unless told otherwise; it reads RINGBEARER_TOKEN from its own environment.
-function bridgeArgs(n) {
+// The bridge connects to the relay's default address unless told otherwise. A GUI app does not pass RINGBEARER_TOKEN
+// on to the programs it starts: with a token, the bridge reads it from a file.
+function bridgeArgs(n, tok) {
   const a = ['bridge'];
   if (location.host !== '127.0.0.1:8802') a.push('-addr', location.host);
   if (location.protocol === 'https:') a.push('-tls-cert', '<relay certificate file>');
+  if (tok) a.push('-token-file', '<path to the token file>');
   return [...a, n];
 }
 const bridgeNote = ' Use the full path of ringbearer if it is not on the PATH the app sees.';
@@ -836,7 +839,7 @@ const CLIENTS = [
     'Or run ringbearer connect claude to register every server.', 'https://code.claude.com/docs/en/mcp'],
   ['Codex', 'Terminal', (u, n, t) => `codex mcp add ${sh(n)} --url ${sh(u)}` + (t ? ' --bearer-token-env-var RINGBEARER_TOKEN' : ''),
     'Or run ringbearer connect codex to register every server.', 'https://developers.openai.com/codex/mcp'],
-  ['Claude Desktop', 'claude_desktop_config.json (Settings, Developer, Edit Config)', (u, n) => js({ mcpServers: { [n]: { command: 'ringbearer', args: bridgeArgs(n) } } }),
+  ['Claude Desktop', 'claude_desktop_config.json (Settings, Developer, Edit Config)', (u, n, t) => js({ mcpServers: { [n]: { command: 'ringbearer', args: bridgeArgs(n, t) } } }),
     'Claude Desktop only starts local programs: the bridge forwards to the shared server. ringbearer connect desktop writes this for every server. Restart Claude Desktop after the change.' + bridgeNote,
     'https://modelcontextprotocol.io/docs/develop/connect-local-servers'],
   ['Cursor', '~/.cursor/mcp.json', (u, n, t) => js({ mcpServers: { [n]: { url: u, ...auth(t, TVE) } } }), '', 'https://cursor.com/docs/context/mcp'],
@@ -845,11 +848,11 @@ const CLIENTS = [
   ['Windsurf', 'mcp_config.json (Cascade, MCP servers, View raw config)', (u, n, t) => js({ mcpServers: { [n]: { serverUrl: u, ...auth(t, TVE) } } }), '',
     'https://docs.devin.ai/windsurf/plugins/cascade/mcp'],
   ['Gemini CLI', '~/.gemini/settings.json', (u, n, t) => js({ mcpServers: { [n]: { httpUrl: u, ...auth(t, TV) } } }), '', 'https://geminicli.com/docs/tools/mcp-server/'],
-  ['Zed', 'settings.json (zed: open settings)', (u, n, t) => js({ context_servers: { [n]: t ? { command: 'ringbearer', args: bridgeArgs(n) } : { url: u } } }),
+  ['Zed', 'settings.json (zed: open settings)', (u, n, t) => js({ context_servers: { [n]: t ? { command: 'ringbearer', args: bridgeArgs(n, t) } : { url: u } } }),
     'With a token, Zed goes through the bridge: its settings cannot read the token from an environment variable.', 'https://zed.dev/docs/ai/mcp'],
   ['Any Streamable HTTP client', 'URL', (u, n, t) => u + (t ? `\nHeader: Authorization: Bearer ${TV}` : ''), 'Most clients use this transport (Cline: set "type": "streamableHttp").',
     'https://modelcontextprotocol.io/specification/2025-11-25/basic/transports'],
-  ['Any stdio client (bridge)', 'Command', (u, n) => ['ringbearer', ...bridgeArgs(n)].map(sh).join(' '),
+  ['Any stdio client (bridge)', 'Command', (u, n, t) => ['ringbearer', ...bridgeArgs(n, t)].map(sh).join(' '),
     'For clients that can only start a local program. The bridge forwards stdin and stdout to the shared server.' + bridgeNote, ''],
   ['Legacy SSE client', 'URL (HTTP+SSE, protocol 2024-11-05)', (u, n, t) => u.replace(/\/mcp$/, '/sse') + (t ? `\nHeader: Authorization: Bearer ${TV}` : ''),
     'Only for clients that do not speak Streamable HTTP yet.', 'https://modelcontextprotocol.io/specification/2024-11-05/basic/transports'],

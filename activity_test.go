@@ -36,58 +36,108 @@ func TestActivityRing(t *testing.T) {
 	}
 }
 
+// callsOf waits until the activity log since seq holds n calls of client (records of other tests are skipped:
+// a request of an earlier test may be recorded late) and returns them.
+func callsOf(t *testing.T, base string, seq int64, client string, n int) []callRecord {
+	t.Helper()
+	var mine []callRecord
+	for range 100 {
+		resp, err := http.Get(base + "/admin/calls?since=" + strconv.FormatInt(seq, 10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct{ Calls []callRecord }
+		json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		mine = nil
+		for _, c := range out.Calls {
+			if c.Client == client {
+				mine = append(mine, c)
+			}
+		}
+		if len(mine) >= n {
+			return mine
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%d calls of %s, want %d: %+v", len(mine), client, n, mine)
+	return nil
+}
+
+// brief is a call without its time and duration, to compare with an expected list.
+func brief(calls []callRecord) string {
+	var out []string
+	for _, c := range calls {
+		out = append(out, strings.Join([]string{c.Client, c.Version, c.Server, c.Method, c.Name, c.Status, strconv.Itoa(c.Code)}, "|"))
+	}
+	return strings.Join(out, "\n")
+}
+
 func TestActivity(t *testing.T) {
 	s, base := newTestServer(t)
 	seq0 := lastSeq()
 	_, sess := post(t, base, "", strings.Replace(initBody, `"name":"test"`, `"name":"actA"`, 1))
-	post(t, base, sess, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":0,"secret":"hunter2"}}}`)
+	post(t, base, sess, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":0.1,"secret":"hunter2"}}}`)
 	post(t, base, sess, `{"jsonrpc":"2.0","id":2,"method":"nope"}`)
 	post(t, base, sess, `{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"https://u:pw@h.example/x?token=s#f"}}`)
 	post(t, base, sess, `{"jsonrpc":"2.0","id":4,"method":"ping"}`) // answered by the relay: not an activity entry
+	post(t, base, sess, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"fail","arguments":{"seconds":0}}}`)
+	// The client leaves before the answer.
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	req := newPost(ctx, base, `{"jsonrpc":"2.0","id":6,"method":"echo","params":{"value":"slow","ms":1500}}`)
+	req.Header.Set("Mcp-Session-Id", sess)
+	http.DefaultClient.Do(req)
+	cancel()
 	// 2026-07-28: the client is in _meta.
-	send(t, newModernPost(context.Background(), base, modernBody("5", "tools/list", "")))
+	send(t, newModernPost(context.Background(), base, strings.Replace(modernBody("7", "tools/list", ""), `"name":"modern"`, `"name":"actM"`, 1)))
 	// No clientInfo: the User-Agent names the client.
-	req := newPost(context.Background(), base, `{"jsonrpc":"2.0","id":6,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}`)
-	req.Header.Set("User-Agent", "probe/2.5 (test)")
+	req = newPost(context.Background(), base, `{"jsonrpc":"2.0","id":8,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}`)
+	req.Header.Set("User-Agent", "actUA/2.5 (test)")
 	send(t, req)
 
-	resp, err := http.Get(base + "/admin/calls?since=" + strconv.FormatInt(seq0, 10))
-	if err != nil {
-		t.Fatal(err)
+	a := callsOf(t, base, seq0, "actA", 6)
+	want := "actA|1|fake|initialize||ok|0\n" +
+		"actA|1|fake|tools/call|sleep|ok|0\n" +
+		"actA|1|fake|nope||error|-32601\n" +
+		"actA|1|fake|resources/read|https://h.example/x|error|-32601\n" +
+		"actA|1|fake|tools/call|fail|tool error|0\n" +
+		"actA|1|fake|echo||cancelled|0"
+	if got := brief(a); got != want {
+		t.Fatalf("activity:\n%s\nwant:\n%s", got, want)
 	}
-	raw, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	if a[1].Ms < 100 || a[1].Ms > 5000 {
+		t.Fatalf("a 0.1 s tool call lasted %v ms", a[1].Ms)
+	}
+	raw, _ := json.Marshal(a)
 	if strings.Contains(string(raw), "hunter2") || strings.Contains(string(raw), "pw") || strings.Contains(string(raw), "token") {
 		t.Fatalf("arguments or URI secrets in the activity log: %s", raw)
 	}
-	var out struct {
-		Seq   int64
-		Calls []callRecord
+	if got := brief(callsOf(t, base, seq0, "actM", 1)); got != "actM|1|fake|tools/list||ok|0" {
+		t.Fatalf("2026-07-28 client: %s", got)
 	}
-	json.Unmarshal(raw, &out)
-	var got []string
-	for _, c := range out.Calls {
-		got = append(got, strings.Join([]string{c.Client, c.Version, c.Server, c.Method, c.Name, c.Status, strconv.Itoa(c.Code)}, "|"))
+	if got := brief(callsOf(t, base, seq0, "actUA", 1)); got != "actUA|2.5|fake|initialize||ok|0" {
+		t.Fatalf("User-Agent client: %s", got)
 	}
-	want := []string{
-		"actA|1|fake|initialize||ok|0",
-		"actA|1|fake|tools/call|sleep|ok|0",
-		"actA|1|fake|nope||error|-32601",
-		"actA|1|fake|resources/read|https://h.example/x|error|-32601",
-		"modern|1|fake|tools/list||ok|0",
-		"probe|2.5|fake|initialize||ok|0",
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") || out.Seq != seq0+int64(len(want)) {
-		t.Fatalf("activity (seq %d):\n%s\nwant:\n%s", out.Seq, strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	if c := s.status().Clients["actA"]; c.Calls != 4 || c.Errors != 2 {
+	if c := s.status().Clients["actA"]; c.Calls != 6 || c.Errors != 3 {
 		t.Fatalf("per-client counters: %+v", s.status().Clients)
+	}
+}
+
+func TestActivityNeedsToken(t *testing.T) {
+	base := guardedRelay(t, newGuard(defaultAddr, nil, "t0ken"))
+	resp, err := http.Get(base + "/admin/calls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("/admin/calls without the token: HTTP %d", resp.StatusCode)
 	}
 }
 
 // sseEvents reads an SSE stream into a channel of "event data" pairs.
 func sseEvents(body io.Reader) chan [2]string {
-	ch := make(chan [2]string, 16)
+	ch := make(chan [2]string, 64)
 	go func() {
 		defer close(ch)
 		sc := bufio.NewScanner(body)
@@ -118,56 +168,116 @@ func next(t *testing.T, ch chan [2]string) [2]string {
 	}
 }
 
-func TestLegacySSE(t *testing.T) {
-	base := newTestRelay(t)
+type sseClient struct {
+	t        *testing.T
+	endpoint string
+	id       string
+	events   chan [2]string
+	close    context.CancelFunc
+}
+
+// openSSE opens a legacy SSE stream and reads its endpoint event.
+func openSSE(t *testing.T, base string) *sseClient {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	req, _ := http.NewRequestWithContext(ctx, "GET", base+"/servers/fake/sse", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	events := sseEvents(resp.Body)
-	e := next(t, events)
+	t.Cleanup(func() { resp.Body.Close() })
+	c := &sseClient{t: t, events: sseEvents(resp.Body), close: cancel}
+	e := next(t, c.events)
 	if e[0] != "endpoint" || !strings.HasPrefix(e[1], "/servers/fake/sse?sessionId=") {
 		t.Fatalf("first event: %v", e)
 	}
+	// Resolved against the stream's URL, as clients do.
 	u, _ := url.Parse(base + "/servers/fake/sse")
-	endpoint := u.ResolveReference(&url.URL{Path: "/servers/fake/sse", RawQuery: strings.SplitN(e[1], "?", 2)[1]}).String()
-	postTo := func(target, body string) int {
-		t.Helper()
-		r, _ := http.NewRequest("POST", target, strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
+	ref, _ := url.Parse(e[1])
+	c.endpoint, c.id = u.ResolveReference(ref).String(), ref.Query().Get("sessionId")
+	return c
+}
+
+func postTo(t *testing.T, target, body string) int {
+	t.Helper()
+	r, _ := http.NewRequest("POST", target, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
 	}
-	expect := func(body, want string) {
-		t.Helper()
-		if code := postTo(endpoint, body); code != http.StatusAccepted {
-			t.Fatalf("POST %s: HTTP %d", body, code)
-		}
-		if e := next(t, events); e[0] != "message" || !strings.Contains(e[1], want) {
-			t.Fatalf("after %s: %v, want %s", body, e, want)
-		}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// expect posts body and checks that the next message on the stream contains want.
+func (c *sseClient) expect(body, want string) {
+	c.t.Helper()
+	if code := postTo(c.t, c.endpoint, body); code != http.StatusAccepted {
+		c.t.Fatalf("POST %s: HTTP %d", body, code)
 	}
-	expect(initBody, `"serverInfo"`)
-	postTo(endpoint, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	expect(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, `"sleep"`)
-	expect(`{"jsonrpc":"2.0","id":2,"method":"ping"}`, `"result":{}`)
-	expect(`{"jsonrpc":"2.0","id":3,"method":"echo","params":{"_meta":{"progressToken":"p"},"value":"v"}}`, `"progressToken":"p"`)
-	if e := next(t, events); !strings.Contains(e[1], `"id":3`) || !strings.Contains(e[1], `"v"`) {
+	if e := next(c.t, c.events); e[0] != "message" || !strings.Contains(e[1], want) {
+		c.t.Fatalf("after %s: %v, want %s", body, e, want)
+	}
+}
+
+func TestLegacySSE(t *testing.T) {
+	s, base := newTestServer(t)
+	seq0 := lastSeq()
+	a, b := openSSE(t, base), openSSE(t, base)
+	a.expect(strings.Replace(initBody, `"name":"test"`, `"name":"sseA"`, 1), `"serverInfo"`)
+	// A 2024-11-05 client gets its own version back, or it would disconnect.
+	b.expect(`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"sseB","version":"1"}}}`,
+		`"protocolVersion":"2024-11-05"`)
+	postTo(t, a.endpoint, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	a.expect(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, `"sleep"`)
+	a.expect(`{"jsonrpc":"2.0","id":2,"method":"ping"}`, `"result":{}`)
+	a.expect(`{"jsonrpc":"2.0","id":3,"method":"echo","params":{"_meta":{"progressToken":"p"},"value":"v"}}`, `"progressToken":"p"`)
+	if e := next(t, a.events); !strings.Contains(e[1], `"id":3`) || !strings.Contains(e[1], `"v"`) {
 		t.Fatalf("echo reply: %v", e)
 	}
-	if code := postTo(base+"/servers/fake/sse?sessionId=nope", `{"jsonrpc":"2.0","id":4,"method":"tools/list"}`); code != http.StatusNotFound {
+
+	// Two sessions at once, same request id: each stream gets its own reply.
+	postTo(t, a.endpoint, `{"jsonrpc":"2.0","id":4,"method":"echo","params":{"value":"A","ms":200}}`)
+	postTo(t, b.endpoint, `{"jsonrpc":"2.0","id":4,"method":"echo","params":{"value":"B","ms":50}}`)
+	if ea, eb := next(t, a.events), next(t, b.events); !strings.Contains(ea[1], `"A"`) || !strings.Contains(eb[1], `"B"`) {
+		t.Fatalf("crossed replies: %v / %v", ea, eb)
+	}
+
+	// A cancelled request ends at once: nothing in flight is left behind on the long-lived stream.
+	postTo(t, a.endpoint, `{"jsonrpc":"2.0","id":5,"method":"echo","params":{"value":"long","ms":3000}}`)
+	time.Sleep(100 * time.Millisecond)
+	postTo(t, a.endpoint, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}`)
+	a.expect(`{"jsonrpc":"2.0","id":6,"method":"ping"}`, `"id":6`) // no reply to 5 comes first
+	if st := s.status(); st.InFlight != 0 {
+		t.Fatalf("in flight after the cancellation: %d", st.InFlight)
+	}
+
+	if got := brief(callsOf(t, base, seq0, "sseA", 5)); got != "sseA|1|fake|initialize||ok|0\n"+
+		"sseA|1|fake|tools/list||ok|0\nsseA|1|fake|echo||ok|0\nsseA|1|fake|echo||ok|0\nsseA|1|fake|echo||cancelled|0" {
+		t.Fatalf("SSE activity:\n%s", got)
+	}
+
+	// Past the cap, a request is refused with an error instead of holding one more goroutine.
+	for i := range maxSSERunning + 1 {
+		postTo(t, b.endpoint, `{"jsonrpc":"2.0","id":`+strconv.Itoa(100+i)+`,"method":"echo","params":{"value":"x","ms":2000}}`)
+	}
+	if e := next(t, b.events); !strings.Contains(e[1], `"id":132`) || !strings.Contains(e[1], "in flight") {
+		t.Fatalf("over the cap: %v", e)
+	}
+
+	// An SSE session is not a Streamable HTTP session.
+	req := newPost(context.Background(), base, `{"jsonrpc":"2.0","id":7,"method":"tools/list"}`)
+	req.Header.Set("Mcp-Session-Id", a.id)
+	if _, resp := send(t, req); resp == nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("SSE session id on /mcp: %v", resp)
+	}
+	if code := postTo(t, base+"/servers/fake/sse?sessionId=nope", `{"jsonrpc":"2.0","id":8,"method":"tools/list"}`); code != http.StatusNotFound {
 		t.Fatalf("unknown session: HTTP %d", code)
 	}
-	cancel() // the stream closes: its session goes
-	for i := 0; postTo(endpoint, `{"jsonrpc":"2.0","id":5,"method":"tools/list"}`) != http.StatusNotFound; i++ {
+	a.close() // the stream closes: its session goes
+	for i := 0; postTo(t, a.endpoint, `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`) != http.StatusNotFound; i++ {
 		if i == 50 {
 			t.Fatal("session still alive after its stream closed")
 		}

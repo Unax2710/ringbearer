@@ -18,8 +18,8 @@ type callRecord struct {
 	Server  string    `json:"server"`
 	Method  string    `json:"method"`
 	Name    string    `json:"name,omitempty"` // tool, prompt or skill name, or resource URI
-	Ms      int64     `json:"ms"`
-	Status  string    `json:"status"`         // ok, error (JSON-RPC error), tool error (isError result), cancelled (client left first)
+	Ms      float64   `json:"ms"`             // duration, µs precision: cached lists and relay answers take well under 1 ms
+	Status  string    `json:"status"`         // ok, error (JSON-RPC error), tool error (isError result), cancelled (by the client, or it left first)
 	Code    int       `json:"code,omitempty"` // JSON-RPC error code
 }
 
@@ -104,7 +104,7 @@ func (s *server) record(sess *session, r *http.Request, m msg, method string, st
 	s.clients[key] = cc
 	s.mu.Unlock()
 	activity.add(callRecord{Time: start, Client: client, Version: ver, Server: s.name, Method: clip(method, 64), Name: clip(name, 200),
-		Ms: time.Since(start).Milliseconds(), Status: status, Code: code})
+		Ms: float64(time.Since(start).Microseconds()) / 1000, Status: status, Code: code})
 }
 
 // outcome is the activity status of a final delivery.

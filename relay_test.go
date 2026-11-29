@@ -82,11 +82,13 @@ func fakeChild() {
 		case "tools/call":
 			go func(id json.RawMessage, p map[string]json.RawMessage) {
 				var a struct {
+					Name      string
 					Arguments struct{ Seconds float64 } `json:"arguments"`
 				}
 				json.Unmarshal(mustJSON(p), &a)
 				time.Sleep(time.Duration(a.Arguments.Seconds * float64(time.Second)))
-				reply(id, map[string]any{"content": []any{map[string]any{"type": "text", "text": "finished after " + string(p["arguments"])}}})
+				// "fail": a tool failure, which MCP returns as a result with isError.
+				reply(id, map[string]any{"content": []any{map[string]any{"type": "text", "text": "finished after " + string(p["arguments"])}}, "isError": a.Name == "fail"})
 			}(m.ID, m.Params)
 		case "notify": // legacy notifications a listen stream must filter, the one it asked for last
 			for _, n := range []string{"notifications/message", "notifications/prompts/list_changed", "notifications/tools/list_changed"} {

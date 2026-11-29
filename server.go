@@ -34,6 +34,8 @@ type delivery struct {
 	final   bool
 	code    int  // final only: JSON-RPC error code, 0 for a result
 	toolErr bool // final only: a result with isError
+	// final only: the client cancelled it on a legacy SSE session, nothing to send back (MCP: no response to a cancelled request)
+	cancelled bool
 }
 
 // pending is a request forwarded to the child and not yet answered.
@@ -57,6 +59,7 @@ type session struct {
 	// From clientInfo (initialize, or 2026-07-28 _meta), for the activity log. Under server.mu.
 	client, clientVer string
 	sse               context.Context // legacy HTTP+SSE session: lives as long as its GET stream; nil otherwise
+	running           int             // legacy SSE session: requests being served, under server.mu
 }
 
 type server struct {
@@ -690,19 +693,26 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		s.get(w, r)
 	case http.MethodDelete:
-		s.mu.Lock()
-		delete(s.sessions, r.Header.Get("Mcp-Session-Id"))
-		s.mu.Unlock()
+		if s.session(r) != nil {
+			s.mu.Lock()
+			delete(s.sessions, r.Header.Get("Mcp-Session-Id"))
+			s.mu.Unlock()
+		}
 		w.WriteHeader(http.StatusOK)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
 
+// session returns the Streamable HTTP session of a /mcp request. A legacy SSE session is not one: its stream
+// belongs to its own GET, which a /mcp GET must not replace.
 func (s *server) session(r *http.Request) *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.sessions[r.Header.Get("Mcp-Session-Id")]
+	if sess := s.sessions[r.Header.Get("Mcp-Session-Id")]; sess != nil && sess.sse == nil {
+		return sess
+	}
+	return nil
 }
 
 // readMsg reads the JSON-RPC message of a POST; on failure it has answered 400 and returns nil.
@@ -851,6 +861,13 @@ func (s *server) clientNotification(sess *session, m msg, method string) {
 		json.Unmarshal(m["params"], &params)
 		s.mu.Lock()
 		id, ok := sess.byOrig[key(params["requestId"])]
+		// On a long-lived SSE stream nothing else would end the request: a child that honors the
+		// cancellation never replies. Streamable HTTP requests end with their POST.
+		if p := s.pending[id]; ok && p != nil && sess.sse != nil {
+			delete(s.pending, id)
+			delete(sess.byOrig, key(params["requestId"]))
+			p.ch <- delivery{final: true, cancelled: true}
+		}
 		s.mu.Unlock()
 		if !ok {
 			return
@@ -892,6 +909,9 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		select {
 		case d := <-p.ch:
 			switch {
+			case d.cancelled:
+				s.record(sess, r, m, method, start, "cancelled", 0)
+				return
 			case sse:
 				writeEvent(w, d.data)
 			case d.final:

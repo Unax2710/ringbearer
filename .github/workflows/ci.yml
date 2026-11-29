@@ -60,7 +60,7 @@ jobs:
           npm install --no-save --no-package-lock @modelcontextprotocol/sdk@1.32.2
           pip install mcp==2.3.0
       - name: Dashboard script parses
-        run: sed -n '/^<script>$/,/^<\/script>$/p' ui.html | sed '1d;$d' > "$RUNNER_TEMP/ui.js" && node --check "$RUNNER_TEMP/ui.js"
+        run: sed -n '/^<script>$/,/^<\/script>$/p' ui.html | sed '1d;$d' > "$RUNNER_TEMP/ui.js" && test -s "$RUNNER_TEMP/ui.js" && node --check "$RUNNER_TEMP/ui.js"
       - name: Start a relay
         run: |
           go build -o "$RUNNER_TEMP/ringbearer" .
@@ -71,6 +71,9 @@ jobs:
       - run: python .github/sdk-check/check.py "$BASE/servers/smoke"
       - name: Activity log
         run: |
+          # A client name the dashboard must show as text, not look up on Object.prototype.
+          curl -sS -o /dev/null -X POST "$BASE/servers/smoke/mcp" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"__proto__","version":"1"}}}'
           curl -sS "$BASE/admin/calls" | tee "$RUNNER_TEMP/calls.json"; echo
           curl -sS "$BASE/admin/status"; echo
           for c in ts-sdk-check py-sdk-check; do grep -q "\"client\":\"$c\"" "$RUNNER_TEMP/calls.json" || { echo "no call from $c"; exit 1; }; done
@@ -81,7 +84,7 @@ jobs:
           chrome --screenshot="$RUNNER_TEMP/shots/dashboard.png" "$BASE/"
           chrome --screenshot="$RUNNER_TEMP/shots/connect.png" "$BASE/#connect"
           chrome --dump-dom "$BASE/" > "$RUNNER_TEMP/shots/dashboard.html"
-          grep -q 'ts-sdk-check' "$RUNNER_TEMP/shots/dashboard.html" && grep -q 'py-sdk-check' "$RUNNER_TEMP/shots/dashboard.html"
+          for c in ts-sdk-check py-sdk-check __proto__; do grep -q ">$c<" "$RUNNER_TEMP/shots/dashboard.html" || { echo "no $c badge on the dashboard"; exit 1; }; done
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 )
@@ -53,7 +54,21 @@ func (s *server) ssePost(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case method == "initialize":
 		go func() {
-			reply, _ := s.handshake(r, m, sess)
+			reply, ok := s.handshake(r, m, sess)
+			var asked struct {
+				ProtocolVersion string `json:"protocolVersion"`
+			}
+			json.Unmarshal(m["params"], &asked)
+			// A client of these revisions disconnects on any other version. Their messages are a subset of
+			// the child's, and old clients ignore the fields they don't know.
+			if ok && (asked.ProtocolVersion == "2024-11-05" || asked.ProtocolVersion == "2025-03-26") {
+				var resp, result msg
+				json.Unmarshal(reply, &resp)
+				json.Unmarshal(resp["result"], &result)
+				result["protocolVersion"] = mustJSON(asked.ProtocolVersion)
+				resp["result"] = mustJSON(result)
+				reply = mustJSON(resp)
+			}
 			out.Write(reply)
 		}()
 	case !hasID || method == "":
@@ -61,10 +76,28 @@ func (s *server) ssePost(w http.ResponseWriter, r *http.Request) {
 	case method == "ping":
 		out.Write(mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": json.RawMessage(`{}`)}))
 	default:
-		go s.request(out, r, sess, m, method, false)
+		s.mu.Lock()
+		busy := sess.running >= maxSSERunning
+		if !busy {
+			sess.running++
+		}
+		s.mu.Unlock()
+		if busy {
+			out.Write(errorMsg(m["id"], -32000, fmt.Sprintf("more than %d requests in flight on this SSE session: wait for some to finish", maxSSERunning)))
+			break
+		}
+		go func() {
+			s.request(out, r, sess, m, method, false)
+			s.mu.Lock()
+			sess.running--
+			s.mu.Unlock()
+		}()
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
+
+// maxSSERunning bounds the goroutines one SSE session can hold: its requests are not tied to a POST.
+const maxSSERunning = 32
 
 // streamWriter is the ResponseWriter of a request on a legacy SSE session: each write is one message
 // for the session's stream. Unlike notifications, replies wait for room instead of being dropped.
