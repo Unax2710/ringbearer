@@ -118,7 +118,7 @@ func TestParseArgs(t *testing.T) {
 	// Security flags survive the round trip through the registered command line; the token value never appears.
 	t.Setenv("MY_TOK", "s3cr3t")
 	for _, tok := range [][]string{{"-token-env", "MY_TOK"}, {"-token-file", "/t.txt"}} {
-		_, o, err := parseArgs(append([]string{"-addr", "0.0.0.0:1", "-allow-host", "a.example", "-allow-host", "b.example", "-tls-cert", "/c.pem", "-tls-key", "/k.pem"}, tok...))
+		_, o, err := parseArgs(append([]string{"-addr", "0.0.0.0:1", "-allow-host", "a.example", "-allow-host", "b.example", "-tls-cert", "/c.pem", "-tls-key", "/k.pem", "-read-only-config"}, tok...))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,0 +1,248 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// redacted stands for an env value the API never returns; sent back in a PUT, it keeps the current value.
+const redacted = "__redacted__"
+
+var serverName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// apiServer is a server definition as the dashboard edits it. Secrets belong in env as ${VAR}, not in args:
+// args are returned as they are.
+type apiServer struct {
+	Command     string            `json:"command"`
+	Args        []string          `json:"args,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Enabled     *bool             `json:"enabled,omitempty"`
+	IdleTimeout string            `json:"idleTimeout,omitempty"`
+}
+
+func (d apiServer) validate(name string) error {
+	if !serverName.MatchString(name) || name == "relay" {
+		return fmt.Errorf("invalid name %q: 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit, and not \"relay\"", name)
+	}
+	if strings.TrimSpace(d.Command) == "" {
+		return fmt.Errorf("command is required")
+	}
+	for k := range d.Env {
+		if k == "" || strings.ContainsAny(k, "=\x00") {
+			return fmt.Errorf("invalid env variable name %q", k)
+		}
+	}
+	if d.IdleTimeout != "" {
+		if t, err := time.ParseDuration(d.IdleTimeout); err != nil || t < 0 {
+			return fmt.Errorf("idleTimeout %q: use a duration like 15m or 1h30m", d.IdleTimeout)
+		}
+	}
+	return nil
+}
+
+func handleConfig(mux *http.ServeMux, reg *registry) {
+	mux.HandleFunc("GET /admin/config", func(w http.ResponseWriter, r *http.Request) {
+		_, _, servers, err := readConfigDoc(reg.cfgPath)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		out := map[string]apiServer{}
+		for name, raw := range servers {
+			var d apiServer
+			if err := json.Unmarshal(raw, &d); err != nil {
+				http.Error(w, fmt.Sprintf("mcpServers.%s: %v", name, err), http.StatusInternalServerError)
+				return
+			}
+			for k, v := range d.Env {
+				if envRef.FindString(v) != v { // anything but exactly one ${VAR} may be a secret
+					d.Env[k] = redacted
+				}
+			}
+			out[name] = d
+		}
+		writeJSON(w, struct {
+			Path     string               `json:"path"`
+			ReadOnly bool                 `json:"readOnly"`
+			Servers  map[string]apiServer `json:"servers"`
+		}{reg.cfgPath, reg.readOnlyConfig, out})
+	})
+
+	mux.HandleFunc("PUT /admin/config/servers/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if reg.readOnlyConfig {
+			http.Error(w, "config editing disabled", http.StatusForbidden)
+			return
+		}
+		name := r.PathValue("name")
+		var def apiServer
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&def); err != nil {
+			http.Error(w, "invalid server definition: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := def.validate(name); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		reg.cfgMu.Lock()
+		defer reg.cfgMu.Unlock()
+		old, top, servers, err := readConfigDoc(reg.cfgPath)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		cur := map[string]json.RawMessage{}
+		var curEnv map[string]string
+		if raw, ok := servers[name]; ok {
+			err = json.Unmarshal(raw, &cur)
+			if err == nil && cur["env"] != nil {
+				err = json.Unmarshal(cur["env"], &curEnv)
+			}
+			if err != nil {
+				http.Error(w, fmt.Sprintf("mcpServers.%s: %v", name, err), http.StatusInternalServerError)
+				return
+			}
+		}
+		for k, v := range def.Env {
+			if v != redacted {
+				continue
+			}
+			prev, ok := curEnv[k]
+			if !ok {
+				http.Error(w, fmt.Sprintf("env %s: no current value to keep, type one", k), http.StatusBadRequest)
+				return
+			}
+			def.Env[k] = prev
+		}
+		// Replace the known fields (an absent one is cleared), keep the others (e.g. "type").
+		for _, k := range []string{"command", "args", "env", "enabled", "idleTimeout"} {
+			delete(cur, k)
+		}
+		known, _ := marshal(def, "")
+		json.Unmarshal(known, &cur)
+		_, existed := servers[name]
+		servers[name], _ = marshal(cur, "")
+		if err := saveConfig(reg, old, top, servers); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		verb := "added"
+		if existed {
+			verb = "updated"
+		}
+		log.Printf("config: server %s %s", name, verb)
+		if err := reg.reload(); err != nil {
+			http.Error(w, "saved, but not applied: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if s := reg.get(name); s != nil {
+			writeJSON(w, s.status())
+		} else {
+			w.WriteHeader(http.StatusNoContent) // disabled: no process, no status
+		}
+	})
+
+	mux.HandleFunc("DELETE /admin/config/servers/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if reg.readOnlyConfig {
+			http.Error(w, "config editing disabled", http.StatusForbidden)
+			return
+		}
+		name := r.PathValue("name")
+		reg.cfgMu.Lock()
+		defer reg.cfgMu.Unlock()
+		old, top, servers, err := readConfigDoc(reg.cfgPath)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if _, ok := servers[name]; !ok {
+			http.NotFound(w, r)
+			return
+		}
+		delete(servers, name)
+		if err := saveConfig(reg, old, top, servers); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		log.Printf("config: server %s removed", name)
+		if err := reg.reload(); err != nil {
+			http.Error(w, "saved, but not applied: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// readConfigDoc reads relay.json as raw JSON, so the keys the dashboard doesn't know survive a write.
+func readConfigDoc(path string) (raw []byte, top, servers map[string]json.RawMessage, err error) {
+	if raw, err = os.ReadFile(path); err != nil {
+		return
+	}
+	if err = json.Unmarshal(raw, &top); err == nil && top["mcpServers"] != nil {
+		err = json.Unmarshal(top["mcpServers"], &servers)
+	}
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if top == nil {
+		top = map[string]json.RawMessage{}
+	}
+	if servers == nil {
+		servers = map[string]json.RawMessage{}
+	}
+	return
+}
+
+// saveConfig keeps the previous version as relay.json.bak, then replaces the file atomically:
+// a crash mid-write leaves the old file, never a truncated one. Keys come out sorted.
+func saveConfig(reg *registry, old []byte, top, servers map[string]json.RawMessage) error {
+	top["mcpServers"], _ = marshal(servers, "")
+	data, err := marshal(top, "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(reg.cfgPath+".bak", old, 0o600); err != nil {
+		return err
+	}
+	// The temp file is 0600: relay.json may hold secrets, so it stays that way on Unix after an edit.
+	f, err := os.CreateTemp(filepath.Dir(reg.cfgPath), filepath.Base(reg.cfgPath)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	// os.Rename replaces an existing file on Windows too (MoveFileEx with MOVEFILE_REPLACE_EXISTING).
+	// shortcut: on Windows it fails if another program holds relay.json open without delete sharing (an editor, an antivirus scan);
+	// the error reaches the caller, who can retry. Retry here if that turns out to be frequent.
+	if err == nil {
+		err = os.Rename(f.Name(), reg.cfgPath)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
+}
+
+// marshal is json.Marshal without HTML escaping: "&&" or "<" in a command stay readable in relay.json.
+func marshal(v any, indent string) ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", indent)
+	err := e.Encode(v)
+	return b.Bytes(), err
+}

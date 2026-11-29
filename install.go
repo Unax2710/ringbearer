@@ -32,6 +32,7 @@ type options struct {
 	tokenEnv           string // name of the variable holding the token, never the token itself; "" = defaultTokenEnv
 	tokenFile          string
 	tlsCert, tlsKey    string
+	readOnlyConfig     bool
 }
 
 // parseArgs splits "<subcommand> [flags]". Bare "[flags]" means run (backward compat).
@@ -64,6 +65,7 @@ func parseArgs(args []string) (cmd string, o options, err error) {
 	fs.StringVar(&o.tokenEnv, "token-env", "", "environment variable holding the access token, for ad-hoc runs (default "+defaultTokenEnv+" when -token-file is absent); the relay removes it from the MCP servers' environment")
 	fs.StringVar(&o.tlsCert, "tls-cert", "", "TLS certificate file (with -tls-key): serve HTTPS")
 	fs.StringVar(&o.tlsKey, "tls-key", "", "TLS private key file (with -tls-cert)")
+	fs.BoolVar(&o.readOnlyConfig, "read-only-config", false, "forbid adding, editing and removing servers from the dashboard")
 	err = fs.Parse(args)
 	if err == nil && fs.NArg() > 0 {
 		fmt.Fprintf(&buf, "unexpected argument %q\n", fs.Arg(0))
@@ -191,6 +193,9 @@ func flagArgs(o options, cfg, logs string) []string {
 	}
 	if o.tlsCert != "" {
 		a = append(a, "-tls-cert", o.tlsCert, "-tls-key", o.tlsKey)
+	}
+	if o.readOnlyConfig {
+		a = append(a, "-read-only-config")
 	}
 	return a
 }

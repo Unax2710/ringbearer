@@ -104,7 +104,7 @@ func main() {
 	if token == "" && !ln.Addr().(*net.TCPAddr).IP.IsLoopback() {
 		log.Fatal(noTokenErr(o.addr))
 	}
-	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now()}
+	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now(), readOnlyConfig: o.readOnlyConfig}
 	if err := reg.reload(); err != nil {
 		log.Fatal(err)
 	}
@@ -157,6 +157,8 @@ func watchRelay(args []string, logDir string) {
 type registry struct {
 	cfgPath, logDir string
 	started         time.Time
+	readOnlyConfig  bool       // -read-only-config: the dashboard can't add, edit or remove servers
+	cfgMu           sync.Mutex // serializes the dashboard's writes to the config file
 
 	mu      sync.RWMutex
 	servers map[string]*server
@@ -331,6 +333,7 @@ func newMux(reg *registry, g *guard) http.Handler {
 		}
 		writeJSON(w, s.status())
 	})
+	handleConfig(mux, reg)
 	return g.wrap(mux)
 }
 

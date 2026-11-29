@@ -102,6 +102,32 @@
   .log-head label { font-size:12px; color:var(--muted); display:flex; gap:4px; align-items:center; }
   #log { margin:0; padding:12px; min-height:240px; flex:1; overflow:auto; font:12px/1.5 var(--mono); white-space:pre-wrap; word-break:break-all; background:var(--sunken); border:1px solid var(--line); border-radius:6px; }
 
+  /* Config editing */
+  textarea { font:inherit; color:inherit; resize:vertical; }
+  body.ro .rw { display:none !important; }
+  dialog { padding:0; color:var(--text); background:var(--surface); border:1px solid var(--line); }
+  dialog::backdrop { background:rgb(0 0 0 / .3); }
+  dialog.sheet { inset:0 0 0 auto; width:min(560px, 100vw); max-width:none; height:100%; max-height:none; margin:0; border-width:0 0 0 1px; }
+  dialog.small { width:min(440px, calc(100vw - 32px)); border-radius:var(--radius); }
+  dialog form { display:flex; flex-direction:column; height:100%; }
+  .d-body { flex:1; min-height:0; overflow:auto; padding:16px 24px 24px; display:flex; flex-direction:column; gap:16px; }
+  .d-foot { display:flex; justify-content:flex-end; gap:8px; padding:12px 24px; border-top:1px solid var(--line); }
+  .field { display:flex; flex-direction:column; gap:4px; min-width:0; margin:0; padding:0; border:0; }
+  .field > label, .field > legend { padding:0; margin-bottom:4px; font-size:12px; font-weight:600; color:var(--muted); }
+  .in { width:100%; min-width:0; padding:4px 8px; background:var(--sunken); border:1px solid var(--line); border-radius:6px; }
+  .in[readonly] { color:var(--muted); }
+  .mono { font-family:var(--mono); font-size:12px; }
+  .hint { margin:0; font-size:12px; color:var(--muted); }
+  .ferr { margin:0; font-size:13px; color:var(--err); }
+  .ferr:empty { display:none; }
+  .env-row { display:grid; grid-template-columns:2fr 3fr auto; gap:8px; margin-bottom:8px; }
+  #f-env-add { align-self:flex-start; }
+  .check { display:flex; align-items:center; gap:8px; }
+  #disabled { margin-top:24px; }
+  #disabled h2 { margin:0 0 8px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  #dis-list { display:flex; flex-wrap:wrap; gap:8px; margin:0; padding:0; list-style:none; }
+  #dis-list li { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 12px; background:var(--surface); border:1px dashed var(--line); border-radius:6px; }
+
   @media (max-width:640px) { header, main, #banner { padding-left:16px; padding-right:16px; } }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
@@ -119,6 +145,8 @@
     <div><dt>Sessions</dt><dd id="r-sessions" class="num">–</dd></div>
   </dl>
   <div class="tools">
+    <button class="btn" id="tokbtn" type="button" hidden>Enter token</button>
+    <button class="btn rw" id="add" type="button">Add server</button>
     <button class="btn" id="relaylog" type="button">Relay log</button>
     <button class="btn" id="reload" type="button">Reload config</button>
   </div>
@@ -128,8 +156,9 @@
   <div id="grid"></div>
   <div class="empty" id="empty" hidden>
     <h2>No server configured</h2>
-    <p>Add an entry to the <code>mcpServers</code> section of the relay config (<code>relay.json</code> by default). It is picked up automatically within a few seconds, or press <b>Reload config</b>.</p>
+    <p>Add an entry to the <code>mcpServers</code> section of the relay config (<code>relay.json</code> by default). It is picked up automatically within a few seconds, or press <b>Reload config</b>.<span class="rw"> Or press <b>Add server</b>.</span></p>
   </div>
+  <section id="disabled" hidden><h2>Disabled</h2><ul id="dis-list"></ul></section>
 </main>
 <p class="sr" id="live" aria-live="polite"></p>
 
@@ -137,6 +166,8 @@
   <div class="p-head">
     <h2 id="p-title"></h2>
     <span class="pill" id="p-state"></span>
+    <button class="btn rw" id="p-edit" type="button">Edit</button>
+    <button class="btn danger rw" id="p-remove" type="button">Remove</button>
     <button class="btn ghost" id="p-close" type="button" aria-label="Close details">✕</button>
   </div>
   <div class="p-body">
@@ -151,6 +182,55 @@
     </section>
   </div>
 </aside>
+
+<dialog id="ed" class="sheet" aria-labelledby="ed-title">
+  <form id="ed-form" novalidate>
+    <div class="p-head"><h2 id="ed-title"></h2><button class="btn ghost" type="button" data-close aria-label="Close">✕</button></div>
+    <div class="d-body">
+      <div class="field"><label for="f-name">Name</label><input class="in" id="f-name" autocomplete="off" spellcheck="false" aria-describedby="f-name-h">
+        <p class="hint" id="f-name-h">Letters, digits, ".", "_" or "-". Clients connect to <code>/servers/&lt;name&gt;/mcp</code>.</p></div>
+      <div class="field"><label for="f-cmd">Command</label><input class="in mono" id="f-cmd" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="f-args">Arguments</label><textarea class="in mono" id="f-args" rows="4" spellcheck="false" aria-describedby="f-args-h"></textarea>
+        <p class="hint" id="f-args-h">One per line. Put secrets in environment variables, not here: arguments are shown as they are.</p></div>
+      <fieldset class="field"><legend>Environment</legend><div id="f-env"></div>
+        <button class="btn" id="f-env-add" type="button">Add variable</button>
+        <p class="hint">Use <code>${VAR}</code> to read a value from the relay's environment.</p></fieldset>
+      <label class="check"><input type="checkbox" id="f-enabled"> Enabled</label>
+      <div class="field"><label for="f-idle">Idle timeout</label><input class="in" id="f-idle" placeholder="e.g. 15m" autocomplete="off" aria-describedby="f-idle-h">
+        <p class="hint" id="f-idle-h">Optional. Stops the server after this long without use; the next request starts it again. A server that keeps state in memory loses it.</p></div>
+      <p class="ferr" id="f-err" role="alert"></p>
+    </div>
+    <div class="d-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn" type="submit">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="rm" class="small" aria-labelledby="rm-title">
+  <form id="rm-form" novalidate>
+    <div class="p-head"><h2 id="rm-title">Remove server</h2></div>
+    <div class="d-body">
+      <p class="hint" id="rm-text"></p>
+      <input class="in" id="rm-name" autocomplete="off" spellcheck="false" aria-label="Server name" aria-describedby="rm-text">
+      <p class="ferr" id="rm-err" role="alert"></p>
+    </div>
+    <div class="d-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="submit" id="rm-ok">Remove</button></div>
+  </form>
+</dialog>
+
+<dialog id="tok" class="small" aria-labelledby="tok-title">
+  <form id="tok-form" novalidate>
+    <div class="p-head"><h2 id="tok-title">Access token</h2></div>
+    <div class="d-body">
+      <p class="hint" id="tok-text">This relay requires a token. It is kept in this browser tab only.</p>
+      <input class="in mono" id="tok-in" type="password" autocomplete="off" aria-label="Token" aria-describedby="tok-text">
+      <p class="ferr" id="tok-err" role="alert"></p>
+    </div>
+    <div class="d-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn" type="submit">Use token</button></div>
+  </form>
+</dialog>
+
+<template id="tpl-env">
+  <div class="env-row"><input class="in mono" aria-label="Variable name" spellcheck="false"><input class="in mono" aria-label="Value" spellcheck="false"><button class="btn ghost" type="button" aria-label="Remove variable">✕</button></div>
+</template>
 
 <template id="tpl">
   <article class="card">
@@ -247,7 +327,7 @@ async function act(name, a, btn) {
   if (a === 'stop' && !confirm(`Stop ${name}? Connected clients lose this server until it is started again.`)) return;
   btn.dataset.busy = '1'; syncButtons();
   try {
-    const r = await fetch(`/admin/servers/${encodeURIComponent(name)}/${a}`, { method: 'POST', signal: AbortSignal.timeout(10000) });
+    const r = await api(`/admin/servers/${encodeURIComponent(name)}/${a}`, { method: 'POST', signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(await r.text());
   } catch (e) { alert(`${a} ${name} failed: ${e.message}`); }
   delete btn.dataset.busy; syncButtons();
@@ -351,7 +431,7 @@ function renderPanel() {
     return;
   }
   set($('p-title'), isRelay ? 'Relay log' : s.name);
-  for (const id of ['p-url', 'p-exit', 'p-calls', 'p-state']) $(id).hidden = isRelay;
+  for (const id of ['p-url', 'p-exit', 'p-calls', 'p-state', 'p-edit', 'p-remove']) $(id).hidden = isRelay;
   if (isRelay) return;
   const mapped = mapState(s);
   $('p-state').className = 'pill s-' + mapped; set($('p-state'), mapped);
@@ -380,7 +460,7 @@ async function loadLog(force) {
   if ($('panel').hidden || !selected || !(force === true || $('follow').checked)) return;
   const pre = $('log'), name = selected;
   try {
-    const r = await fetch(`/admin/logs/${encodeURIComponent(name === RELAY ? 'relay' : name)}?n=300`, { signal: AbortSignal.timeout(3000) });
+    const r = await api(`/admin/logs/${encodeURIComponent(name === RELAY ? 'relay' : name)}?n=300`, { signal: AbortSignal.timeout(3000) });
     const t = r.ok ? await r.text() : '';
     if (name !== selected) return;
     set(pre, t || 'No log yet.');
@@ -394,19 +474,22 @@ async function poll() {
   if (polling) { pollAgain = true; return; }
   polling = true;
   clearTimeout(timer);
+  let denied = false;
   try {
-    const r = await fetch('/admin/status', { signal: AbortSignal.timeout(3000) });
+    const r = await api('/admin/status', { signal: AbortSignal.timeout(3000) });
+    denied = r.status === 401;
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
     lastOk = new Date();
     if (stale()) say('Relay reachable again');
-    document.body.classList.remove('stale'); $('banner').hidden = true;
+    document.body.classList.remove('stale'); $('banner').hidden = true; $('tokbtn').hidden = true;
     sample(data);
     render(data);
+    configChanged(data);
   } catch {
     document.body.classList.add('stale'); syncButtons();
     $('banner').hidden = false;
-    set($('banner'), 'Relay unreachable, retrying automatically' + (lastOk ? ` · showing data from ${lastOk.toLocaleTimeString()}` : ''));
+    set($('banner'), (denied ? 'Access token required: press Enter token' : 'Relay unreachable, retrying automatically') + (lastOk ? ` · showing data from ${lastOk.toLocaleTimeString()}` : ''));
   }
   polling = false;
   if (pollAgain) { pollAgain = false; poll(); } else timer = setTimeout(poll, POLL);
@@ -414,21 +497,191 @@ async function poll() {
 
 $('reload').onclick = async () => {
   try {
-    const r = await fetch('/admin/reload', { method: 'POST', signal: AbortSignal.timeout(10000) });
+    const r = await api('/admin/reload', { method: 'POST', signal: AbortSignal.timeout(10000) });
     if (r.ok) say('Config reloaded'); else alert('Config rejected: ' + await r.text());
   } catch (e) { alert('Reload failed: ' + e.message); }
-  poll();
+  poll(); loadConfig();
 };
 $('relaylog').onclick = () => open(RELAY);
 $('p-close').onclick = close;
 $('follow').onchange = () => loadLog();
-document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+// A modal dialog closes itself on Escape: the details panel behind it stays open.
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) close(); });
 $('url').onfocus = e => e.target.select();
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('url').value); set($('copy'), 'Copied'); }
   catch { $('url').focus(); set($('copy'), 'Press Ctrl+C'); }
   setTimeout(() => set($('copy'), 'Copy'), 1500);
 };
+
+// ---- Token and config editing ----
+const TOKEN = 'ringbearer-token', REDACTED = '__redacted__', KEPT = '•••• (unchanged)';
+let cfg = null, cfgNames = null, editing = null, removing = null, tokAskedFor = null;
+const openers = new Map();
+{ // A link like http://host/#token=... logs in once; the token leaves the URL (history, screenshots).
+  const t = new URLSearchParams(location.hash.slice(1)).get('token');
+  if (t) { sessionStorage.setItem(TOKEN, t); history.replaceState(null, '', location.pathname + location.search); }
+}
+
+// Every request: X-Ringbearer is what the guard requires of non-GET admin calls, the token when one is set.
+async function api(url, opt = {}) {
+  const headers = { 'X-Ringbearer': '1', ...opt.headers }, t = sessionStorage.getItem(TOKEN);
+  if (t) headers.Authorization = 'Bearer ' + t;
+  const r = await fetch(url, { ...opt, headers });
+  if (r.status === 401) askToken();
+  return r;
+}
+
+function openDlg(d, focus) {
+  openers.set(d, document.activeElement);
+  d.showModal();
+  focus.focus();
+}
+
+// Asks once per stored token, so a dismissed prompt doesn't come back every poll; the header button reopens it.
+function askToken(again) {
+  $('tokbtn').hidden = false;
+  const t = sessionStorage.getItem(TOKEN) || '';
+  if ($('tok').open || (tokAskedFor === t && !again)) return;
+  tokAskedFor = t;
+  $('tok-in').value = ''; set($('tok-err'), t ? 'The stored token was refused.' : '');
+  openDlg($('tok'), $('tok-in'));
+}
+
+async function loadConfig() {
+  try {
+    const r = await api('/admin/config', { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return false;
+    cfg = await r.json();
+  } catch { return false; }
+  document.body.classList.toggle('ro', cfg.readOnly);
+  // Disabled servers have no status: list them here, or they could not be enabled again from the dashboard.
+  const names = Object.keys(cfg.servers).filter(n => cfg.servers[n].enabled === false).sort(), list = $('dis-list');
+  $('disabled').hidden = !names.length;
+  if (list.dataset.v !== names.join('\n')) {
+    list.dataset.v = names.join('\n');
+    const had = list.contains(document.activeElement);
+    list.replaceChildren(...names.map(n => {
+      const li = document.createElement('li'), span = document.createElement('span');
+      span.textContent = n;
+      li.append(span, ...[['Edit', edit], ['Remove', askRemove]].map(([label, fn]) => {
+        const b = document.createElement('button');
+        b.className = 'btn rw' + (fn === askRemove ? ' danger' : ''); b.type = 'button'; b.textContent = label;
+        b.setAttribute('aria-label', `${label} ${n}`); b.onclick = () => fn(n);
+        return b;
+      }));
+      return li;
+    }));
+    if (had && !list.contains(document.activeElement)) $('relaylog').focus();
+  }
+  return true;
+}
+
+// The config is only re-read when the set of running servers changes (file edited by hand, reload).
+function configChanged(data) {
+  const names = (data.servers || []).map(s => s.name).join('\n');
+  if (names !== cfgNames) { cfgNames = names; loadConfig(); }
+}
+
+function envRow(k = '', v = '') {
+  const row = $('tpl-env').content.firstElementChild.cloneNode(true), [ki, vi, del] = row.children;
+  ki.value = k;
+  if (v === REDACTED) { // empty value + same key = keep the secret the API doesn't return
+    row.dataset.keep = k; vi.placeholder = KEPT;
+    ki.oninput = () => { vi.placeholder = ki.value === k ? KEPT : ''; };
+  } else vi.value = v;
+  del.onclick = () => { const next = row.nextElementSibling; row.remove(); (next ? next.querySelector('input') : $('f-env-add')).focus(); };
+  $('f-env').append(row);
+  return row;
+}
+
+async function edit(name) {
+  let d = { command: '', enabled: true };
+  if (name) {
+    if (!(await loadConfig())) return alert('Cannot read the config, try again.');
+    d = cfg.servers[name];
+    if (!d) return alert(`${name} is no longer in the config.`);
+  }
+  editing = name || null;
+  set($('ed-title'), name ? `Edit ${name}` : 'Add server');
+  $('f-name').value = name || ''; $('f-name').readOnly = !!name;
+  $('f-cmd').value = d.command || '';
+  $('f-args').value = (d.args || []).join('\n');
+  $('f-env').replaceChildren();
+  for (const [k, v] of Object.entries(d.env || {})) envRow(k, v);
+  $('f-enabled').checked = d.enabled !== false;
+  $('f-idle').value = d.idleTimeout || '';
+  set($('f-err'), '');
+  openDlg($('ed'), name ? $('f-cmd') : $('f-name'));
+}
+
+function askRemove(name) {
+  removing = name;
+  set($('rm-text'), `This stops ${name}, disconnects its clients and deletes it from the config. Type ${name} to confirm.`);
+  $('rm-name').value = ''; set($('rm-err'), '');
+  $('rm-ok').setAttribute('aria-disabled', 'true');
+  openDlg($('rm'), $('rm-name'));
+}
+
+// Sends a config change from dialog d: errors stay in the dialog, success closes it.
+async function change(d, err, url, opt, done) {
+  const btn = d.querySelector('[type=submit]');
+  if (btn.getAttribute('aria-disabled') === 'true') return;
+  btn.setAttribute('aria-disabled', 'true'); set(err, '');
+  try {
+    const r = await api(url, { ...opt, signal: AbortSignal.timeout(15000) });
+    const t = r.ok ? '' : (await r.text()).trim();
+    // The guard answers 403 too (Host, Origin): only this message means editing is off.
+    if (r.status === 403 && t.includes('config editing disabled')) {
+      document.body.classList.add('ro'); d.close(); say('Config editing is disabled on this relay');
+    } else if (r.ok) { d.close(); say(done); }
+    else set(err, t || 'HTTP ' + r.status);
+  } catch (e) { set(err, 'Request failed: ' + e.message); }
+  btn.setAttribute('aria-disabled', 'false');
+  loadConfig(); poll();
+}
+
+$('ed-form').onsubmit = e => {
+  e.preventDefault();
+  const name = $('f-name').value.trim(), env = {};
+  if (!name) return set($('f-err'), 'Name is required.');
+  if (!editing && cfg && cfg.servers[name]) return set($('f-err'), `${name} already exists: open it and press Edit.`);
+  for (const row of $('f-env').children) {
+    const [ki, vi] = row.querySelectorAll('input'), k = ki.value.trim();
+    if (k || vi.value) env[k] = !vi.value && row.dataset.keep === k ? REDACTED : vi.value;
+  }
+  const body = { command: $('f-cmd').value.trim(), args: $('f-args').value.split('\n').map(a => a.trim()).filter(Boolean), env };
+  if (!$('f-enabled').checked) body.enabled = false; // absent = enabled: the file stays as people write it
+  if ($('f-idle').value.trim()) body.idleTimeout = $('f-idle').value.trim();
+  change($('ed'), $('f-err'), `/admin/config/servers/${encodeURIComponent(name)}`,
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, `${name} saved`);
+};
+$('rm-name').oninput = () => $('rm-ok').setAttribute('aria-disabled', $('rm-name').value !== removing);
+$('rm-form').onsubmit = e => {
+  e.preventDefault();
+  if ($('rm-name').value === removing) change($('rm'), $('rm-err'), `/admin/config/servers/${encodeURIComponent(removing)}`, { method: 'DELETE' }, `${removing} removed`);
+};
+$('tok-form').onsubmit = e => {
+  e.preventDefault();
+  const t = $('tok-in').value.trim();
+  if (!t) return set($('tok-err'), 'Paste the token first.');
+  sessionStorage.setItem(TOKEN, t);
+  $('tok').close();
+  poll();
+};
+for (const d of document.querySelectorAll('dialog')) {
+  for (const b of d.querySelectorAll('[data-close]')) b.onclick = () => d.close();
+  d.addEventListener('close', () => {
+    const f = openers.get(d);
+    // The opener may be gone (server removed) or hidden (editing just turned off).
+    (f && f.isConnected && !f.closest('[hidden]') && !(document.body.classList.contains('ro') && f.closest('.rw')) ? f : $('relaylog')).focus();
+  });
+}
+$('add').onclick = () => edit();
+$('f-env-add').onclick = () => envRow().querySelector('input').focus();
+$('p-edit').onclick = () => edit(selected);
+$('p-remove').onclick = () => askRemove(selected);
+$('tokbtn').onclick = () => askToken(true);
 poll();
 setInterval(loadLog, 3000);
 </script>
