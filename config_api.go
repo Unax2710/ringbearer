@@ -132,7 +132,7 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 		_, existed := servers[name]
 		servers[name], _ = marshal(cur, "")
 		if err := saveConfig(reg, old, top, servers); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, err.Error(), saveStatus(err))
 			return
 		}
 		verb := "added"
@@ -170,7 +170,7 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 		}
 		delete(servers, name)
 		if err := saveConfig(reg, old, top, servers); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, err.Error(), saveStatus(err))
 			return
 		}
 		log.Printf("config: server %s removed", name)
@@ -210,9 +210,6 @@ func saveConfig(reg *registry, old []byte, top, servers map[string]json.RawMessa
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(reg.cfgPath+".bak", old, 0o600); err != nil {
-		return err
-	}
 	// The temp file is 0600: relay.json may hold secrets, so it stays that way on Unix after an edit.
 	f, err := os.CreateTemp(filepath.Dir(reg.cfgPath), filepath.Base(reg.cfgPath)+".*.tmp")
 	if err != nil {
@@ -225,6 +222,15 @@ func saveConfig(reg *registry, old []byte, top, servers map[string]json.RawMessa
 	if e := f.Close(); err == nil {
 		err = e
 	}
+	// The relay refuses to start on a config it can't read: never put one in place.
+	if err == nil {
+		if _, e := readConfig(f.Name()); e != nil {
+			err = &rejectedErr{e}
+		}
+	}
+	if err == nil {
+		err = os.WriteFile(reg.cfgPath+".bak", old, 0o600)
+	}
 	// os.Rename replaces an existing file on Windows too (MoveFileEx with MOVEFILE_REPLACE_EXISTING).
 	// shortcut: on Windows it fails if another program holds relay.json open without delete sharing (an editor, an antivirus scan);
 	// the error reaches the caller, who can retry. Retry here if that turns out to be frequent.
@@ -235,6 +241,17 @@ func saveConfig(reg *registry, old []byte, top, servers map[string]json.RawMessa
 		os.Remove(f.Name())
 	}
 	return err
+}
+
+type rejectedErr struct{ err error }
+
+func (e *rejectedErr) Error() string { return "the relay would reject this config: " + e.err.Error() }
+
+func saveStatus(err error) int {
+	if _, ok := err.(*rejectedErr); ok {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
 }
 
 // marshal is json.Marshal without HTML escaping: "&&" or "<" in a command stay readable in relay.json.

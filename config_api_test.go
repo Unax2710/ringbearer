@@ -137,7 +137,10 @@ func TestConfigAPI(t *testing.T) {
 	if resp, body := do(t, base, call{method: "PUT", path: "/admin/config/servers/two", body: add, hdr: xrb}); resp.StatusCode != 200 || reg.get("two") == nil {
 		t.Fatalf("PUT add: %d %s", resp.StatusCode, body)
 	}
-	for reg.get("two").status().Pid == 0 { // stopping a server while it spawns would leave its child running
+	for deadline := time.Now().Add(10 * time.Second); reg.get("two").status().Pid == 0; { // stopping a server while it spawns would leave its child running
+		if time.Now().After(deadline) {
+			t.Fatal("two never started")
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	off := false
@@ -159,6 +162,29 @@ func TestConfigAPI(t *testing.T) {
 	if resp, _ := do(t, base, call{method: "DELETE", path: "/admin/config/servers/two", hdr: xrb}); resp.StatusCode != 404 {
 		t.Errorf("DELETE unknown: %d", resp.StatusCode)
 	}
+
+	// A write the relay would refuse at its next start (another entry is broken) is not put in place.
+	broken := strings.Replace(string(mustRead(t, cfg)), `"mcpServers": {`, `"mcpServers": {"bad": {"command": "x", "args": "s"},`, 1)
+	if !strings.Contains(broken, `"bad"`) {
+		t.Fatal("could not break the config")
+	}
+	os.WriteFile(cfg, []byte(broken), 0o644)
+	bak := mustRead(t, cfg+".bak")
+	if resp, body := do(t, base, call{method: "PUT", path: "/admin/config/servers/fake", body: add, hdr: xrb}); resp.StatusCode != 400 || !strings.Contains(body, "would reject") {
+		t.Errorf("PUT next to a broken entry: %d %s", resp.StatusCode, body)
+	}
+	if string(mustRead(t, cfg)) != broken || string(mustRead(t, cfg+".bak")) != string(bak) {
+		t.Error("a refused write changed relay.json or its backup")
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func TestConfigReadOnly(t *testing.T) {
