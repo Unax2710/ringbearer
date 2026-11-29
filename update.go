@@ -76,7 +76,7 @@ func updateCmd(args []string) int {
 		if task {
 			fmt.Println("  schtasks /Run /TN ringbearer")
 		}
-		fmt.Println("The move fails while another ringbearer process still runs from that file.")
+		fmt.Println("The move fails while another ringbearer process still runs from that file, such as the bridges of Claude Desktop: quit it first (from the tray).")
 		return 0
 	}
 	if err := os.Rename(newExe, exe); err != nil { // running processes keep the old file

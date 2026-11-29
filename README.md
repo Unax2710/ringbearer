@@ -336,7 +336,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **Windows:** a supervisor killed by hand (Task Manager, `taskkill`) is not restarted before the next logon; run `ringbearer install` again to start it now.
 - **Linux and macOS services only get your `PATH`** (see [Configuration](#format)).
 - **JSON-RPC batches** (removed from MCP in 2025-06-18) are refused.
-- **Updating:** `ringbearer update` (see [Commands and flags](#commands-and-flags)). It keeps the registered flags. You can also replace the binary yourself with the install scripts. On Windows, run `schtasks /End /TN ringbearer` first (the script refuses to overwrite a running `ringbearer.exe`) and `schtasks /Run /TN ringbearer` after; on Linux and macOS, run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them).
+- **Updating:** `ringbearer update` (see [Commands and flags](#commands-and-flags)). It keeps the registered flags. You can also replace the binary yourself with the install scripts. On Windows, run `schtasks /End /TN ringbearer` first (the script refuses to overwrite a running `ringbearer.exe`) and `schtasks /Run /TN ringbearer` after; with either way, quit Claude Desktop first if it uses the bridge, since each bridge runs from the same `ringbearer.exe`; on Linux and macOS, run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them).
 - **Uninstalling:**
   1. `ringbearer connect claude -remove`, `ringbearer connect codex -remove` and `ringbearer connect desktop -remove` (do this first: `connect` reads the installed relay's settings);
   2. `ringbearer uninstall`;
