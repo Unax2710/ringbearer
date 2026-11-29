@@ -143,6 +143,7 @@
     <div><dt>Health</dt><dd id="health">–</dd></div>
     <div><dt>Uptime</dt><dd id="r-uptime" class="num">–</dd></div>
     <div><dt>Relay RAM</dt><dd id="r-mem" class="num">–</dd></div>
+    <div title="The relay plus every running MCP server"><dt>Total RAM</dt><dd id="t-mem" class="num">–</dd></div>
     <div><dt>Sessions</dt><dd id="r-sessions" class="num">–</dd></div>
   </dl>
   <div class="tools">
@@ -349,6 +350,7 @@ function render(data) {
   const servers = data.servers || []; // Go encodes an empty list as null
   set($('r-uptime'), dur(data.uptime));
   set($('r-mem'), mb(data.memoryMB));
+  set($('t-mem'), mb(servers.reduce((a, s) => a + (s.pid ? s.memoryMB : 0), data.memoryMB)));
   set($('r-sessions'), servers.reduce((a, s) => a + s.sessions, 0));
   const n = {};
   for (const s of servers) n[mapState(s)] = (n[mapState(s)] || 0) + 1;
