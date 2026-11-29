@@ -48,6 +48,10 @@ func fakeChild() {
 		}
 		switch m.Method {
 		case "initialize":
+			if os.Getenv("RELAY_FAKE_REJECT_INIT") == "1" {
+				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "rejected"}})
+				continue
+			}
 			inits++
 			var caps map[string]any
 			json.Unmarshal(m.Params["capabilities"], &caps)
@@ -107,12 +111,20 @@ func newTestRelay(t *testing.T) string {
 	return base
 }
 
-func newTestServer(t *testing.T) (*server, string) {
+func fakeDef(t *testing.T) serverDef {
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := newServer("fake", serverDef{Command: exe, Env: map[string]string{"RELAY_FAKE_CHILD": "1"}}, io.Discard)
+	return serverDef{Command: exe, Env: map[string]string{"RELAY_FAKE_CHILD": "1"}}
+}
+
+func newTestServer(t *testing.T) (*server, string) {
+	return newTestServerDef(t, fakeDef(t))
+}
+
+func newTestServerDef(t *testing.T, def serverDef) (*server, string) {
+	s := newServer("fake", def, io.Discard)
 	go s.supervise()
 	reg := &registry{servers: map[string]*server{"fake": s}, logDir: t.TempDir(), started: time.Now()}
 	ts := httptest.NewServer(newMux(reg, newGuard(defaultAddr, nil, "")))
@@ -371,6 +383,13 @@ func TestReload(t *testing.T) {
 	write(`{"mcpServers":{"a":` + def("2") + `,"b":` + def("1") + `,"c":{"command":"x","enabled":false}}}`)
 	if err := reg.reload(); err != nil || reg.get("c") != nil || len(reg.list()) != 2 {
 		t.Fatalf("c should have been removed: %v %d", err, len(reg.list()))
+	}
+
+	// Invalid idleTimeout on reload: a keeps running its previous definition.
+	pidA = reg.get("a").status().Pid
+	write(`{"mcpServers":{"a":{"command":"x","idleTimeout":"soon"},"b":` + def("1") + `}}`)
+	if err := reg.reload(); err != nil || reg.get("a") == nil || reg.get("a").status().Pid != pidA {
+		t.Fatalf("a must keep running: %v", err)
 	}
 }
 
@@ -644,4 +663,250 @@ func TestLegacyUnknownSession404(t *testing.T) {
 			t.Fatalf("session %q: 404 expected, got %v", sess, resp)
 		}
 	}
+}
+
+// ---- Idle stop, lazy start, admin and counters ----
+
+// waitStatus polls the server's status until ok, or fails after 5 s.
+func waitStatus(t *testing.T, s *server, what string, ok func(serverStatus) bool) serverStatus {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st := s.status()
+		if ok(st) {
+			return st
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: %+v", what, st)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func adminPost(base, action string) {
+	req, _ := http.NewRequest("POST", base+"/admin/servers/fake/"+action, nil)
+	req.Header.Set("X-Ringbearer", "1")
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
+func isIdle(st serverStatus) bool { return st.State == "idle" && st.Pid == 0 }
+
+func TestIdleStopAndWake(t *testing.T) {
+	def := fakeDef(t)
+	def.IdleTimeout = "1s"
+	s, base := newTestServerDef(t, def)
+	if st := s.status(); !isIdle(st) || st.IdleTimeout != "1s" {
+		t.Fatalf("lazy: no child before the first request: %+v", st)
+	}
+	a := newSession(t, base)
+
+	// An open GET stream does not keep the child alive and survives the idle stop.
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, "GET", base+"/servers/fake/mcp", nil)
+	req.Header.Set("Mcp-Session-Id", a)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET: %v %v", err, resp)
+	}
+	events := make(chan string, 8)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if d, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				events <- d
+			}
+		}
+	}()
+
+	pid1 := childState(t, base, a).Pid
+	if st := waitStatus(t, s, "idle stop", isIdle); st.LastExit != "" {
+		t.Fatalf("an idle stop is not an exit to report: %+v", st)
+	}
+	// A ping is answered by the relay: it does not wake the child.
+	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":"p","method":"ping"}`); len(msgs) != 1 || msgs[0]["result"] == nil {
+		t.Fatalf("ping: %v", msgs)
+	}
+	if st := s.status(); !isIdle(st) {
+		t.Fatalf("woken by a ping: %+v", st)
+	}
+
+	// Concurrent requests on the SAME session wake one child, re-initialized once.
+	var wg sync.WaitGroup
+	pids := make(chan int, 5)
+	for i := range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			msgs, _ := post(t, base, a, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"state"}`, i))
+			var st struct{ Pid, Inits int }
+			if len(msgs) != 1 || json.Unmarshal(msgs[0]["result"], &st) != nil || st.Inits != 1 {
+				t.Errorf("request %d after the idle stop: %v", i, msgs)
+			}
+			pids <- st.Pid
+		}()
+	}
+	wg.Wait()
+	close(pids)
+	pid2 := <-pids
+	for p := range pids {
+		if p != pid2 {
+			t.Fatalf("two children started: %d and %d", pid2, p)
+		}
+	}
+	if pid2 == pid1 {
+		t.Fatalf("same child %d: not stopped", pid1)
+	}
+	if st := s.status(); st.Restarts != 0 {
+		t.Fatalf("an idle stop is not a crash: %+v", st)
+	}
+	select {
+	case e := <-events:
+		if !strings.Contains(e, "notifications/tools/list_changed") {
+			t.Fatalf("unexpected event: %s", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("list_changed not received after the wake-up")
+	}
+}
+
+func TestIdleAdminStopStart(t *testing.T) {
+	def := fakeDef(t)
+	def.IdleTimeout = "1s"
+	s, base := newTestServerDef(t, def)
+	a := newSession(t, base)
+	waitStatus(t, s, "idle stop", isIdle)
+	adminPost(base, "stop")
+	// Stopped by hand: a request is refused, not a wake-up.
+	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":1,"method":"state"}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["error"]), "maintenance") {
+		t.Fatalf("stopped: error expected, got %v", msgs)
+	}
+	if st := s.status(); st.State != "stopped" || st.Pid != 0 {
+		t.Fatalf("woken while stopped: %+v", st)
+	}
+	// Start runs it without a request, then the idle timer stops it again.
+	adminPost(base, "start")
+	waitStatus(t, s, "start", func(st serverStatus) bool { return st.Pid != 0 })
+	waitStatus(t, s, "idle stop after start", isIdle)
+}
+
+func TestStartDuringBackoff(t *testing.T) {
+	for _, action := range []string{"start", "restart"} {
+		t.Run(action, func(t *testing.T) {
+			good := fakeDef(t)
+			bad := good
+			bad.Env = map[string]string{"RELAY_FAKE_CHILD": "${RELAY_TEST_UNSET}"} // cannot start
+			s, base := newTestServerDef(t, bad)
+			waitStatus(t, s, "second failure", func(st serverStatus) bool { return st.Restarts >= 2 }) // now in a 2 s backoff
+			s.setDef(good)
+			t0 := time.Now()
+			adminPost(base, action)
+			waitStatus(t, s, action, func(st serverStatus) bool { return st.Pid != 0 })
+			if el := time.Since(t0); el > time.Second {
+				t.Fatalf("%s waited for the backoff: %s", action, el)
+			}
+		})
+	}
+}
+
+func TestErrorsCountClientRequestsOnly(t *testing.T) {
+	def := fakeDef(t)
+	def.Env["RELAY_FAKE_REJECT_INIT"] = "1"
+	s, _ := newTestServerDef(t, def)
+	s.setInitParams(json.RawMessage(`{"capabilities":{}}`), "test")
+	if st := waitStatus(t, s, "initialize rejected", func(st serverStatus) bool { return st.Restarts >= 1 }); st.Errors != 0 {
+		t.Fatalf("the relay's own initialize counted as a client error: %+v", st)
+	}
+
+	s2, base := newTestServer(t)
+	post(t, base, newSession(t, base), `{"jsonrpc":"2.0","id":1,"method":"unknown"}`)
+	if st := s2.status(); st.Errors != 1 {
+		t.Fatalf("a failed client request must count: %+v", st)
+	}
+}
+
+func TestReadConfigRejects(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "relay.json")
+	os.WriteFile(cfg, []byte(`{"mcpServers":{"relay":{"command":"x"},"bad":{"command":"x","idleTimeout":"15 minutes"},
+		"neg":{"command":"x","idleTimeout":"-1m"},"tiny":{"command":"x","idleTimeout":"1ns"},"ok":{"command":"x","idleTimeout":"15m"},"off":{"command":"x","idleTimeout":"0"}}}`), 0o644)
+	defs, invalid, err := readConfig(cfg)
+	var names []string
+	for n := range defs {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	if err != nil || !slices.Equal(names, []string{"off", "ok"}) || len(invalid) != 4 {
+		t.Fatalf("only the valid servers expected: %v %v %v", err, names, invalid)
+	}
+}
+
+func TestIdleListCache(t *testing.T) {
+	def := fakeDef(t)
+	def.IdleTimeout = "1s"
+	s, base := newTestServerDef(t, def)
+	a := newSession(t, base)
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	hasSleep := func(msgs []rpcMsg) bool {
+		return len(msgs) == 1 && strings.Contains(string(msgs[0]["result"]), `"sleep"`)
+	}
+	if msgs, _ := post(t, base, a, list); !hasSleep(msgs) { // goes to the child: fills the cache
+		t.Fatalf("tools/list: %v", msgs)
+	}
+	waitStatus(t, s, "idle stop", isIdle)
+
+	// Asleep: answered from the cache, legacy and modern, without starting a child.
+	if msgs, _ := post(t, base, a, list); !hasSleep(msgs) || string(msgs[0]["id"]) != "1" || strings.Contains(string(msgs[0]["result"]), "resultType") {
+		t.Fatalf("cached tools/list: %v", msgs)
+	}
+	if msgs, _ := send(t, newModernPost(context.Background(), base, modernBody("2", "tools/list", ""))); !hasSleep(msgs) || !strings.Contains(string(msgs[0]["result"]), `"ttlMs":0`) {
+		t.Fatalf("cached modern tools/list: %v", msgs)
+	}
+	if st := s.status(); !isIdle(st) {
+		t.Fatalf("woken by a cached list: %+v", st)
+	}
+
+	// A cursor is not cached: it wakes the child.
+	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"cursor":"c"}}`); !hasSleep(msgs) || s.status().Pid == 0 {
+		t.Fatalf("tools/list with a cursor must wake the child: %v %+v", msgs, s.status())
+	}
+	// The child's list_changed drops the cached list: the next one wakes the child.
+	post(t, base, a, `{"jsonrpc":"2.0","id":4,"method":"notify"}`)
+	waitStatus(t, s, "idle stop", isIdle)
+	if msgs, _ := post(t, base, a, list); !hasSleep(msgs) || s.status().Pid == 0 {
+		t.Fatalf("tools/list after list_changed must wake the child: %v %+v", msgs, s.status())
+	}
+}
+
+// New sessions (legacy initialize, modern discover), their tools/list and a modern ping do not wake an idle server.
+func TestIdleNewSessionsStayAsleep(t *testing.T) {
+	def := fakeDef(t)
+	def.IdleTimeout = "1s"
+	s, base := newTestServerDef(t, def)
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	post(t, base, newSession(t, base), list) // first start, and fills the list cache
+	waitStatus(t, s, "idle stop", isIdle)
+
+	asleep := func(what string, msgs []rpcMsg, want string) {
+		t.Helper()
+		if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), want) {
+			t.Fatalf("%s: %v", what, msgs)
+		}
+		if st := s.status(); !isIdle(st) {
+			t.Fatalf("%s woke the server: %+v", what, st)
+		}
+	}
+	b := newSession(t, base)
+	if st := s.status(); !isIdle(st) {
+		t.Fatalf("initialize woke the server: %+v", st)
+	}
+	msgs, _ := post(t, base, b, list)
+	asleep("legacy tools/list", msgs, `"sleep"`)
+	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("2", "server/discover", "")))
+	asleep("discover", msgs, `"supportedVersions"`)
+	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("3", "tools/list", "")))
+	asleep("modern tools/list", msgs, `"sleep"`)
+	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("4", "ping", "")))
+	asleep("modern ping", msgs, `"resultType":"complete"`)
 }
