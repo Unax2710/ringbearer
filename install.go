@@ -157,15 +157,7 @@ func writePID(logs string) error {
 	return os.WriteFile(pidFile(logs), []byte(strconv.Itoa(os.Getpid())), 0o644)
 }
 
-// registeredLogs returns the logs dir of the registered command, which is where its supervisor.pid is.
-func registeredLogs() (string, bool) {
-	args, _, ok := autostartStatus()
-	if !ok {
-		return "", false
-	}
-	return logsFromArgs(args)
-}
-
+// logsFromArgs returns the logs dir of a registered command, which is where its supervisor.pid is.
 func logsFromArgs(args []string) (string, bool) {
 	if len(args) == 0 {
 		return "", false
@@ -202,7 +194,7 @@ func flagArgs(o options, cfg, logs string) []string {
 
 func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 	if o.tokenFile == "" && exposed(o) {
-		// Shell variables don't reach the Run key at next logon (without setx), nor systemd or launchd: the relay would refuse to start.
+		// Shell variables reach neither the scheduled task (without setx), nor systemd or launchd: the relay would refuse to start.
 		return fmt.Errorf("a relay reachable beyond this machine needs -token-file <path> once installed: an environment variable does not reach the service")
 	}
 	exe, err := os.Executable()
@@ -222,11 +214,16 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 		return fmt.Errorf("registered, but nothing answers on %s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", baseURL(o), logs)
 	}
 	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: %s/\n  config:    %s\n  logs:      %s\n", baseURL(o), cfg, logs)
+	warnTokenEnv(o)
+	return nil
+}
+
+// warnTokenEnv: the service (scheduled task, systemd, launchd) does not get this shell's variables.
+func warnTokenEnv(o options) {
 	if name := tokenEnvName(o); o.tokenFile == "" && os.Getenv(name) != "" {
-		fmt.Printf("warning: the token in %s will not reach the service after the next logon or reboot, which will then run without one.\n"+
+		fmt.Printf("warning: the token in %s, set in this shell only, does not reach the service, which runs without one.\n"+
 			"Put it in a file and install again with -token-file <path>.\n", name)
 	}
-	return nil
 }
 
 // baseURL is the relay's URL from this machine: a wildcard listen address is reached on loopback.
@@ -313,7 +310,7 @@ func statusCmd(o options) int {
 	case !registered:
 		return 1
 	case !running:
-		fmt.Println("registered but not running: it starts at next login (or when its supervisor is restarted); run `ringbearer install` to start it now.")
+		fmt.Println("registered but not running: it starts at next logon; run `ringbearer install` to start it now.")
 		return 1
 	}
 	return 0
@@ -361,13 +358,15 @@ func splitUnitWords(s string) []string {
 	return out
 }
 
+func xmlEscape(s string) string {
+	var e strings.Builder
+	xml.EscapeText(&e, []byte(s))
+	return e.String()
+}
+
 // plistFile renders the launchd agent.
 func plistFile(exe string, args []string, path string) string {
-	esc := func(s string) string {
-		var e strings.Builder
-		xml.EscapeText(&e, []byte(s))
-		return e.String()
-	}
+	esc := xmlEscape
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -401,7 +400,50 @@ func plistArgs(p string) []string {
 	return out
 }
 
-// runCommandLine renders the Windows Run key value: the exe plus its arguments, quoted if needed.
+const taskWhere = "scheduled task ringbearer"
+
+// taskXML renders the Windows scheduled task, the counterpart of the systemd unit and the launchd agent:
+// at logon of user (a SID), in their session, never stopped for running long or on battery, one instance at a time.
+// No RestartOnFailure: it does not fire when the supervisor is killed, only when the exe fails to start, where
+// retrying every minute (a quarantined exe) would only multiply security alerts.
+// Priority 5 is normal; the default 7 would run the relay and every MCP server below normal.
+func taskXML(exe string, args []string, user string) string {
+	u := xmlEscape(user)
+	return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>ringbearer MCP relay</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>` + u + `</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>` + u + `</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>` + xmlEscape(runCommandLine(exe, nil)) + `</Command><Arguments>` + xmlEscape(runCommandLine(args[0], args[1:])) + `</Arguments></Exec></Actions>
+</Task>
+`
+}
+
+// parseTaskXML reads back the command line (exe, then its arguments; nil if absent) and the disabled state
+// from `schtasks /Query /XML`.
+func parseTaskXML(s string) (args []string, disabled bool) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "\ufeff")
+	if strings.HasPrefix(s, "<?xml") {
+		_, s, _ = strings.Cut(s, "?>") // declares UTF-16, which encoding/xml refuses; s is already decoded
+	}
+	var t struct {
+		Exec    struct{ Command, Arguments string } `xml:"Actions>Exec"`
+		Enabled string                              `xml:"Settings>Enabled"` // absent means enabled
+	}
+	if xml.Unmarshal([]byte(s), &t) != nil || t.Exec.Command == "" {
+		return nil, false
+	}
+	return append([]string{strings.Trim(t.Exec.Command, `"`)}, splitCommandLine(t.Exec.Arguments)...), strings.TrimSpace(t.Enabled) == "false"
+}
+
+// runCommandLine renders a Windows command line (scheduled task, older Run key value): the exe plus its arguments, quoted if needed.
 // shortcut: no handling of a backslash right before a closing quote; paths come from filepath.Abs, so only a drive root could hit it.
 func runCommandLine(exe string, args []string) string {
 	parts := []string{}

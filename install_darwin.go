@@ -65,3 +65,11 @@ func autostartStatus() (args []string, where string, ok bool) {
 	}
 	return plistArgs(string(raw)), p, true
 }
+
+// restartAutostart restarts the agent (-k kills the running one first), so the relay runs the new binary.
+func restartAutostart([]string) error {
+	if out, err := exec.Command("launchctl", "kickstart", "-k", domain()+"/"+agentLabel).CombinedOutput(); err != nil {
+		return fmt.Errorf("launchctl kickstart: %v: %s", err, out)
+	}
+	return nil
+}

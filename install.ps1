@@ -37,9 +37,9 @@
         Expand-Archive -Path $zip -DestinationPath $tmp -Force
         New-Item -ItemType Directory -Force -Path $Dest | Out-Null
         $exe = Join-Path $Dest 'ringbearer.exe'
-        # Windows refuses to overwrite a running exe but allows renaming it.
-        if (Test-Path $exe) { Move-Item $exe "$exe.old" -Force }
-        Copy-Item (Join-Path $tmp 'ringbearer.exe') $exe -Force
+        # A running exe can't be overwritten. Not renamed away either: security software flags that.
+        try { Copy-Item (Join-Path $tmp 'ringbearer.exe') $exe -Force }
+        catch { throw "$exe is in use: run 'schtasks /End /TN ringbearer' (and stop any other ringbearer), run this script again, then 'schtasks /Run /TN ringbearer'" }
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }

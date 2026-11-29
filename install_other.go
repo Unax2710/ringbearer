@@ -12,3 +12,5 @@ func registerAutostart(exe string, flags []string, logs string) error { return e
 func unregisterAutostart() error { return errNoAutostart }
 
 func autostartStatus() (args []string, where string, ok bool) { return nil, "", false }
+
+func restartAutostart([]string) error { return errNoAutostart }

@@ -17,10 +17,18 @@ import (
 	"time"
 )
 
-// The test binary also serves as a fake stdio MCP server (RELAY_FAKE_CHILD=1).
+// The test binary also serves as a fake stdio MCP server (RELAY_FAKE_CHILD=1), and as ringbearer itself
+// (RINGBEARER_TEST_MAIN=1, version from RINGBEARER_TEST_VERSION) for the update tests.
 func TestMain(m *testing.M) {
 	if os.Getenv("RELAY_FAKE_CHILD") == "1" {
 		fakeChild()
+		return
+	}
+	if os.Getenv("RINGBEARER_TEST_MAIN") == "1" {
+		if v := os.Getenv("RINGBEARER_TEST_VERSION"); v != "" {
+			version = v
+		}
+		main()
 		return
 	}
 	os.Exit(m.Run())
@@ -909,4 +917,29 @@ func TestIdleNewSessionsStayAsleep(t *testing.T) {
 	asleep("modern tools/list", msgs, `"sleep"`)
 	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("4", "ping", "")))
 	asleep("modern ping", msgs, `"resultType":"complete"`)
+}
+
+func TestRelayRestartBackoff(t *testing.T) {
+	var r relayRestart
+	long, short := time.Hour, 20*time.Second
+	for i, c := range []struct {
+		up   time.Duration
+		want time.Duration
+	}{
+		// Isolated exits: about 1 s. Then doubling, capped at 1 min, even for a start that fails at once.
+		{long, time.Second}, {short, time.Second},
+		{short, 4 * time.Second}, {short, 8 * time.Second}, {short, 16 * time.Second}, {short, 32 * time.Second},
+		{short, time.Minute}, {short, time.Minute}, {0, time.Minute},
+		// Up for a while: the backoff starts over. A crash at startup never waits under 5 s.
+		{long, time.Second}, {0, 5 * time.Second},
+	} {
+		if got := r.delay(c.up); got != c.want {
+			t.Errorf("exit %d (up %s): delay %s, want %s", i+1, c.up, got, c.want)
+		}
+	}
+	for i := range 100 { // back at the cap, and no overflow of the shift
+		if d := r.delay(0); i >= 10 && d != time.Minute {
+			t.Fatalf("delay %s after many exits", d)
+		}
+	}
 }
