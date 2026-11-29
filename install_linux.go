@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 const unitName = "ringbearer.service"
@@ -21,7 +22,7 @@ func systemctl(args ...string) error {
 	return nil
 }
 
-func registerAutostart(exe string, args []string, logs string) error {
+func registerAutostart(exe string, flags []string, logs string) error {
 	p, err := unitPath()
 	if err != nil {
 		return err
@@ -29,14 +30,15 @@ func registerAutostart(exe string, args []string, logs string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p, []byte(unitFile(exe, args, os.Getenv("PATH"))), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(unitFile(exe, append([]string{"run"}, flags...), os.Getenv("PATH"))), 0o644); err != nil {
 		return err
 	}
-	if err := systemctl("daemon-reload"); err != nil {
-		return err
-	}
-	if err := systemctl("enable", "--now", unitName); err != nil {
-		return err
+	// enable then restart (not enable --now): a re-install must apply the new flags to a running unit.
+	for _, a := range [][]string{{"daemon-reload"}, {"enable", unitName}, {"restart", unitName}} {
+		if err := systemctl(a...); err != nil {
+			os.Remove(p) // don't leave a half-registered unit behind
+			return err
+		}
 	}
 	fmt.Println("headless server? run `loginctl enable-linger $USER` so it starts without a login session.")
 	return nil
@@ -47,7 +49,7 @@ func unregisterAutostart() error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(p); err != nil {
+	if !fileExists(p) {
 		return nil
 	}
 	systemctl("disable", "--now", unitName) // best effort: the unit file goes away anyway
@@ -58,13 +60,19 @@ func unregisterAutostart() error {
 	return nil
 }
 
-func autostartStatus() (bool, string) {
+func autostartStatus() (args []string, where string, ok bool) {
 	p, err := unitPath()
 	if err != nil {
-		return false, err.Error()
+		return nil, err.Error(), false
 	}
-	if _, err := os.Stat(p); err != nil {
-		return false, "no unit file"
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil, "no unit file", false
 	}
-	return true, p
+	for _, l := range strings.Split(string(raw), "\n") {
+		if v, found := strings.CutPrefix(l, "ExecStart="); found {
+			return splitUnitWords(v), p, true
+		}
+	}
+	return nil, p + " (no ExecStart)", false
 }

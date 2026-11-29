@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 const agentLabel = "io.github.ringbearer"
@@ -17,7 +18,7 @@ func plistPath() (string, error) {
 
 func domain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
-func registerAutostart(exe string, args []string, logs string) error {
+func registerAutostart(exe string, flags []string, logs string) error {
 	p, err := plistPath()
 	if err != nil {
 		return err
@@ -25,11 +26,17 @@ func registerAutostart(exe string, args []string, logs string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p, []byte(plistFile(exe, args, os.Getenv("PATH"), logs)), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(plistFile(exe, append([]string{"run"}, flags...), os.Getenv("PATH"), logs)), 0o644); err != nil {
 		return err
 	}
 	exec.Command("launchctl", "bootout", domain()+"/"+agentLabel).Run() // not loaded yet is fine
-	if out, err := exec.Command("launchctl", "bootstrap", domain(), p).CombinedOutput(); err != nil {
+	// bootout is asynchronous: bootstrap right after it can fail with an I/O error, hence one retry.
+	out, err := exec.Command("launchctl", "bootstrap", domain(), p).CombinedOutput()
+	if err != nil {
+		time.Sleep(time.Second)
+		out, err = exec.Command("launchctl", "bootstrap", domain(), p).CombinedOutput()
+	}
+	if err != nil {
 		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
 	}
 	return nil
@@ -47,13 +54,14 @@ func unregisterAutostart() error {
 	return nil
 }
 
-func autostartStatus() (bool, string) {
+func autostartStatus() (args []string, where string, ok bool) {
 	p, err := plistPath()
 	if err != nil {
-		return false, err.Error()
+		return nil, err.Error(), false
 	}
-	if _, err := os.Stat(p); err != nil {
-		return false, "no launch agent"
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil, "no launch agent", false
 	}
-	return true, p
+	return plistArgs(string(raw)), p, true
 }

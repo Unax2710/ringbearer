@@ -2,15 +2,19 @@ package main
 
 import (
 	"encoding/xml"
+	"errors"
+	"flag"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
+
+const defaultAddr = "127.0.0.1:8802"
 
 func fatalIf(err error) {
 	if err != nil {
@@ -19,27 +23,76 @@ func fatalIf(err error) {
 	}
 }
 
-// resolvePaths picks the config and log locations. Legacy layout: a relay.json in the current
-// directory wins (the first installs ran from their own folder, with no -config), and then logs
-// default to ./logs. Otherwise both live under <user config dir>/ringbearer. Explicit flags always win.
-func resolvePaths(cfgFlag, logFlag string) (cfg, logs string, err error) {
-	legacy := false
+type options struct {
+	addr, config, logs string // addr defaults to defaultAddr, the others are "" when absent
+	supervise          bool
+}
+
+// parseArgs splits "<subcommand> [flags]". Bare "[flags]" means run (backward compat).
+// Leftover arguments are an error: a typo like "stauts" must not start the relay.
+func parseArgs(args []string) (cmd string, o options, err error) {
+	cmd = "run"
+	if len(args) > 0 {
+		switch args[0] {
+		case "run", "install", "uninstall", "status":
+			cmd, args = args[0], args[1:]
+		}
+	}
+	var buf strings.Builder
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(&buf)
+	fs.StringVar(&o.addr, "addr", defaultAddr, "listen address")
+	fs.StringVar(&o.config, "config", "", "configuration, mcpServers format (default: relay.json next to the executable if it exists, else <user config dir>/ringbearer/relay.json)")
+	fs.StringVar(&o.logs, "logs", "", "log directory (default: logs next to the executable in that layout, else <user cache dir>/ringbearer/logs)")
+	fs.BoolVar(&o.supervise, "supervise", false, "supervise the relay and restart it within ~1 s if it exits")
+	fs.BoolVar(&o.supervise, "watch", false, "alias of -supervise")
+	err = fs.Parse(args)
+	if err == nil && fs.NArg() > 0 {
+		fmt.Fprintf(&buf, "unexpected argument %q\n", fs.Arg(0))
+		err = errors.New("bad arguments")
+	}
+	if err != nil {
+		buf.WriteString("usage: ringbearer [run|install|uninstall|status] [flags]\n")
+		fs.PrintDefaults()
+		err = errors.New(strings.TrimRight(buf.String(), "\n"))
+	}
+	return
+}
+
+func exeDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(exe)
+}
+
+// resolvePaths picks the config and log locations. Legacy layout: a relay.json next to the executable
+// wins (the first installs ran from their own folder, with no -config) and logs default to its ./logs.
+// Otherwise config is <user config dir>/ringbearer/relay.json and logs <user cache dir>/ringbearer/logs
+// (non-roaming on Windows). Explicit flags always win. isDefaultCfg: no -config given and no legacy file.
+func resolvePaths(cfgFlag, logFlag, exeDir string) (cfg, logs string, isDefaultCfg bool, err error) {
+	adjacent := false
 	if cfgFlag == "" {
-		if _, e := os.Stat("relay.json"); e == nil {
-			cfgFlag, legacy = "relay.json", true
+		if legacy := filepath.Join(exeDir, "relay.json"); exeDir != "" && fileExists(legacy) {
+			cfgFlag, adjacent = legacy, true
 		} else {
 			dir, e := os.UserConfigDir()
 			if e != nil {
-				return "", "", e
+				return "", "", false, e
 			}
-			cfgFlag = filepath.Join(dir, "ringbearer", "relay.json")
+			cfgFlag, isDefaultCfg = filepath.Join(dir, "ringbearer", "relay.json"), true
 		}
 	}
 	if logFlag == "" {
-		if legacy {
-			logFlag = "logs"
+		if adjacent {
+			logFlag = filepath.Join(exeDir, "logs")
 		} else {
-			logFlag = filepath.Join(filepath.Dir(cfgFlag), "logs")
+			dir, e := os.UserCacheDir()
+			if e != nil {
+				return "", "", false, e
+			}
+			logFlag = filepath.Join(dir, "ringbearer", "logs")
 		}
 	}
 	if cfg, err = filepath.Abs(cfgFlag); err != nil {
@@ -49,10 +102,19 @@ func resolvePaths(cfgFlag, logFlag string) (cfg, logs string, err error) {
 	return
 }
 
-// ensureConfig creates a minimal valid config so a first run works out of the box.
-func ensureConfig(path string) error {
-	if _, err := os.Stat(path); err == nil {
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// ensureConfig creates a minimal valid config, but only for the default path:
+// a typo in an explicit -config must not silently start an empty relay.
+func ensureConfig(path string, isDefault bool) error {
+	if fileExists(path) {
 		return nil
+	}
+	if !isDefault {
+		return fmt.Errorf("config %s does not exist", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -64,12 +126,29 @@ func ensureConfig(path string) error {
 	return nil
 }
 
-// runArgs is the command line baked into the autostart registration (absolute paths).
-func runArgs(addr, cfg, logs string) []string {
-	return []string{"run", "-addr", addr, "-config", cfg, "-logs", logs}
+// pidFile is at a fixed place because uninstall receives no flags.
+func pidFile() (string, error) {
+	dir, err := os.UserConfigDir()
+	return filepath.Join(dir, "ringbearer", "supervisor.pid"), err
 }
 
-func installCmd(addr, cfg, logs string) error {
+func writePID() error {
+	p, err := pidFile()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(strconv.Itoa(os.Getpid())), 0o644)
+}
+
+// flagArgs is the flag part of the command line baked into the registration (absolute paths).
+func flagArgs(addr, cfg, logs string) []string {
+	return []string{"-addr", addr, "-config", cfg, "-logs", logs}
+}
+
+func installCmd(addr, cfg, logs string, isDefaultCfg bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -77,14 +156,30 @@ func installCmd(addr, cfg, logs string) error {
 	if err := os.MkdirAll(logs, 0o755); err != nil {
 		return err
 	}
-	if err := ensureConfig(cfg); err != nil {
+	if err := ensureConfig(cfg, isDefaultCfg); err != nil {
 		return err
 	}
-	if err := registerAutostart(exe, runArgs(addr, cfg, logs), logs); err != nil {
+	if err := registerAutostart(exe, flagArgs(addr, cfg, logs), logs); err != nil {
 		return err
+	}
+	if !waitReady(addr, 5*time.Second) {
+		return fmt.Errorf("registered, but nothing answers on http://%s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", addr, logs)
 	}
 	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: http://%s/\n  config:    %s\n  logs:      %s\n", addr, cfg, logs)
 	return nil
+}
+
+func waitReady(addr string, d time.Duration) bool {
+	c := &http.Client{Timeout: time.Second}
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		if resp, err := c.Get("http://" + addr + "/admin/status"); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func uninstallCmd() error {
@@ -95,35 +190,84 @@ func uninstallCmd() error {
 	return nil
 }
 
-func statusCmd(addr, cfg, logs string) {
-	registered, detail := autostartStatus()
-	running := false
-	if resp, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + addr + "/admin/status"); err == nil {
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-		running = resp.StatusCode == http.StatusOK
+// statusCmd returns the exit code: non-zero when not registered or not running.
+func statusCmd(o options) int {
+	args, where, registered := autostartStatus()
+	if registered {
+		// Use what is actually registered, unless the user overrides it with flags.
+		if _, ro, err := parseArgs(args[1:]); err == nil {
+			if o.addr == defaultAddr {
+				o.addr = ro.addr
+			}
+			if o.config == "" {
+				o.config = ro.config
+			}
+			if o.logs == "" {
+				o.logs = ro.logs
+			}
+		}
 	}
-	fmt.Printf("registered: %v (%s)\nrunning:    %v (http://%s/)\nconfig:     %s\nlogs:       %s\n", registered, detail, running, addr, cfg, logs)
-	if registered && !running {
-		fmt.Println("registered but not running: it starts at next login, or run `ringbearer install` to start it now.")
+	cfg, logs, _, err := resolvePaths(o.config, o.logs, exeDir())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
 	}
+	running := waitReady(o.addr, 2*time.Second)
+	fmt.Printf("registered: %v (%s)\n", registered, where)
+	if registered {
+		fmt.Printf("command:    %s\n", runCommandLine(args[0], args[1:]))
+	}
+	fmt.Printf("running:    %v (http://%s/)\nconfig:     %s\nlogs:       %s\n", running, o.addr, cfg, logs)
+	switch {
+	case !registered:
+		return 1
+	case !running:
+		fmt.Println("registered but not running: it starts at next login (or when its supervisor is restarted); run `ringbearer install` to start it now.")
+		return 1
+	}
+	return 0
 }
 
 // unitFile renders the systemd user unit.
+// shortcut: only PATH is captured (here and in the plist); variables set in .bashrc/.zshrc don't reach the servers;
+// put them in the server's "env" in relay.json, or capture the login shell environment if this hurts.
 func unitFile(exe string, args []string, path string) string {
-	q := []string{unitQuote(exe)}
+	q := []string{unitQuote(exe, true)}
 	for _, a := range args {
-		q = append(q, unitQuote(a))
+		q = append(q, unitQuote(a, true))
 	}
-	return "[Unit]\nDescription=ringbearer MCP relay\n\n[Service]\nExecStart=" + strings.Join(q, " ") +
-		"\nRestart=always\nRestartSec=2\nEnvironment=" + unitQuote("PATH="+path) +
+	return "[Unit]\nDescription=ringbearer MCP relay\nStartLimitIntervalSec=0\n\n[Service]\nExecStart=" + strings.Join(q, " ") +
+		"\nRestart=always\nRestartSec=2\nEnvironment=" + unitQuote("PATH="+path, false) +
 		"\n\n[Install]\nWantedBy=default.target\n"
 }
 
-// unitQuote quotes one systemd word; % and $ would otherwise be expanded by systemd.
-func unitQuote(s string) string {
-	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(s)
+// unitQuote quotes one systemd word; % is expanded everywhere, $ only in ExecStart.
+func unitQuote(s string, execStart bool) string {
+	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(s)
+	if execStart {
+		s = strings.ReplaceAll(s, "$", "$$")
+	}
 	return `"` + s + `"`
+}
+
+// splitUnitWords reads back the quoted words of an ExecStart= value written by unitFile.
+func splitUnitWords(s string) []string {
+	var out []string
+	for s = strings.TrimLeft(s, " "); strings.HasPrefix(s, `"`); s = strings.TrimLeft(s, " ") {
+		var w strings.Builder
+		i := 1
+		for ; i < len(s) && s[i] != '"'; i++ {
+			if s[i] == '\\' || ((s[i] == '%' || s[i] == '$') && i+1 < len(s) && s[i+1] == s[i]) {
+				i++
+			}
+			if i < len(s) {
+				w.WriteByte(s[i])
+			}
+		}
+		out = append(out, w.String())
+		s = s[min(i+1, len(s)):]
+	}
+	return out
 }
 
 // plistFile renders the launchd agent.
@@ -154,6 +298,20 @@ func plistFile(exe string, args []string, path, logs string) string {
 	return b.String()
 }
 
+// plistArgs reads back ProgramArguments from a plist written by plistFile.
+func plistArgs(p string) []string {
+	_, rest, _ := strings.Cut(p, "<array>")
+	rest, _, _ = strings.Cut(rest, "</array>")
+	var out []string
+	for _, f := range strings.Split(rest, "<string>")[1:] {
+		v, _, _ := strings.Cut(f, "</string>")
+		var u string
+		xml.Unmarshal([]byte("<s>"+v+"</s>"), &u)
+		out = append(out, u)
+	}
+	return out
+}
+
 // runCommandLine renders the Windows Run key value: the exe plus its arguments, quoted if needed.
 // shortcut: no handling of a backslash right before a closing quote; paths come from filepath.Abs, so only a drive root could hit it.
 func runCommandLine(exe string, args []string) string {
@@ -165,4 +323,34 @@ func runCommandLine(exe string, args []string) string {
 		parts = append(parts, s)
 	}
 	return strings.Join(parts, " ")
+}
+
+// splitCommandLine is the inverse of runCommandLine.
+func splitCommandLine(s string) []string {
+	var out []string
+	var cur strings.Builder
+	inWord, quoted := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' && quoted && i+1 < len(s) && s[i+1] == '"':
+			cur.WriteByte('"')
+			i++
+		case c == '"':
+			quoted, inWord = !quoted, true
+		case (c == ' ' || c == '\t') && !quoted:
+			if inWord {
+				out = append(out, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteByte(c)
+			inWord = true
+		}
+	}
+	if inWord {
+		out = append(out, cur.String())
+	}
+	return out
 }

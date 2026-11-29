@@ -6,7 +6,6 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -34,52 +33,50 @@ type serverDef struct {
 }
 
 func main() {
-	cmd, args := "run", os.Args[1:]
-	if len(args) > 0 {
-		switch args[0] {
-		case "run", "install", "uninstall", "status":
-			cmd, args = args[0], args[1:]
-		}
+	cmd, o, err := parseArgs(os.Args[1:])
+	if cmd != "run" || err != nil {
+		attachConsole() // the release exe has no console (-H windowsgui): reach the parent's to print
 	}
-	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	addr := fs.String("addr", "127.0.0.1:8802", "listen address")
-	cfgFlag := fs.String("config", "", "configuration, same mcpServers format as mcp-proxy (default: relay.json in the current directory if it exists, else <user config dir>/ringbearer/relay.json)")
-	logFlag := fs.String("logs", "", "log directory (default: logs in the current directory in the legacy layout, else <user config dir>/ringbearer/logs)")
-	supervise := fs.Bool("supervise", false, "supervise the relay and restart it within ~1 s if it exits")
-	fs.BoolVar(supervise, "watch", false, "alias of -supervise")
-	fs.Parse(args)
-	cfgPath, logDir, err := resolvePaths(*cfgFlag, *logFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	cfgPath, logDir, isDefaultCfg, err := resolvePaths(o.config, o.logs, exeDir())
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	switch cmd {
 	case "install":
-		fatalIf(installCmd(*addr, cfgPath, logDir))
+		fatalIf(installCmd(o.addr, cfgPath, logDir, isDefaultCfg))
 		return
 	case "uninstall":
 		fatalIf(uninstallCmd())
 		return
 	case "status":
-		statusCmd(*addr, cfgPath, logDir)
-		return
+		os.Exit(statusCmd(o))
 	}
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	if *supervise {
+	if o.supervise {
 		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))
-		watchRelay()
+		watchRelay(append([]string{"run"}, flagArgs(o.addr, cfgPath, logDir)...))
 		return
 	}
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
 
-	if err := ensureConfig(cfgPath); err != nil {
+	if err := ensureConfig(cfgPath, isDefaultCfg); err != nil {
+		log.Fatal(err)
+	}
+	// Servers in relay.json may use relative paths: resolve them against the config folder,
+	// whatever the working directory of the launcher (Run key, systemd, launchd).
+	if err := os.Chdir(filepath.Dir(cfgPath)); err != nil {
 		log.Fatal(err)
 	}
 	// Listen before starting the children: a port already in use must not leave orphan processes.
-	ln, err := net.Listen("tcp", *addr)
+	ln, err := net.Listen("tcp", o.addr)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -88,7 +85,7 @@ func main() {
 		log.Fatal(err)
 	}
 	go reg.watch()
-	log.Printf("ringbearer listening on %s (%d servers)", *addr, len(reg.list()))
+	log.Printf("ringbearer listening on %s (%d servers)", o.addr, len(reg.list()))
 	srv := &http.Server{Handler: newMux(reg), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.Serve(ln))
 }
@@ -97,16 +94,13 @@ func main() {
 // minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
 // To update the exe: rename it (Windows allows this even while running), copy the new one,
 // then kill the relay (not this supervisor): it restarts on the new file.
-func watchRelay() {
+func watchRelay(args []string) {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
-	var args []string
-	for _, a := range os.Args[1:] {
-		if a != "-watch" && a != "--watch" && a != "-supervise" && a != "--supervise" {
-			args = append(args, a)
-		}
+	if err := writePID(); err != nil {
+		log.Printf("cannot write pid file: %v", err)
 	}
 	for {
 		started := time.Now()
