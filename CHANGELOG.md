@@ -2,6 +2,14 @@
 
 All notable changes to ringbearer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.0] - 2026-11-29
+
+First public release: same program as 0.1.0-rc2.
+
+### Added
+
+- Build provenance: every release archive and `checksums.txt` carries a GitHub artifact attestation (`gh attestation verify <file> --repo Unax2710/ringbearer`).
+
 ## [0.1.0-rc2] - 2026-11-29
 
 ### Upgrading from an earlier pre-release build

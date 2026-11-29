@@ -344,7 +344,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Verifying downloads and code signing
 
-**Today, release binaries are not code-signed and have no build attestation.** What you can check is integrity: every release archive is listed with its SHA-256 in the release's `checksums.txt` (the install scripts and `ringbearer update` check it for you). To check a manual download, put the archive and `checksums.txt` in one folder:
+**Today, release binaries are not code-signed.** From v0.1.0 on, every release archive has a GitHub build attestation (see below). Every release archive is listed with its SHA-256 in the release's `checksums.txt` (the install scripts and `ringbearer update` check it for you). To check a manual download, put the archive and `checksums.txt` in one folder:
 
 ```sh
 sha256sum -c checksums.txt --ignore-missing          # Linux
@@ -357,9 +357,14 @@ shasum -a 256 -c checksums.txt 2>&1 | grep ': OK$'   # macOS: the line of your a
 
 `checksums.txt` comes from the same release as the archives, so a match only proves the download is not corrupted. It does not protect against a compromised release or account.
 
+**Build attestations (v0.1.0 and later):** each archive and `checksums.txt` carries a GitHub artifact attestation (Sigstore build provenance) proving it was built by this repository's [release workflow](.github/workflows/release.yml) from the tagged commit. Check one with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify ringbearer_0.1.0_windows_amd64.zip --repo Unax2710/ringbearer
+```
+
 Planned:
 
-- **GitHub artifact attestations** (Sigstore build provenance) as soon as the repository is public. You will then be able to check that an archive was built by this repository's release workflow with `gh attestation verify <file> --repo Unax2710/ringbearer`.
 - **Windows Authenticode signing through [SignPath Foundation](https://signpath.org)** (free code signing for open source): the application is pending. Signed releases will say so on their release page, with SignPath's credit.
 
 **Windows SmartScreen** may warn the first time you run an unsigned `ringbearer.exe`: choose **More info**, then **Run anyway**, if you trust the file you checked. Even signed programs only stop getting this warning once they have built up reputation over time.

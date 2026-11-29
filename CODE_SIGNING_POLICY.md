@@ -14,7 +14,7 @@ Only an approver can approve a signing request. Every signing request is for a r
 - A release is a `vX.Y.Z` tag on this repository. Pushing the tag starts the [release workflow](.github/workflows/release.yml) on GitHub Actions, which runs the tests and builds every archive with [GoReleaser](https://goreleaser.com) ([.goreleaser.yaml](.goreleaser.yaml)) from the tagged commit, without manual steps.
 - The program has no third-party Go dependencies. The Windows version information (product name and version) is generated at build time by a pinned build tool; it is not part of the program.
 - Every archive is listed with its SHA-256 in the release's `checksums.txt`.
-- GitHub artifact attestations (build provenance) will be added once the repository is public.
+- From v0.1.0 on, every archive and `checksums.txt` has a GitHub artifact attestation (Sigstore build provenance) created by the release workflow; check it with `gh attestation verify <file> --repo Unax2710/ringbearer`.
 
 ## Privacy
 
