@@ -38,9 +38,11 @@
   .tools { display:flex; gap:8px; }
 
   .btn { display:inline-flex; align-items:center; gap:4px; padding:4px 12px; font-size:13px; border:1px solid var(--line); border-radius:6px; background:var(--surface); cursor:pointer; transition:border-color .15s, color .15s; }
-  .btn:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
-  .btn.danger:hover:not(:disabled) { border-color:var(--err); color:var(--err); }
-  .btn:disabled { opacity:.5; cursor:default; }
+  .btn:hover:not([aria-disabled=true]) { border-color:var(--accent); color:var(--accent); }
+  .btn.danger { color:var(--err); }
+  .btn.danger:hover:not([aria-disabled=true]) { border-color:var(--err); color:var(--err); }
+  /* aria-disabled, not disabled: a disabled button drops keyboard focus to <body>. */
+  .btn[aria-disabled=true] { opacity:.5; cursor:default; }
   .btn.ghost { border-color:transparent; background:none; }
 
   .pill { display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
@@ -52,7 +54,7 @@
 
   #banner { padding:8px 32px; font-size:13px; text-align:center; color:var(--err); background:var(--err-soft); border-bottom:1px solid var(--line); }
   main { padding:24px 32px 32px; }
-  body.stale main, body.stale .p-body { opacity:.5; filter:grayscale(1); }
+  body.stale main, body.stale .p-body, body.stale .stats { opacity:.5; filter:grayscale(1); }
 
   #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px; }
   .card { display:flex; flex-direction:column; gap:16px; padding:16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); cursor:pointer; transition:border-color .15s; }
@@ -71,8 +73,8 @@
   .res span { font-size:12px; color:var(--muted); }
   .res span b { display:inline-block; min-width:64px; margin-left:4px; font-weight:600; color:var(--text); }
   .spark { width:100%; height:24px; display:block; }
-  .spark polyline { fill:none; stroke:var(--accent); stroke-width:1.5; vector-effect:non-scaling-stroke; }
-  .spark polygon { fill:var(--accent-soft); }
+  .spark .l { fill:none; stroke:var(--accent); stroke-width:1.5; vector-effect:non-scaling-stroke; }
+  .spark .a { fill:var(--accent-soft); }
   .actions { display:flex; gap:8px; }
 
   .empty { max-width:520px; margin:64px auto; padding:32px; text-align:center; background:var(--surface); border:1px dashed var(--line); border-radius:var(--radius); }
@@ -123,7 +125,7 @@
 </header>
 <div id="banner" role="alert" hidden></div>
 <main>
-  <div id="grid" aria-label="Servers"></div>
+  <div id="grid"></div>
   <div class="empty" id="empty" hidden>
     <h2>No server configured</h2>
     <p>Add an entry to the <code>mcpServers</code> section of the relay config (<code>relay.json</code> by default). It is picked up automatically within a few seconds, or press <b>Reload config</b>.</p>
@@ -165,20 +167,21 @@
       <div><dt>Uptime</dt><dd class="num" data-k="uptime"></dd></div>
     </dl>
     <div class="res">
-      <span>RAM<b class="num" data-k="mem"></b></span><svg class="spark" data-k="memspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polygon/><polyline/></svg>
-      <span>CPU<b class="num" data-k="cpu"></b></span><svg class="spark" data-k="cpuspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polygon/><polyline/></svg>
+      <span>RAM<b class="num" data-k="mem"></b></span><svg class="spark" data-k="memspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg>
+      <span>CPU<b class="num" data-k="cpu"></b></span><svg class="spark" data-k="cpuspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg>
     </div>
-    <div class="actions"></div>
+    <div class="actions"><button class="btn" type="button" data-a="restart">Restart</button><button class="btn danger" type="button" data-a="stop">Stop</button><button class="btn" type="button" data-a="start" hidden>Start</button></div>
   </article>
 </template>
 
 <script>
 const $ = id => document.getElementById(id);
 const POLL = 2000, HIST = 150; // 150 samples x 2 s = the last 5 minutes
+const RELAY = Symbol('relay'); // relay log selection: cannot collide with a server name
 // waiting = process up, initialize deferred until the first client: healthy, not "starting".
 const STATES = { ready: 'running', waiting: 'running', starting: 'starting', restarting: 'crashed', stopped: 'stopped' };
 const cards = new Map(), hist = new Map(), prevState = new Map(), saidAt = new Map();
-let last = null, selected = null, first = true, lastOk = null, timer;
+let last = null, selected = null, first = true, lastOk = null, timer, polling = false, pollAgain = false;
 
 // Go durations ("72h3m5s", "4m0s", "12s") -> "3d 0h", "4m 0s", "12s".
 function dur(s) {
@@ -190,20 +193,33 @@ function dur(s) {
   return `${se}s`;
 }
 const total = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+// Error rate base: client requests only; initialize and notifications never carry tool errors.
+const requests = o => Object.entries(o || {}).reduce((a, [k, v]) => k === 'initialize' || k.startsWith('notifications/') ? a : a + v, 0);
 const mb = v => v >= 1024 ? (v / 1024).toFixed(1) + ' GB' : Math.round(v) + ' MB';
 const set = (el, text) => { if (el.textContent !== String(text)) el.textContent = text; };
 const say = msg => { $('live').textContent = msg; };
 const mapState = s => STATES[s.state] || s.state;
+const stale = () => document.body.classList.contains('stale');
 
 function spark(svg, values, floor) {
-  const line = svg.querySelector('polyline'), area = svg.querySelector('polygon');
   const off = HIST - values.length; // right-aligned: newest sample at the right edge
-  const pts = values.map((v, i) => [i + off, v]).filter(p => p[1] != null);
-  if (pts.length < 2) { line.setAttribute('points', ''); area.setAttribute('points', ''); return; }
-  const max = Math.max(floor, ...pts.map(p => p[1])), x = i => (i / (HIST - 1) * 100).toFixed(1), y = v => (23 - v / max * 21).toFixed(1);
-  const p = pts.map(([i, v]) => `${x(i)},${y(v)}`).join(' ');
-  line.setAttribute('points', p);
-  area.setAttribute('points', `${x(pts[0][0])},24 ${p} ${x(pts.at(-1)[0])},24`);
+  const max = Math.max(floor, ...values.filter(v => v != null));
+  const x = i => ((i + off) / (HIST - 1) * 100).toFixed(1), y = v => (23 - v / max * 21).toFixed(1);
+  // One segment per run of samples with a pid: no line drawn across a stop or crash.
+  const runs = [];
+  values.forEach((v, i) => { if (v == null) return; if (i === 0 || values[i - 1] == null) runs.push([]); runs.at(-1).push(i); });
+  let line = '', area = '';
+  for (const r of runs.filter(r => r.length > 1)) {
+    const p = r.map(i => `${x(i)},${y(values[i])}`).join(' L');
+    line += `M${p} `;
+    area += `M${x(r[0])},24 L${p} L${x(r.at(-1))},24 Z `;
+  }
+  svg.querySelector('.l').setAttribute('d', line);
+  svg.querySelector('.a').setAttribute('d', area);
+}
+
+function syncButtons() {
+  for (const b of document.querySelectorAll('.actions .btn')) b.setAttribute('aria-disabled', stale() || !!b.dataset.busy);
 }
 
 function makeCard(name) {
@@ -212,32 +228,39 @@ function makeCard(name) {
   btn.textContent = name;
   btn.onclick = ev => { ev.stopPropagation(); open(name); };
   c.onclick = ev => { if (!ev.target.closest('.actions')) open(name); };
+  for (const b of c.querySelectorAll('.actions .btn')) {
+    b.setAttribute('aria-label', `${b.textContent} ${name}`);
+    b.onclick = () => act(name, b.dataset.a, b);
+  }
   return c;
 }
 
-function actions(c, s, mapped) {
-  const box = c.querySelector('.actions'), want = mapped === 'stopped' ? 'start' : 'restart,stop';
-  if (box.dataset.set === want) return;
-  box.dataset.set = want;
-  box.replaceChildren(...want.split(',').map(a => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'btn' + (a === 'stop' ? ' danger' : '');
-    b.textContent = a[0].toUpperCase() + a.slice(1);
-    b.setAttribute('aria-label', `${b.textContent} ${s.name}`);
-    b.onclick = () => act(s.name, a, b);
-    return b;
-  }));
+function actions(c, mapped) {
+  const box = c.querySelector('.actions'), f = document.activeElement, had = box.contains(f);
+  for (const b of box.children) b.hidden = (b.dataset.a === 'start') !== (mapped === 'stopped');
+  // Hiding the focused button (Stop -> Start) would drop keyboard focus to <body>.
+  if (had && f.hidden) box.querySelector('.btn:not([hidden])').focus();
 }
 
 async function act(name, a, btn) {
+  if (btn.getAttribute('aria-disabled') === 'true') return;
   if (a === 'stop' && !confirm(`Stop ${name}? Connected clients lose this server until it is started again.`)) return;
-  btn.disabled = true;
+  btn.dataset.busy = '1'; syncButtons();
   try {
     const r = await fetch(`/admin/servers/${encodeURIComponent(name)}/${a}`, { method: 'POST', signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(await r.text());
   } catch (e) { alert(`${a} ${name} failed: ${e.message}`); }
-  btn.disabled = false;
+  delete btn.dataset.busy; syncButtons();
   poll();
+}
+
+function sample(data) {
+  for (const s of data.servers || []) {
+    const hs = hist.get(s.name) || { mem: [], cpu: [] };
+    hs.mem.push(s.pid ? s.memoryMB : null); hs.cpu.push(s.pid ? s.cpuPercent : null);
+    if (hs.mem.length > HIST) { hs.mem.shift(); hs.cpu.shift(); }
+    hist.set(s.name, hs);
+  }
 }
 
 function render(data) {
@@ -259,18 +282,15 @@ function render(data) {
     seen.add(s.name);
     const mapped = mapState(s);
     // A crash loop flips state every few seconds: announce each server at most every 30 s.
-    if (!first && prevState.get(s.name) !== mapped && !(Date.now() - saidAt.get(s.name) < 30000)) {
-      changes.push(`${s.name} is ${mapped}`); saidAt.set(s.name, Date.now());
+    // prevState only moves on announcement, so the state current when the window ends gets announced.
+    if (first || !prevState.has(s.name)) prevState.set(s.name, mapped);
+    else if (prevState.get(s.name) !== mapped && !(Date.now() - saidAt.get(s.name) < 30000)) {
+      changes.push(`${s.name} is ${mapped}`); saidAt.set(s.name, Date.now()); prevState.set(s.name, mapped);
     }
-    prevState.set(s.name, mapped);
 
     let c = cards.get(s.name);
     if (!c) { c = makeCard(s.name); cards.set(s.name, c); grid.append(c); }
-
     const hs = hist.get(s.name) || { mem: [], cpu: [] };
-    hs.mem.push(s.pid ? s.memoryMB : null); hs.cpu.push(s.pid ? s.cpuPercent : null);
-    if (hs.mem.length > HIST) { hs.mem.shift(); hs.cpu.shift(); }
-    hist.set(s.name, hs);
 
     const q = k => c.querySelector(`[data-k="${k}"]`), pill = c.querySelector('.pill');
     pill.className = 'pill s-' + mapped; set(pill, mapped);
@@ -279,11 +299,11 @@ function render(data) {
     sub.title = sub.textContent;
     c.classList.toggle('sel', s.name === selected);
     c.querySelector('.name').setAttribute('aria-expanded', s.name === selected);
-    const calls = total(s.calls);
+    const calls = total(s.calls), reqs = requests(s.calls);
     set(q('sessions'), s.sessions); set(q('inFlight'), s.inFlight); set(q('calls'), calls);
     set(q('restarts'), s.restarts); q('restarts').classList.toggle('bad', s.restarts > 0);
     set(q('uptime'), dur(s.uptime));
-    const e = q('errors'), rate = calls ? ` ${(100 * s.errors / calls).toFixed(s.errors ? 1 : 0)}%` : '';
+    const e = q('errors'), rate = reqs ? ` ${(100 * s.errors / reqs).toFixed(s.errors ? 1 : 0)}%` : '';
     e.classList.toggle('bad', s.errors > 0);
     if (e.dataset.v !== s.errors + rate) {
       e.dataset.v = s.errors + rate;
@@ -292,12 +312,13 @@ function render(data) {
     }
     set(q('mem'), s.pid ? mb(s.memoryMB) : '–'); set(q('cpu'), s.pid ? s.cpuPercent + '%' : '–');
     spark(q('memspark'), hs.mem, 1); spark(q('cpuspark'), hs.cpu, 5);
-    actions(c, s, mapped);
+    actions(c, mapped);
   }
-  for (const [name, c] of cards) if (!seen.has(name)) { c.remove(); cards.delete(name); hist.delete(name); prevState.delete(name); }
+  for (const [name, c] of cards) if (!seen.has(name)) { c.remove(); for (const m of [cards, hist, prevState, saidAt]) m.delete(name); }
   // Keep API (alphabetical) order without touching nodes already in place, so focus survives.
   let prev = null;
   for (const s of servers) { const c = cards.get(s.name); if (c.previousElementSibling !== prev) (prev ? prev.after(c) : grid.prepend(c)); prev = c; }
+  syncButtons();
   if (changes.length) say(changes.join('. '));
   first = false;
   renderPanel();
@@ -309,7 +330,7 @@ function open(name) {
   $('panel').hidden = same;
   $('log').textContent = '';
   if (last) render(last);
-  if (!same) { $('p-close').focus(); loadLog(); }
+  if (!same) { $('p-close').focus(); loadLog(true); }
 }
 
 function close() {
@@ -322,8 +343,13 @@ function close() {
 
 function renderPanel() {
   if ($('panel').hidden) return;
-  const isRelay = selected === 'relay', s = isRelay ? null : (last.servers || []).find(x => x.name === selected);
-  if (!isRelay && !s) { close(); return; }
+  const isRelay = selected === RELAY, s = isRelay ? null : (last.servers || []).find(x => x.name === selected);
+  if (!isRelay && !s) { // server removed from config while its details were open
+    const focused = $('panel').contains(document.activeElement);
+    selected = null; $('panel').hidden = true;
+    if (focused) $('relaylog').focus();
+    return;
+  }
   set($('p-title'), isRelay ? 'Relay log' : s.name);
   for (const id of ['p-url', 'p-exit', 'p-calls', 'p-state']) $(id).hidden = isRelay;
   if (isRelay) return;
@@ -349,37 +375,41 @@ function renderPanel() {
   }));
 }
 
-async function loadLog() {
-  if ($('panel').hidden || !selected) return;
+// force: first load when the panel opens; otherwise an unchecked "follow" freezes the log for reading.
+async function loadLog(force) {
+  if ($('panel').hidden || !selected || !(force === true || $('follow').checked)) return;
   const pre = $('log'), name = selected;
   try {
-    const r = await fetch(`/admin/logs/${encodeURIComponent(name)}?n=300`, { signal: AbortSignal.timeout(3000) });
-    if (!r.ok) return;
-    const t = (await r.text()) || '(empty)';
+    const r = await fetch(`/admin/logs/${encodeURIComponent(name === RELAY ? 'relay' : name)}?n=300`, { signal: AbortSignal.timeout(3000) });
+    const t = r.ok ? await r.text() : '';
     if (name !== selected) return;
-    if (pre.textContent !== t) pre.textContent = t;
+    set(pre, t || 'No log yet.');
   } catch { return; }
   if ($('follow').checked) pre.scrollTop = pre.scrollHeight;
 }
 
+// Single poll chain: a poll requested while one is in flight runs right after it,
+// so responses render in order and only one timer exists.
 async function poll() {
+  if (polling) { pollAgain = true; return; }
+  polling = true;
   clearTimeout(timer);
   try {
     const r = await fetch('/admin/status', { signal: AbortSignal.timeout(3000) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
     lastOk = new Date();
-    if (document.body.classList.contains('stale')) say('Relay reachable again');
+    if (stale()) say('Relay reachable again');
     document.body.classList.remove('stale'); $('banner').hidden = true;
-    for (const b of document.querySelectorAll('main .btn')) b.disabled = false;
+    sample(data);
     render(data);
   } catch {
-    document.body.classList.add('stale');
-    for (const b of document.querySelectorAll('main .btn')) b.disabled = true;
+    document.body.classList.add('stale'); syncButtons();
     $('banner').hidden = false;
-    set($('banner'), 'Relay unreachable, retrying every 2 s' + (lastOk ? ` · showing data from ${lastOk.toLocaleTimeString()}` : ''));
+    set($('banner'), 'Relay unreachable, retrying automatically' + (lastOk ? ` · showing data from ${lastOk.toLocaleTimeString()}` : ''));
   }
-  timer = setTimeout(poll, POLL);
+  polling = false;
+  if (pollAgain) { pollAgain = false; poll(); } else timer = setTimeout(poll, POLL);
 }
 
 $('reload').onclick = async () => {
@@ -389,8 +419,9 @@ $('reload').onclick = async () => {
   } catch (e) { alert('Reload failed: ' + e.message); }
   poll();
 };
-$('relaylog').onclick = () => open('relay');
+$('relaylog').onclick = () => open(RELAY);
 $('p-close').onclick = close;
+$('follow').onchange = () => loadLog();
 document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 $('url').onfocus = e => e.target.select();
 $('copy').onclick = async () => {
