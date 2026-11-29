@@ -18,13 +18,16 @@ import (
 )
 
 // The test binary also serves as a fake stdio MCP server (RELAY_FAKE_CHILD=1), and as ringbearer itself
-// (RINGBEARER_TEST_MAIN=1) for the tests that run a supervisor.
+// (RINGBEARER_TEST_MAIN=1, version from RINGBEARER_TEST_VERSION) for the supervisor and update tests.
 func TestMain(m *testing.M) {
 	if os.Getenv("RELAY_FAKE_CHILD") == "1" {
 		fakeChild()
 		return
 	}
 	if os.Getenv("RINGBEARER_TEST_MAIN") == "1" {
+		if v := os.Getenv("RINGBEARER_TEST_VERSION"); v != "" {
+			version = v
+		}
 		main()
 		return
 	}

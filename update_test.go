@@ -22,7 +22,7 @@ func zipOf(t *testing.T, files map[string]string) []byte {
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
 	for n, c := range files {
-		w, err := zw.Create(n)
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: n, Method: zip.Store})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,11 +58,33 @@ func TestExtractBinary(t *testing.T) {
 	if _, err := extractBinary("a.zip", zipOf(t, map[string]string{"README.md": "x"})); err == nil {
 		t.Error("an archive without the binary must fail")
 	}
+	empty := map[string]string{binaryName(): ""}
+	for name, data := range map[string][]byte{"a.zip": zipOf(t, empty), "a.tar.gz": tarGzOf(t, empty)} {
+		if _, err := extractBinary(name, data); err == nil {
+			t.Errorf("%s: an empty binary must fail", name)
+		}
+	}
+}
+
+// newBinary is the content of the released binary: the test binary itself, which runs as ringbearer
+// with RINGBEARER_TEST_MAIN=1 and reports RINGBEARER_TEST_VERSION to `version`.
+func newBinary(t *testing.T) string {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RINGBEARER_TEST_MAIN", "1")
+	t.Setenv("RINGBEARER_TEST_VERSION", "9.9.9")
+	return string(b)
 }
 
 // fakeReleases serves a GitHub-like release API for tag v9.9.9 (also as latest) with the native archive.
 func fakeReleases(t *testing.T, sums func(name string, archive []byte) string) (downloads *atomic.Int32) {
-	files := map[string]string{binaryName(): "new binary"}
+	files := map[string]string{binaryName(): newBinary(t)}
 	name := assetName("9.9.9")
 	archive := tarGzOf(t, files)
 	if runtime.GOOS == "windows" {
@@ -106,6 +128,7 @@ func fakeExe(t *testing.T) string {
 
 func TestUpdateReplacesExe(t *testing.T) {
 	fakeReleases(t, goodSums)
+	want := newBinary(t)
 	for _, tag := range []string{"", "v9.9.9"} {
 		exe := fakeExe(t)
 		if runtime.GOOS == "windows" {
@@ -115,8 +138,8 @@ func TestUpdateReplacesExe(t *testing.T) {
 		if err != nil || ver != "9.9.9" {
 			t.Fatalf("tag %q: %q, %v", tag, ver, err)
 		}
-		if b, _ := os.ReadFile(exe); string(b) != "new binary" {
-			t.Errorf("exe holds %q", b)
+		if b, _ := os.ReadFile(exe); string(b) != want {
+			t.Errorf("exe not replaced by the new binary (%d bytes)", len(b))
 		}
 		if b, _ := os.ReadFile(exe + ".old"); runtime.GOOS == "windows" && string(b) != "old binary" {
 			t.Errorf(".old holds %q", b)
@@ -138,6 +161,19 @@ func TestUpdateBadChecksum(t *testing.T) {
 		if b, _ := os.ReadFile(exe); string(b) != "old binary" || len(entries) != 1 {
 			t.Errorf("exe changed to %q or extra files left (%d entries)", b, len(entries))
 		}
+	}
+}
+
+func TestUpdateWrongVersionReported(t *testing.T) {
+	fakeReleases(t, goodSums)
+	t.Setenv("RINGBEARER_TEST_VERSION", "1.0.0") // the downloaded binary does not say 9.9.9
+	exe := fakeExe(t)
+	if _, err := updateExe(exe, ""); err == nil {
+		t.Fatal("a binary reporting another version must abort")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(exe))
+	if b, _ := os.ReadFile(exe); string(b) != "old binary" || len(entries) != 1 {
+		t.Errorf("exe changed to %q or extra files left (%d entries)", b, len(entries))
 	}
 }
 

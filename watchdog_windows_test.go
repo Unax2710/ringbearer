@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -88,7 +89,7 @@ func TestSupervisorRestartedWhenKilled(t *testing.T) {
 		t.Fatal("no watchdog started")
 	}
 	time.Sleep(2 * time.Second)
-	t.Logf("watchdog working set: %.1f MB (test binary, larger than the release exe)", float64(processMemory(uint32(dog)))/(1<<20))
+	t.Logf("watchdog working set: %.1f MB (test binary)", float64(processMemory(uint32(dog)))/(1<<20))
 
 	// A second supervisor on the same logs folder (Run key + install, two restarters) exits at once.
 	dup := superviseCmd(t, cfg, logs, o.addr)
@@ -123,7 +124,9 @@ func TestSupervisorStopOnPurpose(t *testing.T) {
 	if !waitFor(func() bool { dog = dogPID(logs); return dog != 0 }, 5*time.Second) {
 		t.Fatal("no watchdog started")
 	}
-	stopSupervisor(logs)
+	if err := stopSupervisor(logs); err != nil {
+		t.Fatal(err)
+	}
 	cmd.Wait()
 	if !waitFor(func() bool { return !answers(o) }, 3*time.Second) {
 		t.Fatal("the relay still answers after the stop")
@@ -135,5 +138,31 @@ func TestSupervisorStopOnPurpose(t *testing.T) {
 	if p, err := os.FindProcess(dog); err == nil {
 		p.Release()
 		t.Errorf("watchdog %d still running", dog)
+	}
+}
+
+// stopSupervisor waits while a watchdog is starting a supervisor ("dog") or one runs ("sup"), and reports
+// a supervisor it could not stop, keeping its pid file.
+func TestStopSupervisorWaitsAndReports(t *testing.T) {
+	logs := t.TempDir()
+	os.WriteFile(pidFile(logs), []byte("999999999"), 0o644) // no such process: taskkill does nothing
+	dog, _, err := createNamed(objectName(logs, "dog"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(time.Second, func() { syscall.CloseHandle(dog) })
+	start := time.Now()
+	if err := stopSupervisor(logs); err != nil || time.Since(start) < time.Second {
+		t.Fatalf("returned after %v with %v; want nil after the watchdog's object went", time.Since(start), err)
+	}
+
+	os.WriteFile(pidFile(logs), []byte("999999999"), 0o644)
+	sup, _, _ := createNamed(objectName(logs, "sup"))
+	defer syscall.CloseHandle(sup)
+	if err := stopSupervisor(logs); err == nil {
+		t.Fatal("a supervisor still running must be reported")
+	}
+	if _, err := os.Stat(pidFile(logs)); err != nil {
+		t.Error("the pid file must be kept when the stop failed")
 	}
 }

@@ -74,7 +74,7 @@ This registers ringbearer for the **current user** and starts it right away:
 
 `install` prints the dashboard URL and the config and log paths, then checks that the relay answers.
 
-On Windows, the watchdog is a second `ringbearer.exe` process (about 17 MB of working set) that only waits for the supervisor. There is exactly one supervisor per logs folder: a second one exits at once. `uninstall` stops both for good; `install` stops them and starts a new pair. A manual `run --supervise` comes back when killed: end the watchdog first (its pid is the last `watchdog started, pid N` line of `watch.log`), then the supervisor within 1 s. A console build (`go build`) also stops with Ctrl+C.
+On Windows, the watchdog is a second `ringbearer.exe` process that only waits for the supervisor; it trims itself to about 1 MB of working set. There is exactly one supervisor per user and logs folder, across all of that user's sessions (console, RDP): a second one exits at once. `uninstall` stops both for good; `install` stops them and starts a new pair. A manual `run --supervise` comes back when killed: end the watchdog first (its pid is the last `watchdog started, pid N` line of `watch.log`), then the supervisor within 1 s. A console build (`go build`) also stops with Ctrl+C.
 
 - Re-running `install` replaces the registered flags: pass the full set each time (a flag left out goes back to its default).
 - Headless Linux: `loginctl enable-linger $USER` so it starts without a login session. No systemd (some WSL setups, containers): run `ringbearer run --supervise` from your session startup.
@@ -186,8 +186,10 @@ ringbearer version
 | `uninstall` | Stop the relay and remove the autostart. Config, logs and the binary stay. |
 | `status` | Show whether the autostart is registered, the registered command line, whether the relay answers, and the config and log paths. Exits non-zero if not registered or not running. |
 | `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Quick start](#4-point-your-clients-at-it)). |
-| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`, and replace this binary. If the autostart runs this binary, restart it so the supervisor and the relay run the new version. Does nothing if that version is already running. |
+| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`, and replace this binary. If the autostart runs this binary, restart it so the supervisor and the relay run the new version. If this binary already is that version, it is left as is (with a hint on restarting the autostart). |
 | `version` | Print the version (`-version` and `--version` work too). |
+
+Run `install`, `update` and `uninstall` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through.
 
 Flags of `run`, `install` and `status`:
 

@@ -222,11 +222,16 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 		return fmt.Errorf("registered, but nothing answers on %s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", baseURL(o), logs)
 	}
 	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: %s/\n  config:    %s\n  logs:      %s\n", baseURL(o), cfg, logs)
+	warnTokenEnv(o)
+	return nil
+}
+
+// warnTokenEnv: a token held only in this shell's variable is lost at the next logon or reboot.
+func warnTokenEnv(o options) {
 	if name := tokenEnvName(o); o.tokenFile == "" && os.Getenv(name) != "" {
 		fmt.Printf("warning: the token in %s will not reach the service after the next logon or reboot, which will then run without one.\n"+
 			"Put it in a file and install again with -token-file <path>.\n", name)
 	}
-	return nil
 }
 
 // baseURL is the relay's URL from this machine: a wildcard listen address is reached on loopback.

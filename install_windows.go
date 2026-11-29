@@ -51,9 +51,13 @@ func attachConsole() {
 func registerAutostart(exe string, flags []string, logs string) error {
 	// Idempotent: stop the previously registered instance (read before we overwrite it) and any on our logs dir.
 	if old, ok := registeredLogs(); ok {
-		stopSupervisor(old)
+		if err := stopSupervisor(old); err != nil {
+			return err
+		}
 	}
-	stopSupervisor(logs)
+	if err := stopSupervisor(logs); err != nil {
+		return err
+	}
 	_, o, _ := parseArgs(flags)
 	for i := 0; i < 8 && answers(o); i++ {
 		time.Sleep(250 * time.Millisecond) // the killed relay needs a moment to release the port
@@ -65,38 +69,50 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	if out, err := exec.Command("reg", "add", runKey, "/v", runValue, "/t", "REG_SZ", "/d", runCommandLine(exe, args), "/f").CombinedOutput(); err != nil {
 		return fmt.Errorf("reg add: %v: %s", err, out)
 	}
-	return startDetached(exe, args)
+	p, err := startDetached(exe, args)
+	if err != nil {
+		return err
+	}
+	return p.Release()
 }
 
-// startDetached starts a process without a console window that outlives this one.
+// startDetached starts a process without a console window that outlives this one; the caller releases it.
 // Breakaway keeps it out of the caller's job (a terminal or script closing it would kill us);
 // it fails if that job forbids breakaway, then start without.
-func startDetached(exe string, args []string) error {
+func startDetached(exe string, args []string) (*os.Process, error) {
 	cmd := exec.Command(exe, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow | createBreakawayFromJob, HideWindow: true}
 	if err := cmd.Start(); err != nil {
 		cmd = exec.Command(exe, args...)
 		hideWindow(cmd)
 		if err := cmd.Start(); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return cmd.Process.Release()
+	return cmd.Process, nil
 }
 
 // stopSupervisor kills the supervisor recorded in <logs>/supervisor.pid, with its tree (relay, MCP servers, watchdog).
 // The stop object, held until we return, keeps the watchdog from restarting it. Waiting for the guard to go
 // lets the next supervisor (install) start right after.
-func stopSupervisor(logs string) {
-	stop, _ := createNamed(objectName(logs, "stop"))
+func stopSupervisor(logs string) error {
+	stop, _, err := createNamed(objectName(logs, "stop"))
+	if err != nil {
+		log.Printf("cannot create the stop object (%v): a watchdog may restart the supervisor", err)
+	}
 	defer syscall.CloseHandle(stop)
 	killPIDFile(logs)
-	// The watchdog may have restarted it just before the stop object existed: that one wrote a new pid.
-	for i := 0; i < 20 && namedExists(objectName(logs, "sup")); i++ {
+	// A watchdog may be starting a new supervisor ("dog"), or have started one just before "stop" existed:
+	// that one writes a new pid.
+	for deadline := time.Now().Add(5 * time.Second); namedExists(objectName(logs, "sup")) || namedExists(objectName(logs, "dog")); {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the supervisor for %s is still running after 5 s (pid in %s)", logs, pidFile(logs))
+		}
 		time.Sleep(250 * time.Millisecond)
 		killPIDFile(logs)
 	}
 	os.Remove(pidFile(logs))
+	return nil
 }
 
 // killPIDFile kills the pid in <logs>/supervisor.pid and its tree.
@@ -114,7 +130,9 @@ func killPIDFile(logs string) {
 
 func unregisterAutostart() error {
 	if logs, ok := registeredLogs(); ok {
-		stopSupervisor(logs)
+		if err := stopSupervisor(logs); err != nil {
+			return err
+		}
 	}
 	if _, _, registered := autostartStatus(); registered {
 		if out, err := exec.Command("reg", "delete", runKey, "/v", runValue, "/f").CombinedOutput(); err != nil {

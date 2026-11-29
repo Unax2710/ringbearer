@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -47,16 +49,21 @@ func updateCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, "ringbearer update:", err, "(nothing was changed)")
 		return 1
 	}
+	reg, _, ok := autostartStatus()
+	ours := ok && len(reg) > 0 && sameFile(reg[0], exe)
 	if ver == "" {
-		fmt.Printf("ringbearer %s is already this version; nothing changed.\n", version)
+		fmt.Printf("this binary is already version %s: it was not replaced.\n", version)
+		if ours {
+			// The binary may have been replaced without a restart (a failed one, or by hand).
+			fmt.Println("If the autostart still runs an older version, restart it with `ringbearer install` and the registered flags (`ringbearer status` shows them).")
+		}
 		return 0
 	}
 	fmt.Printf("replaced %s: version %s -> %s.\n", exe, version, ver)
-	reg, _, ok := autostartStatus()
 	switch {
 	case !ok || len(reg) == 0:
 		fmt.Println("no autostart installed: nothing restarted. Restart your own `ringbearer run` to use the new version.")
-	case !sameFile(reg[0], exe):
+	case !ours:
 		fmt.Printf("the autostart runs %s, not this file: not restarted.\n", reg[0])
 	default:
 		if err := restartAutostart(reg); err != nil {
@@ -64,6 +71,9 @@ func updateCmd(args []string) int {
 			return 1
 		}
 		fmt.Println("restarted the autostart on the new version; check it with `ringbearer status`.")
+		if _, o, err := parseArgs(reg[1:]); err == nil {
+			warnTokenEnv(o)
+		}
 	}
 	return 0
 }
@@ -104,8 +114,14 @@ func updateExe(exe, tag string) (string, error) {
 	for _, a := range rel.Assets {
 		urls[a.Name] = a.URL
 	}
-	if urls[name] == "" || urls["checksums.txt"] == "" {
-		return "", fmt.Errorf("release %s has no %s or no checksums.txt", rel.TagName, name)
+	for _, k := range []string{name, "checksums.txt"} {
+		if urls[k] == "" {
+			return "", fmt.Errorf("release %s has no %s", rel.TagName, k)
+		}
+		// Plain http only when the API itself is (tests).
+		if !strings.HasPrefix(urls[k], "https://") && strings.HasPrefix(releasesURL, "https://") {
+			return "", fmt.Errorf("%s: not an https URL", urls[k])
+		}
 	}
 	archive, err := fetch(urls[name])
 	if err != nil {
@@ -122,7 +138,7 @@ func updateExe(exe, tag string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ver, replaceExe(exe, bin)
+	return ver, replaceExe(exe, bin, ver)
 }
 
 // assetName is goreleaser's archive name (.goreleaser.yaml).
@@ -184,13 +200,13 @@ func extractBinary(name string, data []byte) ([]byte, error) {
 			return nil, err
 		}
 		for _, f := range zr.File {
-			if path.Base(f.Name) == want {
+			if path.Base(f.Name) == want && f.Mode().IsRegular() {
 				rc, err := f.Open()
 				if err != nil {
 					return nil, err
 				}
 				defer rc.Close()
-				return io.ReadAll(rc)
+				return nonEmpty(io.ReadAll(rc))
 			}
 		}
 	} else {
@@ -208,17 +224,28 @@ func extractBinary(name string, data []byte) ([]byte, error) {
 				return nil, err
 			}
 			if h.Typeflag == tar.TypeReg && path.Base(h.Name) == want {
-				return io.ReadAll(tr)
+				return nonEmpty(io.ReadAll(tr))
 			}
 		}
 	}
 	return nil, fmt.Errorf("%s contains no %s", name, want)
 }
 
-// replaceExe swaps exe for bin. Windows can rename a running exe but not overwrite it: the running one becomes
-// <exe>.old, removed by the next update. On Unix, the rename replaces the file and running processes keep the old one.
-func replaceExe(exe string, bin []byte) error {
+func nonEmpty(b []byte, err error) ([]byte, error) {
+	if err == nil && len(b) == 0 {
+		err = errors.New("the binary in the archive is empty")
+	}
+	return b, err
+}
+
+// replaceExe swaps exe for bin once bin runs and reports version ver. Windows can rename a running exe but not
+// overwrite it: the running one becomes <exe>.old, removed by the next update. On Unix, the rename replaces
+// the file and running processes keep the old one.
+func replaceExe(exe string, bin []byte, ver string) error {
 	old, tmp := exe+".old", exe+".new"
+	if runtime.GOOS == "windows" {
+		tmp = strings.TrimSuffix(exe, ".exe") + ".new.exe" // Windows runs a file by name only with an executable extension
+	}
 	if runtime.GOOS == "windows" {
 		if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("cannot remove %s left by a previous update (still running?): %w", old, err)
@@ -227,6 +254,13 @@ func replaceExe(exe string, bin []byte) error {
 	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
 		os.Remove(tmp)
 		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, tmp, "version").Output()
+	if got := strings.TrimSpace(string(out)); err != nil || got != "ringbearer "+ver {
+		os.Remove(tmp)
+		return fmt.Errorf("the downloaded binary does not run as ringbearer %s (got %q, %v)", ver, got, err)
 	}
 	if runtime.GOOS == "windows" {
 		if err := os.Rename(exe, old); err != nil {
