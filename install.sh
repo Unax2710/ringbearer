@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-line install: curl -fsSL https://raw.githubusercontent.com/OWNER/ringbearer/main/install.sh | sh
+# One-line install: curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/OWNER/ringbearer/main/install.sh | sh
 # Installs the latest release into ~/.local/bin. No sudo; does not run `ringbearer install`.
 set -eu
 
@@ -42,15 +42,16 @@ main() {
 	os=$(detect_os)
 	arch=$(detect_arch)
 	# The version is in the archive name: read it from checksums.txt.
-	tmp=$(mktemp -d)
+	# Inside DEST: the final mv stays on one filesystem (atomic) and replaces a running binary safely.
+	mkdir -p "$DEST"
+	tmp=$(mktemp -d "$DEST/.ringbearer-install.XXXXXX")
 	trap 'rm -rf "$tmp"' EXIT
-	curl -fsSL "$BASE/checksums.txt" -o "$tmp/checksums.txt"
+	curl --proto '=https' --tlsv1.2 -fsSL "$BASE/checksums.txt" -o "$tmp/checksums.txt"
 	archive=$(awk -v s="_${os}_${arch}.tar.gz" 'index($2, s) { print $2; exit }' "$tmp/checksums.txt")
 	[ -n "$archive" ] || { echo "no release for ${os}/${arch}" >&2; exit 1; }
-	curl -fsSL "$BASE/$archive" -o "$tmp/$archive"
+	curl --proto '=https' --tlsv1.2 -fsSL "$BASE/$archive" -o "$tmp/$archive"
 	verify_archive "$tmp/$archive" "$tmp/checksums.txt"
 	tar -xzf "$tmp/$archive" -C "$tmp" ringbearer
-	mkdir -p "$DEST"
 	mv "$tmp/ringbearer" "$DEST/ringbearer"
 	chmod +x "$DEST/ringbearer"
 	echo "ringbearer installed to $DEST/ringbearer"
