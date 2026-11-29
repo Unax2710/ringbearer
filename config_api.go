@@ -236,15 +236,12 @@ func saveConfig(reg *registry, edited string, old []byte, top, servers map[strin
 	})
 }
 
-// replaceFile writes data to path atomically, after keeping old (nil: the file did not exist) as path.bak:
+// replaceFile writes data to path atomically, after keeping old (nil: no backup) as path.bak:
 // a crash mid-write leaves the old file, never a truncated one. check (optional) vets the temp file first.
 func replaceFile(path string, old, data []byte, check func(tmp string) error) error {
-	// A file symlinked from a dotfiles repo stays a link: the target is what gets replaced.
-	if old != nil {
-		var err error
-		if path, err = filepath.EvalSymlinks(path); err != nil {
-			return err
-		}
+	// A file symlinked from a dotfiles repo stays a link: the target is what gets replaced. A missing file: path itself.
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p
 	}
 	// The temp file is 0600: the file may hold secrets, so it stays that way on Unix after an edit.
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")

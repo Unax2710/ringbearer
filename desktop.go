@@ -18,10 +18,11 @@ import (
 
 // desktopConfigFile is Claude Desktop's config file; a var so tests point it to a temp file.
 var desktopConfigFile = func() (string, error) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
-		return "", errors.New("Claude Desktop exists only on Windows and macOS")
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return "", errors.New("Claude Desktop exists only on Windows, macOS and Linux")
 	}
-	dir, err := os.UserConfigDir() // %APPDATA% on Windows, ~/Library/Application Support on macOS
+	// %APPDATA%, ~/Library/Application Support, ~/.config (or $XDG_CONFIG_HOME), as in the MCP docs.
+	dir, err := os.UserConfigDir()
 	return filepath.Join(dir, "Claude", "claude_desktop_config.json"), err
 }
 
@@ -54,9 +55,17 @@ func editDesktop(w io.Writer, ri relayInfo, remove, dry bool) error {
 	if err != nil {
 		return err
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+	// Claude Desktop passes only a few of its own environment variables to its servers: a token must come from a file.
+	if !remove && ri.tokenEnv != "" && !contains(ri.bridge, "-token-file") {
+		return errors.New("the relay takes its token from an environment variable, which Claude Desktop does not pass on to its servers.\n" +
+			"Install the relay with -token-file <path> (the bridge then reads the same file), then run connect desktop again")
+	}
+	// The registered relay binary rather than this one, which may be a download or a versioned package path.
+	exe := ri.exe
+	if exe == "" {
+		if exe, err = os.Executable(); err != nil {
+			return err
+		}
 	}
 	old, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -106,12 +115,10 @@ func editDesktop(w io.Writer, ri relayInfo, remove, dry bool) error {
 			fmt.Fprintln(w, "already connected:", n)
 			continue
 		} else {
-			// What Desktop ran before, so it can be restored by hand; env values are never printed (they are in the .bak).
-			was := "(no command)"
+			// What Desktop ran before. Arguments, env values and URLs may hold secrets: only the command is shown, the rest is in the .bak.
+			was := "a url entry"
 			if cur.Command != "" {
-				was = runCommandLine(cur.Command, cur.Args)
-			} else if cur.URL != "" {
-				was = "url " + cur.URL
+				was = fmt.Sprintf("%s with %d argument(s)", cur.Command, len(cur.Args))
 			}
 			if len(cur.Env) > 0 {
 				keys := make([]string, 0, len(cur.Env))
@@ -140,16 +147,21 @@ func editDesktop(w io.Writer, ri relayInfo, remove, dry bool) error {
 		return err
 	}
 	out.WriteByte('\n')
-	if err := replaceFile(path, old, out.Bytes(), nil); err != nil {
+	// The first backup holds the user's own entries: a later run must not replace it with bridges.
+	bak := old
+	if fileExists(path + ".bak") {
+		bak = nil
+	}
+	if err := replaceFile(path, bak, out.Bytes(), nil); err != nil {
 		return err
 	}
-	if old != nil {
+	switch {
+	case bak != nil:
 		fmt.Fprintf(w, "previous file kept as %s.bak\n", path)
+	case old != nil:
+		fmt.Fprintf(w, "%s.bak, from an earlier run, left as it was\n", path)
 	}
-	if ri.tokenEnv != "" && !contains(ri.bridge, "-token-file") {
-		fmt.Fprintf(w, "The relay requires a token: set %s in the environment Claude Desktop starts from.\n", ri.tokenEnv)
-	}
-	fmt.Fprintln(w, "Restart Claude Desktop to apply (quit it from the tray or menu bar: closing the window is not enough).")
+	fmt.Fprintln(w, "Start Claude Desktop again to apply (if it was running, quit it from the tray or menu bar: closing the window is not enough).")
 	return nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -54,12 +55,13 @@ type bridge struct {
 	outMu sync.Mutex
 	out   io.Writer
 
-	mu       sync.Mutex
-	sid      string // "" until initialize (and for 2026-07-28 clients, which have no session)
-	proto    string
-	init     []byte                        // the client's initialize, replayed when the relay lost the session
-	inflight map[string]context.CancelFunc // by JSON-RPC id
-	listen   sync.Once
+	mu        sync.Mutex
+	sid       string // "" until initialize (and for 2026-07-28 clients, which have no session)
+	proto     string
+	init      []byte                       // the client's initialize, replayed when the relay lost the session
+	inflight  map[string]context.CancelFunc // by JSON-RPC id
+	listening bool                          // the GET stream loop runs
+	gone      bool                          // the relay answered 404 to initialize: server removed or disabled
 
 	reinitMu sync.Mutex
 }
@@ -126,13 +128,16 @@ func (b *bridge) run(in io.Reader) {
 			var m struct {
 				ID     json.RawMessage `json:"id"`
 				Method string          `json:"method"`
-				Params struct {
-					RequestID json.RawMessage `json:"requestId"`
-				} `json:"params"`
+				Params json.RawMessage `json:"params"`
 			}
+			// Answered here, with id null: the client would otherwise wait for a reply forever.
 			switch {
+			case !json.Valid(line):
+				b.write(errorMsg(nil, -32700, "Parse error"))
+			case line[0] == '[':
+				b.write(errorMsg(nil, -32600, "JSON-RPC batches are not supported"))
 			case json.Unmarshal(line, &m) != nil:
-				log.Printf("ignored a stdin line that is not JSON")
+				b.write(errorMsg(nil, -32600, "Invalid Request"))
 			case m.Method == "initialize":
 				b.mu.Lock()
 				b.init = line
@@ -142,7 +147,11 @@ func (b *bridge) run(in io.Reader) {
 				// a reply to a server request: the relay never forwards any, nothing to answer
 			case m.ID == nil:
 				if m.Method == "notifications/cancelled" {
-					b.cancel(m.Params.RequestID)
+					var p struct {
+						RequestID json.RawMessage `json:"requestId"`
+					}
+					json.Unmarshal(m.Params, &p)
+					b.cancel(p.RequestID)
 				}
 				go b.forward(line, nil, false)
 			default:
@@ -166,12 +175,12 @@ func (b *bridge) run(in io.Reader) {
 	}
 }
 
-// cancel aborts the POST of a cancelled request when there is no session: in 2026-07-28 closing the
-// stream IS the cancellation. With a session the relay forwards notifications/cancelled to the server.
+// cancel aborts the POST of a cancelled request. Without a session (2026-07-28) closing the stream IS the
+// cancellation; with one, the relay still routes the notification to the server, and the dropped stream frees both sides.
 func (b *bridge) cancel(id json.RawMessage) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if c := b.inflight[key(id)]; c != nil && b.sid == "" {
+	if c := b.inflight[key(id)]; c != nil {
 		c()
 	}
 }
@@ -205,28 +214,41 @@ func (b *bridge) post(ctx context.Context, body []byte, sid string) (*http.Respo
 	return b.client.Do(req)
 }
 
-// roundTrip posts a message. Only when it provably did not reach the server (relay unreachable, or 404 on a
+var errGone = errors.New("this server is not in the relay's config (removed or disabled)")
+
+// roundTrip posts a message. Only when it provably did not reach the server (connection refused, or 404 on a
 // session the relay forgot after a restart) is it sent again: after a transparent re-initialize, or with a
-// short backoff for up to retryFor.
+// short backoff for up to retryFor. Any other error may come after the relay read the request: never resent.
 func (b *bridge) roundTrip(ctx context.Context, body []byte) (*http.Response, error) {
 	deadline := time.Now().Add(b.retryFor)
 	reinited := false
 	for {
 		sid, _ := b.session()
 		resp, err := b.post(ctx, body, sid)
-		if err == nil && resp.StatusCode == http.StatusNotFound && sid != "" && !reinited {
+		var op *net.OpError
+		switch {
+		case err == nil && resp.StatusCode == http.StatusNotFound && sid != "" && !reinited:
 			resp.Body.Close()
 			if err = b.reinit(sid); err == nil {
 				reinited = true
 				continue
 			}
-		} else if err == nil {
+			if err == errGone {
+				return nil, err
+			}
+		case err == nil:
 			return resp, nil
-		}
-		if ctx.Err() != nil || time.Now().After(deadline) {
+		case !errors.As(err, &op) || op.Op != "dial":
 			return nil, err
 		}
-		time.Sleep(500 * time.Millisecond)
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
 	}
 }
 
@@ -245,13 +267,24 @@ func (b *bridge) forward(body []byte, id json.RawMessage, isInit bool) {
 		}()
 	}
 	resp, err := b.roundTrip(ctx, body)
-	if err != nil {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return // cancelled by the client, or stdin closed: nobody waits for an answer
+	case err == errGone:
+		b.fail(id, "ringbearer: "+err.Error())
+		return
+	case err != nil:
 		b.fail(id, fmt.Sprintf("ringbearer relay unreachable at %s: %v", b.url, err))
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		text, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		// A JSON-RPC answer carried by an error status (e.g. -32022 with the supported versions): passed on as is.
+		if id != nil && strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") && isReply(text) {
+			b.write(text)
+			return
+		}
 		b.fail(id, fmt.Sprintf("ringbearer relay: %s: %s", resp.Status, bytes.TrimSpace(text)))
 		return
 	}
@@ -288,8 +321,15 @@ func (b *bridge) adopt(resp *http.Response, m []byte) bool {
 	}
 	b.mu.Lock()
 	b.sid, b.proto = resp.Header.Get("Mcp-Session-Id"), r.Result.ProtocolVersion
+	if b.gone {
+		log.Printf("the server is back in the relay's config")
+	}
+	start := !b.listening
+	b.listening, b.gone = true, false
 	b.mu.Unlock()
-	b.listen.Do(func() { go b.listenLoop() })
+	if start {
+		go b.listenLoop()
+	}
 	return true
 }
 
@@ -307,18 +347,30 @@ func (b *bridge) reinit(old string) error {
 	if init == nil {
 		return errors.New("no initialize to replay")
 	}
-	resp, err := b.post(context.Background(), init, "")
+	// Bounded: it holds reinitMu. A restarted relay may have to start the server first (npx can take a while).
+	ctx, cancel := context.WithTimeout(b.ctx, time.Minute)
+	defer cancel()
+	resp, err := b.post(ctx, init, "")
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		b.mu.Lock()
+		if !b.gone {
+			log.Print(errGone)
+		}
+		b.gone = true
+		b.mu.Unlock()
+		return errGone
+	}
 	ok := false
 	messages(resp, func(m []byte) { ok = ok || b.adopt(resp, m) })
 	if !ok {
 		return fmt.Errorf("re-initialize refused: %s", resp.Status)
 	}
 	sid, _ := b.session()
-	if r, err := b.post(context.Background(), []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), sid); err == nil {
+	if r, err := b.post(ctx, []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), sid); err == nil {
 		r.Body.Close()
 	}
 	log.Printf("new relay session (the relay restarted)")
@@ -326,7 +378,8 @@ func (b *bridge) reinit(old string) error {
 }
 
 // listenLoop keeps the GET stream open: notifications that belong to no request (list_changed, logs).
-// The relay sends no server requests on it (it answers them itself).
+// The relay sends no server requests on it (it answers them itself). It stops while the server is gone
+// from the relay's config; the next successful re-initialize starts it again.
 func (b *bridge) listenLoop() {
 	for b.ctx.Err() == nil {
 		sid, _ := b.session()
@@ -334,15 +387,25 @@ func (b *bridge) listenLoop() {
 		req.Header.Set("Accept", "text/event-stream")
 		b.headers(req, sid)
 		if resp, err := b.client.Do(req); err == nil {
+			gone := false
 			switch resp.StatusCode {
 			case http.StatusOK:
 				messages(resp, b.write)
 			case http.StatusNotFound:
-				b.reinit(sid) // the relay restarted while Desktop was idle
+				gone = b.reinit(sid) == errGone // otherwise the relay restarted while Desktop was idle
 			}
 			resp.Body.Close()
+			if gone {
+				b.mu.Lock()
+				b.listening = false
+				b.mu.Unlock()
+				return
+			}
 		}
-		time.Sleep(time.Second)
+		select {
+		case <-b.ctx.Done():
+		case <-time.After(time.Second):
+		}
 	}
 }
 

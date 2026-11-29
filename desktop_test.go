@@ -55,7 +55,7 @@ func TestConnectDesktop(t *testing.T) {
 		t.Fatalf("backup: %q", bak)
 	}
 	o := out.String()
-	if !strings.Contains(o, `node "old server.js" (env SECRET)`) || strings.Contains(o, "s3cr3t") || !strings.Contains(o, "Restart Claude Desktop") {
+	if !strings.Contains(o, "node with 1 argument(s) (env SECRET)") || strings.Contains(o, "old server.js") || strings.Contains(o, "s3cr3t") || !strings.Contains(o, "Start Claude Desktop again") {
 		t.Fatalf("output:\n%s", o)
 	}
 
@@ -78,6 +78,33 @@ func TestConnectDesktop(t *testing.T) {
 	json.Unmarshal(got, &doc)
 	if _, ok := doc.McpServers["fake"]; ok || doc.McpServers["zeta"].Command != "npx" || doc.McpServers["new"].Command != exe {
 		t.Fatalf("remove: %+v", doc.McpServers)
+	}
+	// Later writes keep the first backup: it holds the user's own entries.
+	if bak, _ := os.ReadFile(path + ".bak"); string(bak) != orig {
+		t.Fatalf("backup replaced: %q", bak)
+	}
+}
+
+func TestConnectDesktopTokenAndExe(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "claude_desktop_config.json")
+	useDesktopFile(t, path)
+	var out bytes.Buffer
+	// Desktop does not pass the relay's token variable on: refused, and nothing written.
+	if err := editDesktop(&out, relayInfo{names: []string{"a"}, tokenEnv: defaultTokenEnv}, false, false); err == nil || !strings.Contains(err.Error(), "-token-file") {
+		t.Fatalf("token from the environment: %v", err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file written despite the refusal")
+	}
+	ri := relayInfo{names: []string{"a"}, tokenEnv: defaultTokenEnv, bridge: []string{"-token-file", "/t"}, exe: "/opt/rb/ringbearer"}
+	if err := editDesktop(&out, ri, false, false); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct{ McpServers map[string]desktopEntry }
+	got, _ := os.ReadFile(path)
+	json.Unmarshal(got, &doc)
+	if want := (desktopEntry{Command: "/opt/rb/ringbearer", Args: []string{"bridge", "-token-file", "/t", "a"}}); !reflect.DeepEqual(doc.McpServers["a"], want) {
+		t.Fatalf("entry: %s", got)
 	}
 }
 

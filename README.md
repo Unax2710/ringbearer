@@ -117,7 +117,7 @@ Remove the per-session copies of these servers from your client config, or you w
 
 Claude Desktop only launches local stdio servers: it ignores a `url` entry in `claude_desktop_config.json`, and its custom connectors go through Anthropic's cloud, which cannot reach `127.0.0.1`. So it normally runs its own copy of every server. Instead, it can run `ringbearer bridge <name>`, a small process that forwards stdio to the shared server in the relay.
 
-To get the same servers everywhere, each running once:
+To get the same servers everywhere, each running once, first quit Claude Desktop completely (from the tray or menu bar: closing the window is not enough), since it may rewrite its config file while running. Then:
 
 ```sh
 ringbearer import desktop    # copy Desktop's own stdio servers into relay.json
@@ -125,11 +125,12 @@ ringbearer connect desktop   # point Desktop's entries at the relay
 ringbearer connect claude    # and/or: ringbearer connect codex
 ```
 
-Then quit Claude Desktop completely (from the tray or menu bar: closing the window is not enough) and start it again.
+Then start Claude Desktop again. The config file is `%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/Library/Application Support/Claude/` on macOS and `~/.config/Claude/` on Linux.
 
 - `import desktop` adds each stdio entry of the Desktop file whose name `relay.json` does not have yet (same checks, `.bak` and atomic write as the dashboard). It skips `url` entries, entries that are already bridges, and names already in the relay, and says why for each. It never changes the Desktop file. `env` values are copied as they are: move secrets to `${VAR}` afterwards if you prefer. It is refused when the relay runs with `-read-only-config`.
-- `connect desktop` sets `mcpServers.<name>` to `{"command": "<path of ringbearer>", "args": ["bridge", ..., "<name>"]}` for each enabled server, with the relay's `-addr`, `-tls-cert`, `-token-file` or `-token-env` when they are not the defaults. Other keys and servers are kept, in their order. The previous file is kept as `claude_desktop_config.json.bak`. When it replaces a different entry with the same name, it prints that entry's command and arguments (never `env` values). `-only`, `-remove` (bridge entries only) and `-dry-run` work as for the other clients.
-- The bridge re-opens its relay session by itself when the relay restarts (update, crash, sleep). A request sent while the relay is down waits up to 30 s, then gets an error; the Desktop session stays up. A request already running when the relay goes down gets an error and is not sent again (a tool call could run twice).
+- `connect desktop` sets `mcpServers.<name>` to `{"command": "<path of ringbearer>", "args": ["bridge", ..., "<name>"]}` for each enabled server, with the relay's `-addr`, `-tls-cert` and `-token-file` when they are not the defaults. The path is that of the installed relay. Other keys and servers are kept, in their order. The file as it was before the first run is kept as `claude_desktop_config.json.bak` (later runs do not replace it). When it replaces a different entry with the same name, it prints that entry's command and its number of arguments (arguments, `env` values and URLs may hold secrets: see the `.bak`).
+- **Token:** Claude Desktop passes only a few of its environment variables to its servers, so a relay that reads its token from a variable (`-token-env`, `RINGBEARER_TOKEN`) cannot be reached that way: `connect desktop` refuses. Install the relay with `-token-file <path>`; the bridge reads the same file. The token is never written into the Desktop file. `-only`, `-remove` (bridge entries only) and `-dry-run` work as for the other clients.
+- The bridge re-opens its relay session by itself when the relay restarts (update, crash, sleep). A request sent while the relay is down waits up to 30 s, then gets an error; the Desktop session stays up. A request already running when the relay goes down gets an error and is not sent again (a tool call could run twice). A server removed or disabled in `relay.json` answers each request with an error right away.
 - Memory per bridge, measured on a GitHub Windows runner: about 2 MB private working set (Task Manager's "Memory" column) and 10 MB working set (the dashboard's measure, which also counts the program's pages shared with the relay and the other bridges). On a Windows 11 workstation with endpoint security, the working set was 19 MB. Windows also reports about 45 MB committed, of which 32 MB is a buffer of Go's crypto package that is reserved but never touched. A duplicate Node.js or Python server usually takes far more.
 - Logs go to stderr, which Claude Desktop keeps in its own MCP log files.
 

@@ -22,6 +22,7 @@ type relayInfo struct {
 	cfgPath  string
 	readOnly bool     // -read-only-config: import must not write the relay config
 	bridge   []string // flags for `ringbearer bridge`, only those that differ from the defaults
+	exe      string   // the registered relay binary; "" when none is registered
 }
 
 // flagValue reads "-name v", "--name v" or "-name=v" from a registered command line.
@@ -41,8 +42,9 @@ func flagValue(args []string, name string) (string, bool) {
 
 func loadRelayInfo() (relayInfo, error) {
 	var rargs []string
+	var exe string
 	if args, _, ok := autostartStatus(); ok && len(args) > 0 {
-		rargs = args[1:]
+		exe, rargs = args[0], args[1:]
 	}
 	addr, ok := flagValue(rargs, "addr")
 	if !ok {
@@ -70,7 +72,7 @@ func loadRelayInfo() (relayInfo, error) {
 	} else if _, ok := flagValue(rargs, "token-file"); ok {
 		ri.tokenEnv = defaultTokenEnv
 	}
-	ri.cfgPath = cfg
+	ri.cfgPath, ri.exe = cfg, exe
 	for _, a := range rargs {
 		// A boolean flag: flagValue misses it when it is last.
 		a = strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
