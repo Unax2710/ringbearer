@@ -83,3 +83,6 @@ func autostartStatus() (args []string, where string, ok bool) {
 	}
 	return nil, p + " (no ExecStart)", false
 }
+
+// restartAutostart restarts the unit, so the relay runs the new binary.
+func restartAutostart([]string) error { return systemctl("restart", unitName) }

@@ -45,6 +45,11 @@ func main() {
 			}
 			fmt.Println("ringbearer", version)
 			return
+		case "update":
+			attachConsole()
+			os.Exit(updateCmd(os.Args[2:]))
+		case "watchdog": // internal: started by the Windows supervisor, see watchdog_windows.go
+			os.Exit(watchdogCmd(os.Args[2:]))
 		}
 	}
 	cmd, o, err := parseArgs(os.Args[1:])
@@ -135,12 +140,14 @@ func main() {
 
 // watchRelay restarts the relay within ~1 s if it exits: a scheduled task only restarts once per
 // minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
-// To update the exe: rename it (Windows allows this even while running), copy the new one,
-// then kill the relay (not this supervisor): it restarts on the new file.
+// `ringbearer update` swaps the exe, then restarts this supervisor and the relay on the new file.
 func watchRelay(args []string, logDir string) {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
+	}
+	if !guardSupervisor(logDir, exe, append([]string{"run", "--supervise"}, args[1:]...)) {
+		return
 	}
 	if err := writePID(logDir); err != nil {
 		log.Printf("cannot write pid file: %v", err)

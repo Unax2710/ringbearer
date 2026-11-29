@@ -47,8 +47,7 @@ func attachConsole() {
 	log.SetOutput(os.Stderr)
 }
 
-// shortcut: the Run key only starts the supervisor at logon; if the supervisor itself is killed
-// nothing restarts it before the next logon. Upgrade to a scheduled task with a restart policy.
+// The Run key only starts the supervisor at logon; its watchdog (watchdog_windows.go) restarts it if it is killed.
 func registerAutostart(exe string, flags []string, logs string) error {
 	// Idempotent: stop the previously registered instance (read before we overwrite it) and any on our logs dir.
 	if old, ok := registeredLogs(); ok {
@@ -66,9 +65,13 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	if out, err := exec.Command("reg", "add", runKey, "/v", runValue, "/t", "REG_SZ", "/d", runCommandLine(exe, args), "/f").CombinedOutput(); err != nil {
 		return fmt.Errorf("reg add: %v: %s", err, out)
 	}
-	// Start now, detached and without a console window: the supervisor outlives this process.
-	// Breakaway keeps it out of the caller's job (a terminal or script closing it would kill us);
-	// it fails if that job forbids breakaway, then start without.
+	return startDetached(exe, args)
+}
+
+// startDetached starts a process without a console window that outlives this one.
+// Breakaway keeps it out of the caller's job (a terminal or script closing it would kill us);
+// it fails if that job forbids breakaway, then start without.
+func startDetached(exe string, args []string) error {
 	cmd := exec.Command(exe, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow | createBreakawayFromJob, HideWindow: true}
 	if err := cmd.Start(); err != nil {
@@ -81,11 +84,25 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	return cmd.Process.Release()
 }
 
-// stopSupervisor kills the supervisor recorded in <logs>/supervisor.pid, with its tree (relay, MCP servers).
-// The image filter guards against the pid having been reused by another program.
+// stopSupervisor kills the supervisor recorded in <logs>/supervisor.pid, with its tree (relay, MCP servers, watchdog).
+// The stop object, held until we return, keeps the watchdog from restarting it. Waiting for the guard to go
+// lets the next supervisor (install) start right after.
 func stopSupervisor(logs string) {
-	p := pidFile(logs)
-	raw, err := os.ReadFile(p)
+	stop, _ := createNamed(objectName(logs, "stop"))
+	defer syscall.CloseHandle(stop)
+	killPIDFile(logs)
+	// The watchdog may have restarted it just before the stop object existed: that one wrote a new pid.
+	for i := 0; i < 20 && namedExists(objectName(logs, "sup")); i++ {
+		time.Sleep(250 * time.Millisecond)
+		killPIDFile(logs)
+	}
+	os.Remove(pidFile(logs))
+}
+
+// killPIDFile kills the pid in <logs>/supervisor.pid and its tree.
+// The image filter guards against the pid having been reused by another program.
+func killPIDFile(logs string) {
+	raw, err := os.ReadFile(pidFile(logs))
 	if err != nil {
 		return
 	}
@@ -93,7 +110,6 @@ func stopSupervisor(logs string) {
 		exe, _ := os.Executable()
 		exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid), "/FI", "IMAGENAME eq "+filepath.Base(exe)).Run()
 	}
-	os.Remove(p)
 }
 
 func unregisterAutostart() error {
@@ -119,4 +135,17 @@ func autostartStatus() (args []string, where string, ok bool) {
 		}
 	}
 	return nil, "no HKCU Run entry", false
+}
+
+// restartAutostart restarts the supervisor and the relay the way install does, with the registered command (exe run --supervise flags).
+func restartAutostart(args []string) error {
+	_, o, err := parseArgs(args[1:])
+	if err != nil {
+		return err
+	}
+	cfg, logs, _, err := resolvePaths(o.config, o.logs, filepath.Dir(args[0]))
+	if err != nil {
+		return err
+	}
+	return registerAutostart(args[0], flagArgs(o, cfg, logs), logs)
 }

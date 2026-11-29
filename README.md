@@ -70,9 +70,11 @@ This registers ringbearer for the **current user** and starts it right away:
 |---|---|---|
 | Linux | systemd user unit `~/.config/systemd/user/ringbearer.service` | `Restart=always` |
 | macOS | LaunchAgent `~/Library/LaunchAgents/io.github.ringbearer.plist` | `KeepAlive` |
-| Windows | `HKCU\...\CurrentVersion\Run` value `ringbearer`, which starts a built-in supervisor (`run --supervise`) | within about 1 s, by the supervisor |
+| Windows | `HKCU\...\CurrentVersion\Run` value `ringbearer`, which starts a built-in supervisor (`run --supervise`) | within about 1 s, by the supervisor; if the supervisor itself is killed, a small watchdog process starts a new one within about 1 s |
 
 `install` prints the dashboard URL and the config and log paths, then checks that the relay answers.
+
+On Windows, the watchdog is a second `ringbearer.exe` process (about 17 MB of working set) that only waits for the supervisor. There is exactly one supervisor per logs folder: a second one exits at once. `install` and `uninstall` stop both for good. A manual `run --supervise` stops with Ctrl+C or by closing its console; killed any other way, it comes back.
 
 - Re-running `install` replaces the registered flags: pass the full set each time (a flag left out goes back to its default).
 - Headless Linux: `loginctl enable-linger $USER` so it starts without a login session. No systemd (some WSL setups, containers): run `ringbearer run --supervise` from your session startup.
@@ -126,7 +128,7 @@ Remove the per-session copies of these servers from your client config, or you w
 
 On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are honored. `-config` and `-logs` override both. If the default config does not exist, it is created empty (`{"mcpServers":{}}`). An explicit `-config` that does not exist is an error.
 
-In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), `watch.log` (the supervisor, `run --supervise`, on any OS) and `supervisor.pid`. Log files roll over at 5 MB, and one previous file is kept as `.1`.
+In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), `watch.log` (the supervisor, `run --supervise`, on any OS, and the Windows watchdog) and `supervisor.pid`. Log files roll over at 5 MB, and one previous file is kept as `.1`.
 
 ### Format
 
@@ -173,6 +175,7 @@ When installed as a service on Linux or macOS, the relay only gets your `PATH`: 
 ```
 ringbearer [run|install|uninstall|status] [flags]
 ringbearer connect claude|codex [-only a,b] [-remove] [-dry-run]
+ringbearer update [-tag vX.Y.Z]
 ringbearer version
 ```
 
@@ -183,6 +186,7 @@ ringbearer version
 | `uninstall` | Stop the relay and remove the autostart. Config, logs and the binary stay. |
 | `status` | Show whether the autostart is registered, the registered command line, whether the relay answers, and the config and log paths. Exits non-zero if not registered or not running. |
 | `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Quick start](#4-point-your-clients-at-it)). |
+| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`, and replace this binary. If the autostart runs this binary, restart it so the supervisor and the relay run the new version. Does nothing if that version is already running. |
 | `version` | Print the version (`-version` and `--version` work too). |
 
 Flags of `run`, `install` and `status`:
@@ -269,10 +273,10 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **A request in flight when its server crashes fails** with an error. It is never replayed, since it may already have had an effect.
 - **Codex per-tool settings:** when `connect codex` replaces an existing entry with the same name but a different URL or token variable, Codex drops its per-tool settings (`[mcp_servers.<name>.tools.*]`). `connect` says so, and skips entries that are already identical.
 - **macOS:** if the relay itself is killed with `SIGKILL`, its servers are not killed with it; most MCP servers exit on their own when their stdin closes. On Linux, the kernel kills the direct child; a process it started (for example the `node` started by `npx`) also exits when its stdin closes.
-- **Windows:** the Run key starts the supervisor only at logon. If the supervisor itself is killed, nothing restarts it before the next logon; run `ringbearer install` again to start it now.
+- **Windows:** "End process tree" on the supervisor in Task Manager can kill its watchdog before the watchdog acts; then nothing restarts it before the next logon. Run `ringbearer install` again to start it now.
 - **Linux and macOS services only get your `PATH`** (see [Configuration](#format)).
 - **JSON-RPC batches** (removed from MCP in 2025-06-18) are refused.
-- **Updating:** replace the binary (the install scripts can be run again), then run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them) to restart on the new version.
+- **Updating:** `ringbearer update`. It keeps the registered flags. On Windows the replaced binary stays as `ringbearer.exe.old` until the next update. You can also replace the binary yourself (the install scripts can be run again), then run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them).
 - **Uninstalling:**
   1. `ringbearer connect claude -remove` and `ringbearer connect codex -remove` (do this first: `connect` reads the installed relay's settings);
   2. `ringbearer uninstall`;

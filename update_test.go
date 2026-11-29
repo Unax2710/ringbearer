@@ -1,0 +1,157 @@
+package main
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func zipOf(t *testing.T, files map[string]string) []byte {
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for n, c := range files {
+		w, err := zw.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(c))
+	}
+	zw.Close()
+	return b.Bytes()
+}
+
+func tarGzOf(t *testing.T, files map[string]string) []byte {
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	tw := tar.NewWriter(gz)
+	for n, c := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o755, Size: int64(len(c)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		tw.Write([]byte(c))
+	}
+	tw.Close()
+	gz.Close()
+	return b.Bytes()
+}
+
+func TestExtractBinary(t *testing.T) {
+	files := map[string]string{"README.md": "readme", binaryName(): "new binary", "LICENSE": "mit"}
+	for name, data := range map[string][]byte{"a.zip": zipOf(t, files), "a.tar.gz": tarGzOf(t, files)} {
+		bin, err := extractBinary(name, data)
+		if err != nil || string(bin) != "new binary" {
+			t.Errorf("%s: %q, %v", name, bin, err)
+		}
+	}
+	if _, err := extractBinary("a.zip", zipOf(t, map[string]string{"README.md": "x"})); err == nil {
+		t.Error("an archive without the binary must fail")
+	}
+}
+
+// fakeReleases serves a GitHub-like release API for tag v9.9.9 (also as latest) with the native archive.
+func fakeReleases(t *testing.T, sums func(name string, archive []byte) string) (downloads *atomic.Int32) {
+	files := map[string]string{binaryName(): "new binary"}
+	name := assetName("9.9.9")
+	archive := tarGzOf(t, files)
+	if runtime.GOOS == "windows" {
+		archive = zipOf(t, files)
+	}
+	downloads = &atomic.Int32{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest", "/tags/v9.9.9":
+			fmt.Fprintf(w, `{"tag_name":"v9.9.9","assets":[{"name":%q,"browser_download_url":%q},{"name":"checksums.txt","browser_download_url":%q}]}`,
+				name, srv.URL+"/dl/"+name, srv.URL+"/dl/checksums.txt")
+		case "/dl/" + name:
+			downloads.Add(1)
+			w.Write(archive)
+		case "/dl/checksums.txt":
+			fmt.Fprint(w, sums(name, archive))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	old := releasesURL
+	releasesURL = srv.URL
+	t.Cleanup(func() { releasesURL = old })
+	return downloads
+}
+
+func goodSums(name string, archive []byte) string {
+	s := sha256.Sum256(archive)
+	return "0000  other.zip\n" + hex.EncodeToString(s[:]) + "  " + name + "\n"
+}
+
+func fakeExe(t *testing.T) string {
+	exe := filepath.Join(t.TempDir(), binaryName())
+	if err := os.WriteFile(exe, []byte("old binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return exe
+}
+
+func TestUpdateReplacesExe(t *testing.T) {
+	fakeReleases(t, goodSums)
+	for _, tag := range []string{"", "v9.9.9"} {
+		exe := fakeExe(t)
+		if runtime.GOOS == "windows" {
+			os.WriteFile(exe+".old", []byte("stale"), 0o644) // left by a previous update
+		}
+		ver, err := updateExe(exe, tag)
+		if err != nil || ver != "9.9.9" {
+			t.Fatalf("tag %q: %q, %v", tag, ver, err)
+		}
+		if b, _ := os.ReadFile(exe); string(b) != "new binary" {
+			t.Errorf("exe holds %q", b)
+		}
+		if b, _ := os.ReadFile(exe + ".old"); runtime.GOOS == "windows" && string(b) != "old binary" {
+			t.Errorf(".old holds %q", b)
+		}
+	}
+}
+
+func TestUpdateBadChecksum(t *testing.T) {
+	for _, sums := range []func(string, []byte) string{
+		func(name string, _ []byte) string { return strings.Repeat("ab", 32) + "  " + name + "\n" },
+		func(string, []byte) string { return "0000  other.zip\n" },
+	} {
+		fakeReleases(t, sums)
+		exe := fakeExe(t)
+		if _, err := updateExe(exe, ""); err == nil {
+			t.Fatal("a bad or missing checksum must abort")
+		}
+		entries, _ := os.ReadDir(filepath.Dir(exe))
+		if b, _ := os.ReadFile(exe); string(b) != "old binary" || len(entries) != 1 {
+			t.Errorf("exe changed to %q or extra files left (%d entries)", b, len(entries))
+		}
+	}
+}
+
+func TestUpdateAlreadyCurrent(t *testing.T) {
+	downloads := fakeReleases(t, goodSums)
+	old := version
+	version = "9.9.9"
+	defer func() { version = old }()
+	exe := fakeExe(t)
+	ver, err := updateExe(exe, "")
+	if err != nil || ver != "" || downloads.Load() != 0 {
+		t.Errorf("got %q, %v, %d downloads; want nothing done", ver, err, downloads.Load())
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "old binary" {
+		t.Errorf("exe changed to %q", b)
+	}
+}
