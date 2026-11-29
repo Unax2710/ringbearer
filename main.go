@@ -34,29 +34,56 @@ type serverDef struct {
 }
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8802", "listen address")
-	cfgPath := flag.String("config", "relay.json", "configuration (same mcpServers format as mcp-proxy)")
-	logDir := flag.String("logs", "logs", "log directory")
-	watch := flag.Bool("watch", false, "watch the relay and restart it within ~1 s if it exits")
-	flag.Parse()
-
-	if err := os.MkdirAll(*logDir, 0o755); err != nil {
+	cmd, args := "run", os.Args[1:]
+	if len(args) > 0 {
+		switch args[0] {
+		case "run", "install", "uninstall", "status":
+			cmd, args = args[0], args[1:]
+		}
+	}
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	addr := fs.String("addr", "127.0.0.1:8802", "listen address")
+	cfgFlag := fs.String("config", "", "configuration, same mcpServers format as mcp-proxy (default: relay.json in the current directory if it exists, else <user config dir>/ringbearer/relay.json)")
+	logFlag := fs.String("logs", "", "log directory (default: logs in the current directory in the legacy layout, else <user config dir>/ringbearer/logs)")
+	supervise := fs.Bool("supervise", false, "supervise the relay and restart it within ~1 s if it exits")
+	fs.BoolVar(supervise, "watch", false, "alias of -supervise")
+	fs.Parse(args)
+	cfgPath, logDir, err := resolvePaths(*cfgFlag, *logFlag)
+	if err != nil {
 		log.Fatal(err)
 	}
-	if *watch {
-		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(*logDir, "watch.log")), os.Stderr))
+
+	switch cmd {
+	case "install":
+		fatalIf(installCmd(*addr, cfgPath, logDir))
+		return
+	case "uninstall":
+		fatalIf(uninstallCmd())
+		return
+	case "status":
+		statusCmd(*addr, cfgPath, logDir)
+		return
+	}
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	if *supervise {
+		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))
 		watchRelay()
 		return
 	}
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
-	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(*logDir, "relay.log")), os.Stderr))
+	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
 
+	if err := ensureConfig(cfgPath); err != nil {
+		log.Fatal(err)
+	}
 	// Listen before starting the children: a port already in use must not leave orphan processes.
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatal(err)
 	}
-	reg := &registry{cfgPath: *cfgPath, logDir: *logDir, servers: map[string]*server{}, started: time.Now()}
+	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now()}
 	if err := reg.reload(); err != nil {
 		log.Fatal(err)
 	}
@@ -77,7 +104,7 @@ func watchRelay() {
 	}
 	var args []string
 	for _, a := range os.Args[1:] {
-		if a != "-watch" && a != "--watch" {
+		if a != "-watch" && a != "--watch" && a != "-supervise" && a != "--supervise" {
 			args = append(args, a)
 		}
 	}
