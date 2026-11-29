@@ -11,7 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,10 +44,20 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Absolute before the Chdir below and before being baked into the registered command line.
+	if o.tlsCert != "" {
+		o.tlsCert, _ = filepath.Abs(o.tlsCert)
+	}
+	if o.tlsKey != "" {
+		o.tlsKey, _ = filepath.Abs(o.tlsKey)
+	}
+	token := os.Getenv(o.tokenEnv)
+	listenErr := checkListen(o, token != "")
 
 	switch cmd {
 	case "install":
-		fatalIf(installCmd(o.addr, cfgPath, logDir, isDefaultCfg))
+		fatalIf(listenErr)
+		fatalIf(installCmd(o, cfgPath, logDir, isDefaultCfg))
 		return
 	case "uninstall":
 		fatalIf(uninstallCmd())
@@ -61,11 +70,19 @@ func main() {
 	}
 	if o.supervise {
 		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))
-		watchRelay(append([]string{"run"}, flagArgs(o.addr, cfgPath, logDir)...), logDir)
+		if listenErr != nil {
+			log.Fatal(listenErr) // here rather than in a relay that would fail every 5 s
+		}
+		watchRelay(append([]string{"run"}, flagArgs(o, cfgPath, logDir)...), logDir)
 		return
 	}
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
+	if listenErr != nil {
+		log.Fatal(listenErr)
+	}
+	// The MCP servers inherit this environment: they must not see the token (the supervisor keeps it for the relay).
+	os.Unsetenv(o.tokenEnv)
 
 	if err := ensureConfig(cfgPath, isDefaultCfg); err != nil {
 		log.Fatal(err)
@@ -86,7 +103,11 @@ func main() {
 	}
 	go reg.watch()
 	log.Printf("ringbearer listening on %s (%d servers)", o.addr, len(reg.list()))
-	srv := &http.Server{Handler: newMux(reg), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: newMux(reg, newGuard(o.addr, o.allowHosts, token)), ReadHeaderTimeout: 10 * time.Second}
+	if o.tlsCert != "" {
+		// The alternative to -tls-*: keep the relay on loopback behind a reverse proxy that terminates TLS (and -allow-host its name).
+		log.Fatal(srv.ServeTLS(ln, o.tlsCert, o.tlsKey))
+	}
 	log.Fatal(srv.Serve(ln))
 }
 
@@ -225,7 +246,7 @@ func (g *registry) watch() {
 	}
 }
 
-func newMux(reg *registry) http.Handler {
+func newMux(reg *registry, g *guard) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/servers/{name}/mcp", func(w http.ResponseWriter, r *http.Request) {
 		s := reg.get(r.PathValue("name"))
@@ -236,7 +257,10 @@ func newMux(reg *registry) http.Handler {
 		s.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		h := w.Header()
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Referrer-Policy", "no-referrer")
 		w.Write(uiPage)
 	})
 	mux.HandleFunc("GET /admin/status", func(w http.ResponseWriter, r *http.Request) {
@@ -294,7 +318,7 @@ func newMux(reg *registry) http.Handler {
 		}
 		writeJSON(w, s.status())
 	})
-	return localOnly(mux)
+	return g.wrap(mux)
 }
 
 // tailLines returns the last n lines of a file (reads at most the last 256 KB).
@@ -314,20 +338,6 @@ func tailLines(path string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
-}
-
-// localOnly rejects requests coming from a web page on another site (DNS rebinding, required by the MCP spec).
-func localOnly(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if o := r.Header.Get("Origin"); o != "" {
-			u, err := url.Parse(o)
-			if err != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
-				http.Error(w, "origin refused", http.StatusForbidden)
-				return
-			}
-		}
-		h.ServeHTTP(w, r)
-	})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

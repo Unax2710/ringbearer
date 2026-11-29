@@ -56,10 +56,10 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	}
 	stopSupervisor(logs)
 	_, o, _ := parseArgs(flags)
-	for i := 0; i < 8 && answers(o.addr); i++ {
+	for i := 0; i < 8 && answers(o); i++ {
 		time.Sleep(250 * time.Millisecond) // the killed relay needs a moment to release the port
 	}
-	if answers(o.addr) {
+	if answers(o) {
 		return fmt.Errorf("address already in use (%s): another relay answers there; stop it or pass another -addr", o.addr)
 	}
 	args := append([]string{"run", "--supervise"}, flags...)

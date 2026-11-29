@@ -111,9 +111,20 @@ func TestParseArgs(t *testing.T) {
 			t.Errorf("%s: %v %v", a, o, err)
 		}
 	}
-	child := append([]string{"run"}, flagArgs("127.0.0.1:1", "/c.json", "/l")...)
+	child := append([]string{"run"}, flagArgs(options{addr: "127.0.0.1:1", tokenEnv: defaultTokenEnv}, "/c.json", "/l")...)
 	if !reflect.DeepEqual(child, []string{"run", "-addr", "127.0.0.1:1", "-config", "/c.json", "-logs", "/l"}) {
 		t.Errorf("child args %q", child)
+	}
+	// Security flags survive the round trip through the registered command line; the token value never appears.
+	t.Setenv("MY_TOK", "s3cr3t")
+	_, o, err := parseArgs([]string{"-addr", "0.0.0.0:1", "-allow-host", "a.example", "-allow-host", "b.example", "-token-env", "MY_TOK", "-tls-cert", "/c.pem", "-tls-key", "/k.pem"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := flagArgs(o, "/c.json", "/l")
+	o.config, o.logs = "/c.json", "/l"
+	if _, back, err := parseArgs(args); err != nil || !reflect.DeepEqual(back, o) || slices.Contains(args, "s3cr3t") {
+		t.Errorf("round trip: %q -> %+v %v", args, back, err)
 	}
 }
 
@@ -155,7 +166,7 @@ func TestRegisteredCommand(t *testing.T) {
 		t.Error("empty command accepted")
 	}
 	logs := filepath.Join(t.TempDir(), "my logs")
-	got, ok := logsFromArgs(append([]string{"/x/ringbearer", "run", "--supervise"}, flagArgs("127.0.0.1:1", "/c.json", logs)...))
+	got, ok := logsFromArgs(append([]string{"/x/ringbearer", "run", "--supervise"}, flagArgs(options{addr: "127.0.0.1:1", tokenEnv: defaultTokenEnv}, "/c.json", logs)...))
 	if !ok || got != logs {
 		t.Errorf("logs = %q %v, want %q", got, ok, logs)
 	}

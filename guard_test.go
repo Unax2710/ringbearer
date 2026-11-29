@@ -1,0 +1,215 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// guardedRelay serves the fake child behind g; its def carries secrets that must never leak.
+func guardedRelay(t *testing.T, g *guard) string {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newServer("fake", serverDef{Command: exe, Args: []string{"--key=argsecret"}, Env: map[string]string{"RELAY_FAKE_CHILD": "1", "K": "envsecret"}}, io.Discard)
+	go s.supervise()
+	reg := &registry{servers: map[string]*server{"fake": s}, logDir: t.TempDir(), started: time.Now()}
+	ts := httptest.NewServer(newMux(reg, g))
+	t.Cleanup(func() { ts.Close(); s.stop() })
+	return ts.URL
+}
+
+type call struct {
+	method, path, body string
+	hdr                map[string]string
+	host               string
+}
+
+func do(t *testing.T, base string, c call) (*http.Response, string) {
+	t.Helper()
+	req, _ := http.NewRequest(c.method, base+c.path, strings.NewReader(c.body))
+	if c.body != "" {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+	}
+	for k, v := range c.hdr {
+		req.Header.Set(k, v)
+	}
+	if c.host != "" {
+		req.Host = c.host
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+var (
+	mcpInit     = call{method: "POST", path: "/servers/fake/mcp", body: initBody}
+	adminStatus = call{method: "GET", path: "/admin/status"}
+	adminLogs   = call{method: "GET", path: "/admin/logs/relay"}
+	adminReload = call{method: "POST", path: "/admin/reload"}
+	page        = call{method: "GET", path: "/"}
+)
+
+func with(c call, kv ...string) call {
+	h := map[string]string{}
+	for k, v := range c.hdr {
+		h[k] = v
+	}
+	for i := 0; i < len(kv); i += 2 {
+		h[kv[i]] = kv[i+1]
+	}
+	c.hdr = h
+	return c
+}
+
+func expect(t *testing.T, base string, c call, want int) string {
+	t.Helper()
+	resp, body := do(t, base, c)
+	if resp.StatusCode != want {
+		t.Errorf("%s %s host=%q hdr=%v: %d, want %d (%s)", c.method, c.path, c.host, c.hdr, resp.StatusCode, want, body)
+	}
+	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("%s %s: no nosniff", c.method, c.path)
+	}
+	return body
+}
+
+func TestGuardHostOrigin(t *testing.T) {
+	base := guardedRelay(t, newGuard("192.168.1.5:8802", []string{"Relay.Example:443"}, ""))
+	for _, c := range []call{mcpInit, adminStatus, adminLogs} {
+		bad := c
+		bad.host = "evil.example:8802"
+		expect(t, base, bad, http.StatusForbidden)
+		expect(t, base, with(c, "Origin", "https://evil.example"), http.StatusForbidden)
+		expect(t, base, with(c, "Origin", "null"), http.StatusForbidden)
+	}
+	for _, h := range []string{"localhost:9", "127.0.0.1:8802", "[::1]:1", "192.168.1.5:8802", "relay.example", "LOCALHOST"} {
+		c := adminStatus
+		c.host = h
+		expect(t, base, c, http.StatusOK)
+	}
+	expect(t, base, with(adminStatus, "Origin", "http://localhost:8802"), http.StatusOK)
+	expect(t, base, with(adminStatus, "Origin", "https://relay.example"), http.StatusOK)
+	expect(t, base, mcpInit, http.StatusOK)
+
+	// A wildcard -addr adds nothing: "0.0.0.0" is not a name a browser should reach us by.
+	if newGuard("0.0.0.0:8802", nil, "").hosts["0.0.0.0"] || newGuard(":8802", nil, "").hosts[""] {
+		t.Error("wildcard address accepted as Host")
+	}
+}
+
+func TestGuardToken(t *testing.T) {
+	base := guardedRelay(t, newGuard(defaultAddr, nil, "t0ken"))
+	for _, c := range []call{mcpInit, adminStatus, adminLogs, with(adminReload, "X-Ringbearer", "1")} {
+		expect(t, base, c, http.StatusUnauthorized)
+		expect(t, base, with(c, "Authorization", "Bearer wrong"), http.StatusUnauthorized)
+		expect(t, base, with(c, "Authorization", "t0ken"), http.StatusUnauthorized)
+		q := c
+		q.path += "?token=t0ken"
+		expect(t, base, q, http.StatusUnauthorized)
+	}
+	ok := func(c call) call { return with(c, "Authorization", "Bearer t0ken") }
+	expect(t, base, ok(mcpInit), http.StatusOK)
+	expect(t, base, ok(adminStatus), http.StatusOK)
+	expect(t, base, ok(adminLogs), http.StatusOK)
+	// Past the guard: the test registry has no config file, so reload itself answers 400.
+	expect(t, base, ok(with(adminReload, "X-Ringbearer", "1")), http.StatusBadRequest)
+
+	// install/status probes send no token: a relay that requires one still counts as running.
+	if o := (options{addr: strings.TrimPrefix(base, "http://")}); probe(o) != http.StatusUnauthorized || !answers(o) {
+		t.Errorf("probe: %d", probe(o))
+	}
+}
+
+func TestGuardPageAndCSRF(t *testing.T) {
+	base := guardedRelay(t, newGuard(defaultAddr, nil, "t0ken"))
+	resp, _ := do(t, base, page)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
+		resp.Header.Get("Referrer-Policy") != "no-referrer" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("GET /: %d %v", resp.StatusCode, resp.Header)
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Error("CORS header sent")
+	}
+	// The page is the only exemption: anything below it needs the token.
+	expect(t, base, call{method: "GET", path: "/servers/fake/mcp"}, http.StatusUnauthorized)
+
+	// Admin POST without X-Ringbearer: refused even with the token.
+	tok := func(c call) call { return with(c, "Authorization", "Bearer t0ken") }
+	expect(t, base, tok(adminReload), http.StatusForbidden)
+	expect(t, base, tok(call{method: "POST", path: "/admin/servers/fake/stop"}), http.StatusForbidden)
+	expect(t, base, tok(with(call{method: "POST", path: "/admin/servers/fake/stop"}, "X-Ringbearer", "1")), http.StatusOK)
+
+	// Status shows neither args nor env, which may hold secrets.
+	body := expect(t, base, tok(adminStatus), http.StatusOK)
+	if strings.Contains(body, "argsecret") || strings.Contains(body, "envsecret") || strings.Contains(body, `"args"`) || strings.Contains(body, "t0ken") {
+		t.Errorf("status leaks the server definition: %s", body)
+	}
+}
+
+func TestGuardBodyLimit(t *testing.T) {
+	base := guardedRelay(t, newGuard(defaultAddr, nil, ""))
+	// An initialize that would succeed but for its size.
+	body := strings.Replace(initBody, `"params":{`, `"params":{"pad":"`+strings.Repeat("x", maxBody)+`",`, 1)
+	resp, err := http.Post(base+"/servers/fake/mcp", "application/json", strings.NewReader(body))
+	if err == nil { // the server may also cut the connection while we still send
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("body over %d bytes: %d", maxBody, resp.StatusCode)
+		}
+	}
+}
+
+func TestCheckListen(t *testing.T) {
+	o := func(addr, cert, key string) options {
+		return options{addr: addr, tokenEnv: defaultTokenEnv, tlsCert: cert, tlsKey: key}
+	}
+	for _, c := range []struct {
+		o        options
+		hasToken bool
+		bad      bool
+	}{
+		{o("127.0.0.1:8802", "", ""), false, false},
+		{o("localhost:8802", "", ""), false, false},
+		{o("[::1]:8802", "", ""), false, false},
+		{o("0.0.0.0:8802", "", ""), false, true},
+		{o("[::]:8802", "", ""), false, true},
+		{o(":8802", "", ""), false, true},
+		{o("192.168.1.5:8802", "", ""), false, true},
+		{o("myhost:8802", "", ""), false, true},
+		{o("0.0.0.0:8802", "", ""), true, false},
+		{o("127.0.0.1:8802", "/c.pem", ""), true, true},
+		{o("127.0.0.1:8802", "", "/k.pem"), false, true},
+		{o("127.0.0.1:8802", "/c.pem", "/k.pem"), false, false},
+		{o("nonsense", "", ""), true, true},
+	} {
+		err := checkListen(c.o, c.hasToken)
+		if (err != nil) != c.bad {
+			t.Errorf("%+v token=%v: %v", c.o, c.hasToken, err)
+		}
+		if err != nil && !c.hasToken && c.o.tlsCert == c.o.tlsKey && !strings.Contains(err.Error(), defaultTokenEnv) {
+			t.Errorf("message must name the variable: %v", err)
+		}
+	}
+}
+
+func TestBaseURL(t *testing.T) {
+	for addr, want := range map[string]string{"0.0.0.0:1": "http://127.0.0.1:1", ":1": "http://127.0.0.1:1", "[::]:1": "http://127.0.0.1:1", "10.0.0.2:1": "http://10.0.0.2:1"} {
+		if got := baseURL(options{addr: addr}); got != want {
+			t.Errorf("%s: %s, want %s", addr, got, want)
+		}
+	}
+	if got := baseURL(options{addr: "[::1]:1", tlsCert: "c"}); got != "https://[::1]:1" {
+		t.Errorf("tls: %s", got)
+	}
+}

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,6 +28,9 @@ func fatalIf(err error) {
 type options struct {
 	addr, config, logs string // addr defaults to defaultAddr, the others are "" when absent
 	supervise          bool
+	allowHosts         []string
+	tokenEnv           string // name of the variable holding the token, never the token itself
+	tlsCert, tlsKey    string
 }
 
 // parseArgs splits "<subcommand> [flags]". Bare "[flags]" means run (backward compat).
@@ -46,6 +51,13 @@ func parseArgs(args []string) (cmd string, o options, err error) {
 	fs.StringVar(&o.logs, "logs", "", "log directory (default: logs next to the executable in that layout, else <user cache dir>/ringbearer/logs)")
 	fs.BoolVar(&o.supervise, "supervise", false, "supervise the relay and restart it within ~1 s if it exits")
 	fs.BoolVar(&o.supervise, "watch", false, "alias of -supervise")
+	fs.Func("allow-host", "extra host name accepted in Host/Origin headers, e.g. behind a reverse proxy (repeatable)", func(v string) error {
+		o.allowHosts = append(o.allowHosts, v)
+		return nil
+	})
+	fs.StringVar(&o.tokenEnv, "token-env", defaultTokenEnv, "environment variable holding the access token; when it is set, every request except the dashboard page needs \"Authorization: Bearer <token>\"")
+	fs.StringVar(&o.tlsCert, "tls-cert", "", "TLS certificate file (with -tls-key): serve HTTPS")
+	fs.StringVar(&o.tlsKey, "tls-key", "", "TLS private key file (with -tls-cert)")
 	err = fs.Parse(args)
 	if err == nil && fs.NArg() > 0 {
 		fmt.Fprintf(&buf, "unexpected argument %q\n", fs.Arg(0))
@@ -155,11 +167,22 @@ func logsFromArgs(args []string) (string, bool) {
 }
 
 // flagArgs is the flag part of the command line baked into the registration (absolute paths).
-func flagArgs(addr, cfg, logs string) []string {
-	return []string{"-addr", addr, "-config", cfg, "-logs", logs}
+// The token is never part of it, only the name of its variable.
+func flagArgs(o options, cfg, logs string) []string {
+	a := []string{"-addr", o.addr, "-config", cfg, "-logs", logs}
+	for _, h := range o.allowHosts {
+		a = append(a, "-allow-host", h)
+	}
+	if o.tokenEnv != defaultTokenEnv {
+		a = append(a, "-token-env", o.tokenEnv)
+	}
+	if o.tlsCert != "" {
+		a = append(a, "-tls-cert", o.tlsCert, "-tls-key", o.tlsKey)
+	}
+	return a
 }
 
-func installCmd(addr, cfg, logs string, isDefaultCfg bool) error {
+func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -170,29 +193,55 @@ func installCmd(addr, cfg, logs string, isDefaultCfg bool) error {
 	if err := ensureConfig(cfg, isDefaultCfg); err != nil {
 		return err
 	}
-	if err := registerAutostart(exe, flagArgs(addr, cfg, logs), logs); err != nil {
+	if err := registerAutostart(exe, flagArgs(o, cfg, logs), logs); err != nil {
 		return err
 	}
-	if !waitReady(addr, 5*time.Second) {
-		return fmt.Errorf("registered, but nothing answers on http://%s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", addr, logs)
+	if !waitReady(o, 5*time.Second) {
+		return fmt.Errorf("registered, but nothing answers on %s/admin/status after 5 s (port already taken? bad config?); see watch.log and relay.log in %s", baseURL(o), logs)
 	}
-	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: http://%s/\n  config:    %s\n  logs:      %s\n", addr, cfg, logs)
+	fmt.Printf("ringbearer installed and started for this user.\n  dashboard: %s/\n  config:    %s\n  logs:      %s\n", baseURL(o), cfg, logs)
+	if os.Getenv(o.tokenEnv) != "" && probe(o) == http.StatusOK {
+		fmt.Printf("warning: %s is set here but the service runs without it, so no token is required.\n"+
+			"Make it reach the service (setx on Windows, ~/.config/environment.d/*.conf for systemd, launchctl setenv on macOS), then install again.\n", o.tokenEnv)
+	}
 	return nil
 }
 
-// answers reports whether a ringbearer admin API responds at addr.
-func answers(addr string) bool {
-	resp, err := (&http.Client{Timeout: time.Second}).Get("http://" + addr + "/admin/status")
-	if err != nil {
-		return false
+// baseURL is the relay's URL from this machine: a wildcard listen address is reached on loopback.
+func baseURL(o options) string {
+	host, port, _ := net.SplitHostPort(o.addr)
+	if isWildcard(host) {
+		host = "127.0.0.1"
 	}
-	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	scheme := "http"
+	if o.tlsCert != "" {
+		scheme = "https"
+	}
+	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
-func waitReady(addr string, d time.Duration) bool {
+// The probe never sends the token, so skipping certificate checks (self-signed is expected) leaks nothing.
+var probeClient = &http.Client{Timeout: time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+
+// probe returns the HTTP status of the admin API, 0 if nothing answers.
+func probe(o options) int {
+	resp, err := probeClient.Get(baseURL(o) + "/admin/status")
+	if err != nil {
+		return 0
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// answers reports whether a ringbearer admin API responds; 401 is a relay that requires a token.
+func answers(o options) bool {
+	c := probe(o)
+	return c == http.StatusOK || c == http.StatusUnauthorized
+}
+
+func waitReady(o options, d time.Duration) bool {
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
-		if answers(addr) {
+		if answers(o) {
 			return true
 		}
 	}
@@ -222,6 +271,9 @@ func statusCmd(o options) int {
 			if o.logs == "" {
 				o.logs = ro.logs
 			}
+			if o.tlsCert == "" {
+				o.tlsCert, o.tlsKey = ro.tlsCert, ro.tlsKey
+			}
 		}
 	}
 	cfg, logs, _, err := resolvePaths(o.config, o.logs, exeDir())
@@ -229,12 +281,12 @@ func statusCmd(o options) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	running := waitReady(o.addr, 2*time.Second)
+	running := waitReady(o, 2*time.Second)
 	fmt.Printf("registered: %v (%s)\n", registered, where)
 	if registered && len(args) > 0 {
 		fmt.Printf("command:    %s\n", runCommandLine(args[0], args[1:]))
 	}
-	fmt.Printf("running:    %v (http://%s/)\nconfig:     %s\nlogs:       %s\n", running, o.addr, cfg, logs)
+	fmt.Printf("running:    %v (%s/)\nconfig:     %s\nlogs:       %s\n", running, baseURL(o), cfg, logs)
 	switch {
 	case !registered:
 		return 1
