@@ -64,6 +64,10 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 		s.discover(w, r, m)
 	case "subscriptions/listen":
 		s.listen(w, r, m, params)
+	case "ping": // answered here, like a legacy ping: it must not wake an idle child
+		resp := msg{"jsonrpc": v2, "id": m["id"], "result": json.RawMessage(`{}`)}
+		modernResult(resp, method)
+		writeJSON(w, resp)
 	default:
 		// The child is in a legacy session: it gets a legacy-shaped request.
 		delete(meta, metaVersion)
@@ -82,7 +86,7 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 
 // discover answers server/discover from the child's cached initialize result.
 func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg) {
-	if err := s.waitReady(r.Context()); err != nil {
+	if err := s.waitInit(r.Context()); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(errorMsg(m["id"], -32000, err.Error()))
 		return
