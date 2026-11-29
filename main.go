@@ -108,7 +108,7 @@ func main() {
 		log.Fatal(err)
 	}
 	// Servers in relay.json may use relative paths: resolve them against the config folder,
-	// whatever the working directory of the launcher (Run key, systemd, launchd).
+	// whatever the working directory of the launcher (Task Scheduler, systemd, launchd).
 	if err := os.Chdir(filepath.Dir(cfgPath)); err != nil {
 		log.Fatal(err)
 	}
@@ -138,7 +138,8 @@ func main() {
 
 // watchRelay restarts the relay within ~1 s if it exits: a scheduled task only restarts once per
 // minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
-// `ringbearer update` stops the autostart, replaces the exe, then starts it again on the new file.
+// Linux and macOS: `ringbearer update` replaces the exe, then restarts the service. Windows: it prints the commands
+// that end the task, move the new exe in place and start the task again (a running exe can't replace itself).
 func watchRelay(args []string, logDir string) {
 	exe, err := os.Executable()
 	if err != nil {

@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -51,7 +52,11 @@ func updateCmd(args []string) int {
 	}
 	reg, where, ok := autostartStatus()
 	ours := ok && len(reg) > 0 && sameFile(reg[0], exe)
-	if ver == "" {
+	if newExe == "" {
+		if ver != version {
+			fmt.Printf("the latest release (%s) is not newer than this binary (%s): nothing changed. Use -tag %s to install it anyway.\n", ver, version, "v"+ver)
+			return 0
+		}
 		fmt.Printf("this binary is already version %s: it was not replaced.\n", version)
 		if ours {
 			// The binary may have been replaced without a restart (a failed one, or by hand).
@@ -62,8 +67,8 @@ func updateCmd(args []string) int {
 	if runtime.GOOS == "windows" {
 		// Windows locks a running exe against overwrite and delete, and this process runs from it.
 		// shortcut: the swap is left to the user; renaming the running exe away or a helper process would do it, both look like malware to an EDR.
-		task := ours && where == taskWhere
-		fmt.Printf("downloaded and checked version %s: %s\nWindows does not let a running program replace itself. To finish (cmd or PowerShell):\n", ver, newExe)
+		task := ours && strings.HasPrefix(where, taskWhere)
+		fmt.Printf("downloaded version %s and checked its sha256: %s\nWindows does not let a running program replace itself. To finish (cmd or PowerShell):\n", ver, newExe)
 		if task {
 			fmt.Println("  schtasks /End /TN ringbearer")
 		}
@@ -105,7 +110,8 @@ func sameFile(a, b string) bool {
 }
 
 // downloadUpdate writes the release binary for this OS and architecture next to exe, after checking its sha256
-// and that it runs. It returns the new version and file, or ver "" if that version is already the running one.
+// (and on Linux and macOS, that it runs). It returns the release's version and the new file; newExe is "" when
+// nothing is to be done: that version is the running one, or, without a tag, the latest is not newer.
 func downloadUpdate(exe, tag string) (ver, newExe string, err error) {
 	u := releasesURL + "/latest"
 	if tag != "" {
@@ -126,8 +132,8 @@ func downloadUpdate(exe, tag string) (ver, newExe string, err error) {
 		return "", "", fmt.Errorf("%s: %w", u, err)
 	}
 	ver = strings.TrimPrefix(rel.TagName, "v") // goreleaser's version, as in -X main.version
-	if ver == version {
-		return "", "", nil
+	if ver == version || tag == "" && !newerVersion(ver, version) {
+		return ver, "", nil
 	}
 	name := assetName(ver)
 	urls := map[string]string{}
@@ -259,15 +265,20 @@ func nonEmpty(b []byte, err error) ([]byte, error) {
 	return b, err
 }
 
-// writeNew writes bin next to exe and checks that it runs and reports version ver.
+// writeNew writes bin next to exe. On Linux and macOS, it also checks that bin runs and reports version ver.
+// Not on Windows: running a program just downloaded into the user's folders is what security software watches
+// for, and there the swap is done by hand later.
 func writeNew(exe string, bin []byte, ver string) (string, error) {
 	tmp := exe + ".new"
 	if runtime.GOOS == "windows" {
-		tmp = strings.TrimSuffix(exe, ".exe") + ".new.exe" // Windows runs a file by name only with an executable extension
+		tmp = strings.TrimSuffix(exe, ".exe") + ".new.exe" // keeps the extension: the user's move puts it in place
 	}
 	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
 		os.Remove(tmp)
 		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		return tmp, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -277,4 +288,62 @@ func writeNew(exe string, bin []byte, ver string) (string, error) {
 		return "", fmt.Errorf("the downloaded binary does not run as ringbearer %s (got %q, %v)", ver, got, err)
 	}
 	return tmp, nil
+}
+
+// newerVersion reports whether semantic version a is above b, pre-releases below their release (1.2.0-rc1 < 1.2.0).
+// A b that is not a version (a "dev" build) is below any release.
+func newerVersion(a, b string) bool {
+	pa, okA := parseVersion(a)
+	pb, okB := parseVersion(b)
+	if !okA || !okB {
+		return okA
+	}
+	for i := range 3 {
+		if pa.core[i] != pb.core[i] {
+			return pa.core[i] > pb.core[i]
+		}
+	}
+	if (pa.pre == nil) != (pb.pre == nil) {
+		return pa.pre == nil
+	}
+	for i := 0; i < len(pa.pre) && i < len(pb.pre); i++ {
+		x, y := pa.pre[i], pb.pre[i]
+		nx, errX := strconv.Atoi(x)
+		ny, errY := strconv.Atoi(y)
+		switch {
+		case errX == nil && errY == nil && nx != ny:
+			return nx > ny
+		case (errX == nil) != (errY == nil):
+			return errX != nil // numeric identifiers rank below alphanumeric ones
+		case errX != nil && x != y:
+			return x > y
+		}
+	}
+	return len(pa.pre) > len(pb.pre)
+}
+
+type semver struct {
+	core [3]int
+	pre  []string
+}
+
+func parseVersion(v string) (semver, bool) {
+	var s semver
+	v, _, _ = strings.Cut(strings.TrimPrefix(v, "v"), "+") // build metadata does not count
+	core, pre, hasPre := strings.Cut(v, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return s, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return s, false
+		}
+		s.core[i] = n
+	}
+	if hasPre {
+		s.pre = strings.Split(pre, ".")
+	}
+	return s, true
 }

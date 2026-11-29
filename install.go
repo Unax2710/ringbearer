@@ -403,8 +403,9 @@ func plistArgs(p string) []string {
 const taskWhere = "scheduled task ringbearer"
 
 // taskXML renders the Windows scheduled task, the counterpart of the systemd unit and the launchd agent:
-// at logon of user, in their session, never stopped for running long or on battery, one instance at a time.
-// RestartOnFailure is set, but Task Scheduler may only apply it when the action fails to start (see README).
+// at logon of user (a SID), in their session, never stopped for running long or on battery, one instance at a time.
+// No RestartOnFailure: it does not fire when the supervisor is killed, only when the exe fails to start, where
+// retrying every minute (a quarantined exe) would only multiply security alerts.
 // Priority 5 is normal; the default 7 would run the relay and every MCP server below normal.
 func taskXML(exe string, args []string, user string) string {
 	u := xmlEscape(user)
@@ -419,26 +420,27 @@ func taskXML(exe string, args []string, user string) string {
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>5</Priority>
-    <RestartOnFailure><Interval>PT1M</Interval><Count>255</Count></RestartOnFailure>
   </Settings>
   <Actions Context="Author"><Exec><Command>` + xmlEscape(runCommandLine(exe, nil)) + `</Command><Arguments>` + xmlEscape(runCommandLine(args[0], args[1:])) + `</Arguments></Exec></Actions>
 </Task>
 `
 }
 
-// parseTaskXML reads back the command line (exe, then its arguments) from `schtasks /Query /XML`; nil if absent.
-func parseTaskXML(s string) []string {
+// parseTaskXML reads back the command line (exe, then its arguments; nil if absent) and the disabled state
+// from `schtasks /Query /XML`.
+func parseTaskXML(s string) (args []string, disabled bool) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "\ufeff")
 	if strings.HasPrefix(s, "<?xml") {
 		_, s, _ = strings.Cut(s, "?>") // declares UTF-16, which encoding/xml refuses; s is already decoded
 	}
 	var t struct {
-		Exec struct{ Command, Arguments string } `xml:"Actions>Exec"`
+		Exec    struct{ Command, Arguments string } `xml:"Actions>Exec"`
+		Enabled string                              `xml:"Settings>Enabled"` // absent means enabled
 	}
 	if xml.Unmarshal([]byte(s), &t) != nil || t.Exec.Command == "" {
-		return nil
+		return nil, false
 	}
-	return append([]string{strings.Trim(t.Exec.Command, `"`)}, splitCommandLine(t.Exec.Arguments)...)
+	return append([]string{strings.Trim(t.Exec.Command, `"`)}, splitCommandLine(t.Exec.Arguments)...), strings.TrimSpace(t.Enabled) == "false"
 }
 
 // runCommandLine renders a Windows command line (scheduled task, older Run key value): the exe plus its arguments, quoted if needed.

@@ -74,7 +74,7 @@ This registers ringbearer for the **current user** and starts it right away:
 
 `install` prints the dashboard URL and the config and log paths, then checks that the relay answers.
 
-On Windows, the supervisor is started by Task Scheduler, not by the terminal that ran `install`, so closing that terminal does not stop it. If the supervisor itself is killed, Task Scheduler does not restart it (its "restart on failure" only covers a task that fails to start): it comes back at the next logon, or right away with `ringbearer install`.
+On Windows, the supervisor is started by Task Scheduler, not by the terminal that ran `install`, so closing that terminal does not stop it. If the supervisor itself is killed, nothing restarts it: it comes back at the next logon, or right away with `ringbearer install`. `ringbearer status` says when the task is disabled.
 
 On every OS, a relay that keeps exiting (three times or more in a row, whatever the reason, including a kill by security software) is restarted after a growing delay, up to 1 min, instead of every second; `watch.log` says so ("relay exited N times in a row, next attempt in X"). Five minutes up starts the count over.
 
@@ -190,10 +190,10 @@ ringbearer version
 | `uninstall` | Stop the relay and remove the autostart. Config, logs and the binary stay. |
 | `status` | Show whether the autostart is registered, the registered command line, whether the relay answers, and the config and log paths. Exits non-zero if not registered or not running. |
 | `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Quick start](#4-point-your-clients-at-it)). |
-| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt` and check that it runs. Linux and macOS: replace this binary, and restart the autostart if it runs this binary. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands that finish (end the task, move the file, run the task). If this binary already is that version, nothing is downloaded. |
+| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed. Linux and macOS: check that it runs, replace this binary, and restart the autostart if it runs this binary. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands that finish (end the task, move the file, run the task). |
 | `version` | Print the version (`-version` and `--version` work too). |
 
-Run `install`, `update` and `uninstall` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through.
+Run `install`, `uninstall` and, on Linux and macOS, `update` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through. The same goes for the commands `update` prints on Windows.
 
 Flags of `run`, `install` and `status`:
 
@@ -282,7 +282,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **Windows:** a supervisor killed by hand (Task Manager, `taskkill`) is not restarted before the next logon; run `ringbearer install` again to start it now.
 - **Linux and macOS services only get your `PATH`** (see [Configuration](#format)).
 - **JSON-RPC batches** (removed from MCP in 2025-06-18) are refused.
-- **Updating:** `ringbearer update` (see [Commands and flags](#commands-and-flags)). It keeps the registered flags. You can also replace the binary yourself (the install scripts can be run again; on Windows, end the task first with `schtasks /End /TN ringbearer`), then run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them).
+- **Updating:** `ringbearer update` (see [Commands and flags](#commands-and-flags)). It keeps the registered flags. You can also replace the binary yourself with the install scripts. On Windows, run `schtasks /End /TN ringbearer` first (the script refuses to overwrite a running `ringbearer.exe`) and `schtasks /Run /TN ringbearer` after; on Linux and macOS, run `ringbearer install` again with all the flags it was installed with (`ringbearer status` shows them).
 - **Uninstalling:**
   1. `ringbearer connect claude -remove` and `ringbearer connect codex -remove` (do this first: `connect` reads the installed relay's settings);
   2. `ringbearer uninstall`;

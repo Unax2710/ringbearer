@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
+	"unsafe"
 )
 
 // The Run value is what versions before the scheduled task registered: install and uninstall remove it.
@@ -56,16 +58,7 @@ func attachConsole() {
 // Scheduler, the supervisor lives outside the caller's terminal, console and job: closing the terminal that ran
 // install can't take it down.
 func registerAutostart(exe string, flags []string, logs string) error {
-	stopRegistered() // idempotent: what a previous install (task or older Run key) started
-	stopSupervisor(logs)
-	_, o, _ := parseArgs(flags)
-	for i := 0; i < 8 && answers(o); i++ {
-		time.Sleep(250 * time.Millisecond) // the killed relay needs a moment to release the port
-	}
-	if answers(o) {
-		return fmt.Errorf("address already in use (%s): another relay answers there; stop it or pass another -addr", o.addr)
-	}
-	user, err := currentUser()
+	sid, err := currentUserSID()
 	if err != nil {
 		return err
 	}
@@ -75,14 +68,27 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	}
 	f.Close()
 	defer os.Remove(f.Name())
-	if err := os.WriteFile(f.Name(), utf16File(taskXML(exe, append([]string{"run", "--supervise"}, flags...), user)), 0o600); err != nil {
+	if err := os.WriteFile(f.Name(), utf16File(taskXML(exe, append([]string{"run", "--supervise"}, flags...), sid)), 0o600); err != nil {
 		return err
 	}
+	// Read what is registered before /Create replaces it. /Create leaves a running instance alone: create first,
+	// so that a failure stops nothing, then stop the old instance.
+	oldTask, _, _ := queryTask()
+	oldRun, _ := runKeyValue()
 	if _, err := schtasks("/Create", "/XML", f.Name(), "/TN", taskName, "/F"); err != nil {
-		return err
+		return fmt.Errorf("%w (nothing was stopped or changed)", err)
 	}
-	if err := deleteRunValue(); err != nil { // only once the task exists: a failed install keeps the old autostart
-		return err
+	stopRegistered(oldTask, oldRun)
+	stopSupervisor(logs)
+	if err := deleteRunValue(); err != nil {
+		return fmt.Errorf("the scheduled task is registered, but the Run value of an older version is still there and would start a second supervisor at logon (%v); remove it with: reg delete %s /v %s /f", err, runKey, runValue)
+	}
+	_, o, _ := parseArgs(flags)
+	for i := 0; i < 8 && answers(o); i++ {
+		time.Sleep(250 * time.Millisecond) // the killed relay needs a moment to release the port
+	}
+	if answers(o) {
+		return fmt.Errorf("address already in use (%s): another relay answers there. The task is registered but not started: stop that relay and run `schtasks /Run /TN %s`, or install again with another -addr", o.addr, taskName)
 	}
 	_, err = schtasks("/Run", "/TN", taskName)
 	return err
@@ -91,13 +97,14 @@ func registerAutostart(exe string, flags []string, logs string) error {
 func schtasks(args ...string) ([]byte, error) {
 	out, err := exec.Command("schtasks", args...).CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("schtasks %s: %v: %s", args[0], err, strings.TrimSpace(utf16Text(out)))
+		return out, fmt.Errorf("schtasks %s: %v: %s", args[0], err, strings.TrimSpace(consoleText(out)))
 	}
 	return out, nil
 }
 
-// currentUser is DOMAIN\user: without admin rights, a logon trigger must name the user it runs for.
-func currentUser() (string, error) {
+// currentUserSID names the user the logon trigger runs for (required without admin rights).
+// A SID, not DOMAIN\name: Entra ID (Azure AD) accounts have no usable DOMAIN\name.
+func currentUserSID() (string, error) {
 	t, err := syscall.OpenCurrentProcessToken()
 	if err != nil {
 		return "", err
@@ -107,8 +114,7 @@ func currentUser() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	account, domain, _, err := u.User.Sid.LookupAccount("")
-	return domain + `\` + account, err
+	return u.User.Sid.String()
 }
 
 // utf16File encodes the task XML the way schtasks reads it reliably: UTF-16LE with a BOM.
@@ -121,24 +127,43 @@ func utf16File(s string) []byte {
 	return b
 }
 
-// utf16Text decodes schtasks output, which is UTF-16 in some cases (/XML) and the console code page otherwise.
-// shortcut: non-ASCII characters in code page output are not converted; read the task through the COM API if that hurts.
-func utf16Text(b []byte) string {
-	if !bytes.Contains(b, []byte{0}) {
+var (
+	procGetConsoleOutputCP  = kernel32.NewProc("GetConsoleOutputCP")
+	procGetOEMCP            = kernel32.NewProc("GetOEMCP")
+	procMultiByteToWideChar = kernel32.NewProc("MultiByteToWideChar")
+)
+
+// consoleText decodes the output of schtasks or reg: UTF-16, UTF-8, or else the console's code page (OEM without a console).
+func consoleText(b []byte) string {
+	if bytes.Contains(b, []byte{0}) {
+		b = bytes.TrimPrefix(b, []byte{0xFF, 0xFE})
+		u := make([]uint16, len(b)/2)
+		for i := range u {
+			u[i] = binary.LittleEndian.Uint16(b[2*i:])
+		}
+		return string(utf16.Decode(u))
+	}
+	if utf8.Valid(b) {
 		return string(b)
 	}
-	b = bytes.TrimPrefix(b, []byte{0xFF, 0xFE})
-	u := make([]uint16, len(b)/2)
-	for i := range u {
-		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	cp, _, _ := procGetConsoleOutputCP.Call()
+	if cp == 0 {
+		cp, _, _ = procGetOEMCP.Call()
 	}
+	in, n := uintptr(unsafe.Pointer(&b[0])), uintptr(len(b))
+	size, _, _ := procMultiByteToWideChar.Call(cp, 0, in, n, 0, 0)
+	if size == 0 {
+		return string(b)
+	}
+	u := make([]uint16, size)
+	procMultiByteToWideChar.Call(cp, 0, in, n, uintptr(unsafe.Pointer(&u[0])), size)
 	return string(utf16.Decode(u))
 }
 
-// stopRegistered ends the task and stops the supervisors of the registered commands (task, and Run key of older versions).
-func stopRegistered() {
+// stopRegistered ends the task's running instance and stops the supervisors of the given registered commands.
+func stopRegistered(cmds ...[]string) {
 	exec.Command("schtasks", "/End", "/TN", taskName).Run() // not registered or not running is fine
-	for _, args := range [][]string{taskArgs(), runValueArgs()} {
+	for _, args := range cmds {
 		if logs, ok := logsFromArgs(args); ok {
 			stopSupervisor(logs)
 		}
@@ -161,8 +186,10 @@ func stopSupervisor(logs string) {
 }
 
 func unregisterAutostart() error {
-	stopRegistered()
-	if taskArgs() != nil {
+	taskCmd, _, task := queryTask()
+	runCmd, _ := runKeyValue()
+	stopRegistered(taskCmd, runCmd)
+	if task { // even if its command could not be read
 		if _, err := schtasks("/Delete", "/TN", taskName, "/F"); err != nil {
 			return err
 		}
@@ -172,42 +199,48 @@ func unregisterAutostart() error {
 
 // deleteRunValue removes the HKCU Run value that versions before the scheduled task used.
 func deleteRunValue() error {
-	if runValueArgs() == nil {
+	if _, ok := runKeyValue(); !ok {
 		return nil
 	}
 	if out, err := exec.Command("reg", "delete", runKey, "/v", runValue, "/f").CombinedOutput(); err != nil {
-		return fmt.Errorf("reg delete: %v: %s", err, out)
+		return fmt.Errorf("reg delete: %v: %s", err, consoleText(out))
 	}
 	return nil
 }
 
-// taskArgs returns the registered task's command line (exe, then its arguments), nil if there is no task.
-func taskArgs() []string {
+// queryTask reports whether the task exists (from the exit code alone), and if its XML can be read,
+// its command line (exe, then its arguments) and whether it is disabled.
+func queryTask() (args []string, disabled, exists bool) {
 	out, err := exec.Command("schtasks", "/Query", "/TN", taskName, "/XML").Output()
 	if err != nil {
-		return nil
+		return nil, false, false
 	}
-	return parseTaskXML(utf16Text(out))
+	args, disabled = parseTaskXML(consoleText(out))
+	return args, disabled, true
 }
 
-func runValueArgs() []string {
+// runKeyValue reports whether the Run value of an older version exists, and its command line.
+func runKeyValue() (args []string, exists bool) {
 	out, err := exec.Command("reg", "query", runKey, "/v", runValue).Output()
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	for _, l := range strings.Split(string(out), "\n") {
+	for _, l := range strings.Split(consoleText(out), "\n") {
 		if _, v, found := strings.Cut(strings.TrimSpace(l), "REG_SZ"); found {
-			return splitCommandLine(strings.TrimSpace(v))
+			return splitCommandLine(strings.TrimSpace(v)), true
 		}
 	}
-	return nil
+	return nil, true
 }
 
 func autostartStatus() (args []string, where string, ok bool) {
-	if args := taskArgs(); args != nil {
+	if args, disabled, ok := queryTask(); ok {
+		if disabled {
+			return args, taskWhere + ", disabled", true
+		}
 		return args, taskWhere, true
 	}
-	if args := runValueArgs(); args != nil {
+	if args, ok := runKeyValue(); ok {
 		return args, "HKCU Run key of an older version; run install again to move to the scheduled task", true
 	}
 	return nil, "no scheduled task " + taskName, false

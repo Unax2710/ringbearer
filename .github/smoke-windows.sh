@@ -4,15 +4,19 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # keep /TN, /F... as schtasks and taskkill switches
 
-BIN=$(cygpath -m "$1")
 HERE=$(cd "$(dirname "$0")" && pwd)
 SERVER=$(cygpath -m "$HERE/smoke-server.py")
 PY=$(cygpath -m "$(command -v python)") # the task gets the user's PATH, not this job's: use an absolute path
 ADDR=127.0.0.1:8899
 URL=http://$ADDR
 TMP=$(cygpath -m "$(mktemp -d)")
-LOGS=$TMP/logs
-CFG=$TMP/relay.json
+# A space, an accent and an ampersand: command-line quoting, XML escaping and decoding of schtasks output.
+DIR="$TMP/ring bearer é & x"
+mkdir -p "$DIR"
+cp "$1" "$DIR/ringbearer.exe"
+BIN=$DIR/ringbearer.exe
+LOGS=$DIR/logs
+CFG=$DIR/relay.json
 RUNKEY='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
 
 debug() {
@@ -68,17 +72,13 @@ wait_for 15 restarted || fail "relay not restarted by the supervisor within 15 s
 
 "$BIN" status | tee "$TMP/status.txt"
 grep -q 'registered: true (scheduled task ringbearer)' "$TMP/status.txt" || fail "status does not report the task"
+grep -qF "ring bearer é & x" "$TMP/status.txt" || fail "status lost the folder name read back from the task"
 
-# Killed supervisor: does Task Scheduler's restart on failure bring it back? Reported, not asserted.
+# A killed supervisor is not restarted before the next logon or install (documented behaviour).
 taskkill /F /PID "$sup" >/dev/null
 wait_for 15 down || fail "the relay still answers after its supervisor was killed"
-start=$SECONDS
-if wait_for 90 up; then
-  echo "restart-on-failure: yes, after $((SECONDS - start)) s"
-else
-  echo "restart-on-failure: no (nothing answered within 90 s)"
-  schtasks /Query /TN ringbearer /V /FO LIST | grep -i -E 'status|last result|statut|dernier' || true
-fi
+sleep 20
+down || fail "a killed supervisor came back: README says it does not"
 
 # install twice: exactly one supervisor and one relay afterwards.
 "$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS"

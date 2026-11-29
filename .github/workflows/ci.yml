@@ -23,7 +23,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
   install-smoke:
-    timeout-minutes: 10 # Windows observes the task's restart on failure for up to 90 s
+    timeout-minutes: 10 # the Windows smoke test waits about a minute in total
     strategy:
       fail-fast: false
       matrix:

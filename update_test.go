@@ -162,6 +162,9 @@ func TestUpdateBadChecksum(t *testing.T) {
 }
 
 func TestUpdateWrongVersionReported(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the downloaded binary is not run on Windows")
+	}
 	fakeReleases(t, goodSums)
 	t.Setenv("RINGBEARER_TEST_VERSION", "1.0.0") // the downloaded binary does not say 9.9.9
 	exe := fakeExe(t)
@@ -180,11 +183,42 @@ func TestUpdateAlreadyCurrent(t *testing.T) {
 	version = "9.9.9"
 	defer func() { version = old }()
 	exe := fakeExe(t)
-	ver, _, err := downloadUpdate(exe, "")
-	if err != nil || ver != "" || downloads.Load() != 0 {
-		t.Errorf("got %q, %v, %d downloads; want nothing done", ver, err, downloads.Load())
+	ver, newExe, err := downloadUpdate(exe, "")
+	if err != nil || ver != "9.9.9" || newExe != "" || downloads.Load() != 0 {
+		t.Errorf("got %q, %q, %v, %d downloads; want nothing done", ver, newExe, err, downloads.Load())
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "old binary" {
 		t.Errorf("exe changed to %q", b)
+	}
+}
+
+// Without -tag, a latest release older than this binary (a newer pre-release, say) is not installed; with -tag it is.
+func TestUpdateLatestNotNewer(t *testing.T) {
+	downloads := fakeReleases(t, goodSums)
+	old := version
+	version = "10.0.0-rc1"
+	defer func() { version = old }()
+	exe := fakeExe(t)
+	if _, newExe, err := downloadUpdate(exe, ""); err != nil || newExe != "" || downloads.Load() != 0 {
+		t.Fatalf("latest 9.9.9 over 10.0.0-rc1: %q, %v, %d downloads", newExe, err, downloads.Load())
+	}
+	if _, newExe, err := downloadUpdate(exe, "v9.9.9"); err != nil || newExe == "" {
+		t.Errorf("-tag v9.9.9: %q, %v; want it downloaded", newExe, err)
+	}
+}
+
+func TestNewerVersion(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"1.2.0", "1.1.9", true}, {"1.10.0", "1.9.0", true}, {"1.2.0", "1.2.0", false}, {"1.1.0", "1.2.0", false},
+		{"1.2.0", "1.2.0-rc1", true}, {"1.2.0-rc1", "1.2.0", false}, {"1.2.0-rc2", "1.2.0-rc1", true},
+		{"1.2.0-rc.10", "1.2.0-rc.9", true}, {"1.2.0-rc.1", "1.2.0-rc", true}, {"1.2.0-beta", "1.2.0-1", true},
+		{"v1.2.0", "1.1.0", true}, {"1.2.0", "dev", true}, {"dev", "1.2.0", false},
+	} {
+		if got := newerVersion(c.a, c.b); got != c.want {
+			t.Errorf("newerVersion(%q, %q) = %v", c.a, c.b, got)
+		}
 	}
 }

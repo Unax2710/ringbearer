@@ -191,17 +191,24 @@ func TestTaskXML(t *testing.T) {
 	x := taskXML(exe, args, `DOM\a&b`)
 	for _, want := range []string{
 		`<UserId>DOM\a&amp;b</UserId>`, "<LogonType>InteractiveToken</LogonType>", "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
-		"<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>", "<RestartOnFailure>", "<Priority>5</Priority>",
+		"<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>", "<Priority>5</Priority>",
 		"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
 	} {
 		if !strings.Contains(x, want) {
 			t.Errorf("task lacks %q:\n%s", want, x)
 		}
 	}
-	if got := parseTaskXML(x); !reflect.DeepEqual(got, append([]string{exe}, args...)) {
-		t.Errorf("read back %q", got)
+	if strings.Contains(x, "RestartOnFailure") {
+		t.Error("RestartOnFailure would retry a quarantined exe every minute")
 	}
-	if got := parseTaskXML("ERROR: The system cannot find the file specified."); got != nil {
+	if got, disabled := parseTaskXML(x); !reflect.DeepEqual(got, append([]string{exe}, args...)) || disabled {
+		t.Errorf("read back %q, disabled %v", got, disabled)
+	}
+	off := strings.Replace(x, "<Settings>", "<Settings><Enabled>false</Enabled>", 1) // as Task Scheduler exports a disabled task
+	if _, disabled := parseTaskXML(off); !disabled {
+		t.Error("a disabled task must read as disabled")
+	}
+	if got, _ := parseTaskXML("ERROR: The system cannot find the file specified."); got != nil {
 		t.Errorf("got %q from an error message", got)
 	}
 }
