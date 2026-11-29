@@ -19,6 +19,10 @@ type relayInfo struct {
 	names    []string // enabled servers, sorted
 	base     string   // scheme://host:port
 	tokenEnv string   // env var clients read the bearer token from; "" when the relay has no token
+	cfgPath  string
+	readOnly bool     // -read-only-config: import must not write the relay config
+	bridge   []string // flags for `ringbearer bridge`, only those that differ from the defaults
+	exe      string   // the registered relay binary; "" when none is registered
 }
 
 // flagValue reads "-name v", "--name v" or "-name=v" from a registered command line.
@@ -38,8 +42,9 @@ func flagValue(args []string, name string) (string, bool) {
 
 func loadRelayInfo() (relayInfo, error) {
 	var rargs []string
+	var exe string
 	if args, _, ok := autostartStatus(); ok && len(args) > 0 {
-		rargs = args[1:]
+		exe, rargs = args[0], args[1:]
 	}
 	addr, ok := flagValue(rargs, "addr")
 	if !ok {
@@ -67,6 +72,17 @@ func loadRelayInfo() (relayInfo, error) {
 	} else if _, ok := flagValue(rargs, "token-file"); ok {
 		ri.tokenEnv = defaultTokenEnv
 	}
+	ri.cfgPath, ri.exe = cfg, exe
+	for _, a := range rargs {
+		// A boolean flag: flagValue misses it when it is last.
+		a = strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		ri.readOnly = ri.readOnly || a == "read-only-config" || a == "read-only-config=true"
+	}
+	for _, f := range []string{"addr", "tls-cert", "token-file", "token-env"} {
+		if v, ok := flagValue(rargs, f); ok && !(f == "addr" && v == defaultAddr) {
+			ri.bridge = append(ri.bridge, "-"+f, v)
+		}
+	}
 	return ri, nil
 }
 
@@ -76,8 +92,8 @@ func (r relayInfo) url(name string) string {
 
 // connectCmd returns the exit code.
 func connectCmd(args []string) int {
-	if len(args) == 0 || (args[0] != "claude" && args[0] != "codex") {
-		fmt.Fprintln(os.Stderr, "usage: ringbearer connect claude|codex [-only a,b] [-remove] [-dry-run]")
+	if len(args) == 0 || (args[0] != "claude" && args[0] != "codex" && args[0] != "desktop") {
+		fmt.Fprintln(os.Stderr, "usage: ringbearer connect claude|codex|desktop [-only a,b] [-remove] [-dry-run]")
 		return 2
 	}
 	target := args[0]
@@ -106,6 +122,9 @@ func connectCmd(args []string) int {
 			}
 		}
 		ri.names = names
+	}
+	if target == "desktop" {
+		return connectDesktop(os.Stdout, ri, *remove, *dry)
 	}
 	return connectCLI(target, ri, *remove, *dry)
 }

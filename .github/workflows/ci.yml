@@ -21,7 +21,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: go test ./...
       - if: runner.os == 'Linux'
-        run: test -z "$(gofmt -l .)"
+        run: gofmt -d . && test -z "$(gofmt -l .)"
   install-smoke:
     timeout-minutes: 10 # the Windows smoke test waits about a minute in total
     strategy:
@@ -46,3 +46,15 @@ jobs:
         run: |
           go build -ldflags "-H windowsgui" -o "$RUNNER_TEMP/ringbearer.exe" .
           bash .github/smoke-windows.sh "$RUNNER_TEMP/ringbearer.exe"
+  desktop-bridge:
+    # The release build (-H windowsgui) as a stdio child of Node, as Claude Desktop runs it, and its RAM.
+    timeout-minutes: 5
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -trimpath -ldflags "-s -w -H windowsgui" -o "$env:RUNNER_TEMP/ringbearer.exe" .
+      - run: go test -c -o "$env:RUNNER_TEMP/fake.exe" .
+      - run: node .github/bridge-smoke.js "$env:RUNNER_TEMP/ringbearer.exe" "$env:RUNNER_TEMP/fake.exe"

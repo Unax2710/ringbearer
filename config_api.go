@@ -225,12 +225,25 @@ func saveConfig(reg *registry, edited string, old []byte, top, servers map[strin
 	if err != nil {
 		return err
 	}
-	// A relay.json symlinked from a dotfiles repo stays a link: the target is what gets replaced.
-	path, err := filepath.EvalSymlinks(reg.cfgPath)
-	if err != nil {
-		return err
+	// The relay refuses to start on a config it can't read: never put one in place.
+	return replaceFile(reg.cfgPath, old, data, func(tmp string) error {
+		if _, invalid, e := readConfig(tmp); e != nil {
+			return &rejectedErr{e}
+		} else if invalid[edited] {
+			return &rejectedErr{fmt.Errorf("server %s is invalid", edited)}
+		}
+		return nil
+	})
+}
+
+// replaceFile writes data to path atomically, after keeping old (nil: no backup) as path.bak:
+// a crash mid-write leaves the old file, never a truncated one. check (optional) vets the temp file first.
+func replaceFile(path string, old, data []byte, check func(tmp string) error) error {
+	// A file symlinked from a dotfiles repo stays a link: the target is what gets replaced. A missing file: path itself.
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p
 	}
-	// The temp file is 0600: relay.json may hold secrets, so it stays that way on Unix after an edit.
+	// The temp file is 0600: the file may hold secrets, so it stays that way on Unix after an edit.
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
@@ -242,18 +255,13 @@ func saveConfig(reg *registry, edited string, old []byte, top, servers map[strin
 	if e := f.Close(); err == nil {
 		err = e
 	}
-	// The relay refuses to start on a config it can't read: never put one in place.
-	if err == nil {
-		if _, invalid, e := readConfig(f.Name()); e != nil {
-			err = &rejectedErr{e}
-		} else if invalid[edited] {
-			err = &rejectedErr{fmt.Errorf("server %s is invalid", edited)}
-		}
+	if err == nil && check != nil {
+		err = check(f.Name())
 	}
-	if err == nil {
+	if err == nil && old != nil {
 		err = os.WriteFile(path+".bak", old, 0o600)
 	}
-	if err == nil {
+	if err == nil && old != nil {
 		err = os.Chmod(path+".bak", 0o600) // WriteFile keeps the mode of an existing file
 	}
 	// os.Rename replaces an existing file on Windows too (MoveFileEx with MOVEFILE_REPLACE_EXISTING).

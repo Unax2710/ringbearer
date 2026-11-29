@@ -38,10 +38,15 @@ type serverDef struct {
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "connect", "version", "-version", "--version":
+		case "bridge": // no attachConsole: Claude Desktop passes pipes, and stdout carries JSON-RPC only
+			os.Exit(bridgeCmd(os.Args[2:]))
+		case "connect", "import", "version", "-version", "--version":
 			attachConsole()
 			if os.Args[1] == "connect" {
 				os.Exit(connectCmd(os.Args[2:]))
+			}
+			if os.Args[1] == "import" {
+				os.Exit(importCmd(os.Args[2:]))
 			}
 			fmt.Println("ringbearer", version)
 			return
