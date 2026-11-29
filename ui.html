@@ -2,154 +2,404 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>ringbearer</title>
 <style>
-  :root { --bg:#f7f7f8; --card:#fff; --line:#e4e4e7; --text:#18181b; --muted:#71717a;
-          --ok:#15803d; --warn:#b45309; --err:#b91c1c; --idle:#52525b; --accent:#2563eb; }
+  /* Scales: space 4/8/12/16/24/32, type 12/13/14/16 */
+  :root {
+    --bg:#f6f7f9; --surface:#fff; --sunken:#f1f3f5; --line:#e3e6ea; --text:#16181d; --muted:#5f6672; --faint:#8a919c;
+    --accent:#4c5fd5; --accent-soft:#eceffc;
+    --ok:#16703c; --ok-soft:#e5f4eb; --warn:#935300; --warn-soft:#fbf0dc; --err:#c2312b; --err-soft:#fbe9e8; --idle:#5f6672; --idle-soft:#eef0f2;
+    --radius:10px; --mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#101216; --surface:#181b21; --sunken:#13161b; --line:#2a2f38; --text:#e7e9ee; --muted:#a0a7b3; --faint:#7d8592;
+      --accent:#8b9bff; --accent-soft:#232945;
+      --ok:#4cc38a; --ok-soft:#173226; --warn:#f0b357; --warn-soft:#3a2c14; --err:#ff7b72; --err-soft:#3d1d1c; --idle:#a0a7b3; --idle-soft:#262a31;
+    }
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; align-items:center; gap:24px; padding:16px 28px; background:var(--card); border-bottom:1px solid var(--line); }
-  header h1 { font-size:17px; font-weight:600; margin:0; }
-  header .meta { color:var(--muted); }
-  header .spacer { flex:1; }
-  main { padding:24px 28px; display:grid; gap:24px; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:6px; }
-  section h2 { font-size:14px; font-weight:600; margin:0; padding:12px 16px; border-bottom:1px solid var(--line); }
-  table { width:100%; border-collapse:collapse; }
-  th, td { text-align:left; padding:9px 16px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th { font-weight:500; color:var(--muted); font-size:12px; }
-  tbody tr { cursor:pointer; }
-  tbody tr:hover { background:#fafafa; }
-  tbody tr.sel { background:#eff6ff; }
-  td.num { text-align:right; font-variant-numeric:tabular-nums; }
-  th.num { text-align:right; }
-  .state { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; border:1px solid currentColor; }
-  .ready { color:var(--ok); } .starting,.waiting { color:var(--idle); } .restarting { color:var(--warn); } .stopped { color:var(--err); }
-  .err { color:var(--err); }
-  button { font:inherit; font-size:12px; padding:3px 10px; border:1px solid var(--line); background:var(--card); border-radius:4px; cursor:pointer; }
-  button:hover { border-color:var(--accent); color:var(--accent); }
-  .details { display:grid; grid-template-columns:minmax(260px,1fr) 3fr; }
-  .details > div { min-width:0; }
-  .details > div + div { border-left:1px solid var(--line); }
-  pre { margin:0; padding:12px 16px; height:420px; overflow:auto; font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-all; }
-  .bar { display:flex; gap:8px; align-items:center; padding:8px 16px; border-bottom:1px solid var(--line); color:var(--muted); }
-  .empty { padding:12px 16px; color:var(--muted); }
+  body { margin:0; font:14px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+  button, input { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .num { font-variant-numeric:tabular-nums; }
+
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:16px 32px; padding:16px 32px; background:var(--surface); border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .brand h1 { margin:0; font-size:16px; font-weight:600; letter-spacing:.01em; }
+  .brand p { margin:0; font-size:12px; color:var(--muted); }
+  .stats { display:flex; flex-wrap:wrap; gap:8px 24px; margin:0; flex:1; }
+  .stats div { display:flex; flex-direction:column; }
+  .stats dt { font-size:12px; color:var(--muted); }
+  .stats dd { margin:0; font-size:14px; font-weight:600; }
+  .tools { display:flex; gap:8px; }
+
+  .btn { display:inline-flex; align-items:center; gap:4px; padding:4px 12px; font-size:13px; border:1px solid var(--line); border-radius:6px; background:var(--surface); cursor:pointer; transition:border-color .15s, color .15s; }
+  .btn:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
+  .btn.danger:hover:not(:disabled) { border-color:var(--err); color:var(--err); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.ghost { border-color:transparent; background:none; }
+
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .pill::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .s-running { color:var(--ok); background:var(--ok-soft); }
+  .s-starting { color:var(--warn); background:var(--warn-soft); }
+  .s-crashed { color:var(--err); background:var(--err-soft); }
+  .s-stopped { color:var(--idle); background:var(--idle-soft); }
+
+  #banner { padding:8px 32px; font-size:13px; text-align:center; color:var(--err); background:var(--err-soft); border-bottom:1px solid var(--line); }
+  main { padding:24px 32px 32px; }
+  body.stale main, body.stale .p-body { opacity:.5; filter:grayscale(1); }
+
+  #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px; }
+  .card { display:flex; flex-direction:column; gap:16px; padding:16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); cursor:pointer; transition:border-color .15s; }
+  .card:hover { border-color:var(--faint); }
+  .card.sel { border-color:var(--accent); outline:1px solid var(--accent); }
+  .card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .card-head > div { min-width:0; }
+  .name { display:block; max-width:100%; padding:0; border:0; background:none; font-size:16px; font-weight:600; text-align:left; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sub { min-height:18px; font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .metrics { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px 8px; margin:0; }
+  .metrics dt { font-size:12px; color:var(--muted); }
+  .metrics dd { margin:0; font-size:14px; font-weight:600; }
+  .metrics small { font-weight:400; color:var(--muted); }
+  .bad { color:var(--err); }
+  .res { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:8px 12px; padding-top:12px; border-top:1px solid var(--line); }
+  .res span { font-size:12px; color:var(--muted); }
+  .res span b { display:inline-block; min-width:64px; margin-left:4px; font-weight:600; color:var(--text); }
+  .spark { width:100%; height:24px; display:block; }
+  .spark polyline { fill:none; stroke:var(--accent); stroke-width:1.5; vector-effect:non-scaling-stroke; }
+  .spark polygon { fill:var(--accent-soft); }
+  .actions { display:flex; gap:8px; }
+
+  .empty { max-width:520px; margin:64px auto; padding:32px; text-align:center; background:var(--surface); border:1px dashed var(--line); border-radius:var(--radius); }
+  .empty h2 { margin:0 0 8px; font-size:16px; }
+  .empty p { margin:0; color:var(--muted); }
+  code { font-family:var(--mono); font-size:12px; padding:1px 4px; background:var(--sunken); border-radius:4px; }
+
+  #panel { position:fixed; top:0; right:0; bottom:0; width:min(560px, 100vw); display:flex; flex-direction:column; background:var(--surface); border-left:1px solid var(--line); z-index:10; }
+  [hidden] { display:none !important; }
+  .p-head { display:flex; align-items:center; gap:12px; padding:16px 24px; border-bottom:1px solid var(--line); }
+  .p-head h2 { margin:0; font-size:16px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .p-body { flex:1; min-height:0; overflow:auto; padding:16px 24px 24px; display:flex; flex-direction:column; gap:24px; }
+  .p-body h3 { margin:0 0 8px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .url { display:flex; gap:8px; }
+  .url input { flex:1; min-width:0; padding:4px 8px; font:12px var(--mono); background:var(--sunken); border:1px solid var(--line); border-radius:6px; }
+  .exit { margin:0; font:12px/1.5 var(--mono); color:var(--muted); word-break:break-word; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:4px 0; border-bottom:1px solid var(--line); }
+  td:last-child { width:56px; text-align:right; }
+  td.bar { width:30%; padding-left:12px; }
+  td.bar i { display:block; height:4px; border-radius:2px; background:var(--accent); }
+  .method { color:var(--muted); }
+  #p-log { display:flex; flex-direction:column; flex:1; min-height:0; }
+  .log-head { display:flex; align-items:center; justify-content:space-between; }
+  .log-head label { font-size:12px; color:var(--muted); display:flex; gap:4px; align-items:center; }
+  #log { margin:0; padding:12px; min-height:240px; flex:1; overflow:auto; font:12px/1.5 var(--mono); white-space:pre-wrap; word-break:break-all; background:var(--sunken); border:1px solid var(--line); border-radius:6px; }
+
+  @media (max-width:640px) { header, main, #banner { padding-left:16px; padding-right:16px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>ringbearer</h1>
-  <span class="meta" id="relay"></span>
-  <span class="spacer"></span>
-  <span class="meta" id="msg"></span>
-  <button id="reload">Reload config</button>
+  <div class="brand">
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="10" fill="none" stroke="var(--accent)" stroke-width="3"/><circle cx="14" cy="14" r="5" fill="none" stroke="var(--accent)" stroke-width="1.5" opacity=".45"/></svg>
+    <div><h1>ringbearer</h1><p>One MCP to rule them all</p></div>
+  </div>
+  <dl class="stats">
+    <div><dt>Health</dt><dd id="health">–</dd></div>
+    <div><dt>Uptime</dt><dd id="r-uptime" class="num">–</dd></div>
+    <div><dt>Relay RAM</dt><dd id="r-mem" class="num">–</dd></div>
+    <div><dt>Sessions</dt><dd id="r-sessions" class="num">–</dd></div>
+  </dl>
+  <div class="tools">
+    <button class="btn" id="relaylog" type="button">Relay log</button>
+    <button class="btn" id="reload" type="button">Reload config</button>
+  </div>
 </header>
+<div id="banner" role="alert" hidden></div>
 <main>
-  <section>
-    <h2>Servers</h2>
-    <table>
-      <thead><tr>
-        <th>Server</th><th>State</th><th class="num">RAM</th><th class="num">CPU</th><th>Since</th>
-        <th class="num">Restarts</th><th>Last exit</th><th class="num">Sessions</th><th class="num">In flight</th>
-        <th class="num">Calls</th><th class="num">Errors</th><th></th>
-      </tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </section>
-  <section>
-    <h2 id="dtitle">Details</h2>
-    <div class="details">
-      <div>
-        <div class="bar">Calls by method / tool</div>
-        <table><tbody id="calls"></tbody></table>
-      </div>
-      <div>
-        <div class="bar">Log <select id="logsrc"></select> <label><input type="checkbox" id="follow" checked> follow</label></div>
-        <pre id="log"></pre>
-      </div>
-    </div>
-  </section>
+  <div id="grid" aria-label="Servers"></div>
+  <div class="empty" id="empty" hidden>
+    <h2>No server configured</h2>
+    <p>Add an entry to the <code>mcpServers</code> section of the relay config (<code>relay.json</code> by default). It is picked up automatically within a few seconds, or press <b>Reload config</b>.</p>
+  </div>
 </main>
-<script>
-let selected = null, last = null;
-const $ = id => document.getElementById(id);
-const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
-const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+<p class="sr" id="live" aria-live="polite"></p>
 
-async function act(name, action) {
-  $('msg').textContent = action + ' ' + name + '…';
-  const r = await fetch(`/admin/servers/${encodeURIComponent(name)}/${action}`, { method: 'POST' });
-  $('msg').textContent = r.ok ? '' : 'failed: ' + await r.text();
-  refresh();
+<aside id="panel" aria-labelledby="p-title" hidden>
+  <div class="p-head">
+    <h2 id="p-title"></h2>
+    <span class="pill" id="p-state"></span>
+    <button class="btn ghost" id="p-close" type="button" aria-label="Close details">✕</button>
+  </div>
+  <div class="p-body">
+    <section id="p-url"><h3>MCP endpoint</h3>
+      <div class="url"><input id="url" readonly aria-label="MCP URL"><button class="btn" id="copy" type="button">Copy</button></div>
+    </section>
+    <section id="p-exit"><h3>Last exit</h3><p class="exit" id="exit"></p></section>
+    <section id="p-calls"><h3 id="calls-title">Calls</h3><table><tbody id="calls"></tbody></table></section>
+    <section id="p-log">
+      <div class="log-head"><h3>Log</h3><label><input type="checkbox" id="follow" checked> follow</label></div>
+      <pre id="log" tabindex="0" aria-label="Log tail"></pre>
+    </section>
+  </div>
+</aside>
+
+<template id="tpl">
+  <article class="card">
+    <div class="card-head">
+      <div><button class="name" type="button" aria-expanded="false"></button><div class="sub"></div></div>
+      <span class="pill"></span>
+    </div>
+    <dl class="metrics">
+      <div><dt>Sessions</dt><dd class="num" data-k="sessions"></dd></div>
+      <div><dt>In flight</dt><dd class="num" data-k="inFlight"></dd></div>
+      <div><dt>Calls</dt><dd class="num" data-k="calls"></dd></div>
+      <div><dt>Errors</dt><dd class="num" data-k="errors"></dd></div>
+      <div><dt>Restarts</dt><dd class="num" data-k="restarts"></dd></div>
+      <div><dt>Uptime</dt><dd class="num" data-k="uptime"></dd></div>
+    </dl>
+    <div class="res">
+      <span>RAM<b class="num" data-k="mem"></b></span><svg class="spark" data-k="memspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polygon/><polyline/></svg>
+      <span>CPU<b class="num" data-k="cpu"></b></span><svg class="spark" data-k="cpuspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polygon/><polyline/></svg>
+    </div>
+    <div class="actions"></div>
+  </article>
+</template>
+
+<script>
+const $ = id => document.getElementById(id);
+const POLL = 2000, HIST = 150; // 150 samples x 2 s = the last 5 minutes
+// waiting = process up, initialize deferred until the first client: healthy, not "starting".
+const STATES = { ready: 'running', waiting: 'running', starting: 'starting', restarting: 'crashed', stopped: 'stopped' };
+const cards = new Map(), hist = new Map(), prevState = new Map(), saidAt = new Map();
+let last = null, selected = null, first = true, lastOk = null, timer;
+
+// Go durations ("72h3m5s", "4m0s", "12s") -> "3d 0h", "4m 0s", "12s".
+function dur(s) {
+  if (!s) return '–';
+  const m = /^(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?/.exec(s), h = +(m[1] || 0), mi = +(m[2] || 0), se = Math.floor(+(m[3] || 0));
+  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
+  if (h) return `${h}h ${mi}m`;
+  if (mi) return `${mi}m ${se}s`;
+  return `${se}s`;
+}
+const total = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+const mb = v => v >= 1024 ? (v / 1024).toFixed(1) + ' GB' : Math.round(v) + ' MB';
+const set = (el, text) => { if (el.textContent !== String(text)) el.textContent = text; };
+const say = msg => { $('live').textContent = msg; };
+const mapState = s => STATES[s.state] || s.state;
+
+function spark(svg, values, floor) {
+  const line = svg.querySelector('polyline'), area = svg.querySelector('polygon');
+  const off = HIST - values.length; // right-aligned: newest sample at the right edge
+  const pts = values.map((v, i) => [i + off, v]).filter(p => p[1] != null);
+  if (pts.length < 2) { line.setAttribute('points', ''); area.setAttribute('points', ''); return; }
+  const max = Math.max(floor, ...pts.map(p => p[1])), x = i => (i / (HIST - 1) * 100).toFixed(1), y = v => (23 - v / max * 21).toFixed(1);
+  const p = pts.map(([i, v]) => `${x(i)},${y(v)}`).join(' ');
+  line.setAttribute('points', p);
+  area.setAttribute('points', `${x(pts[0][0])},24 ${p} ${x(pts.at(-1)[0])},24`);
+}
+
+function makeCard(name) {
+  const c = $('tpl').content.firstElementChild.cloneNode(true);
+  const btn = c.querySelector('.name');
+  btn.textContent = name;
+  btn.onclick = ev => { ev.stopPropagation(); open(name); };
+  c.onclick = ev => { if (!ev.target.closest('.actions')) open(name); };
+  return c;
+}
+
+function actions(c, s, mapped) {
+  const box = c.querySelector('.actions'), want = mapped === 'stopped' ? 'start' : 'restart,stop';
+  if (box.dataset.set === want) return;
+  box.dataset.set = want;
+  box.replaceChildren(...want.split(',').map(a => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn' + (a === 'stop' ? ' danger' : '');
+    b.textContent = a[0].toUpperCase() + a.slice(1);
+    b.setAttribute('aria-label', `${b.textContent} ${s.name}`);
+    b.onclick = () => act(s.name, a, b);
+    return b;
+  }));
+}
+
+async function act(name, a, btn) {
+  if (a === 'stop' && !confirm(`Stop ${name}? Connected clients lose this server until it is started again.`)) return;
+  btn.disabled = true;
+  try {
+    const r = await fetch(`/admin/servers/${encodeURIComponent(name)}/${a}`, { method: 'POST', signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(await r.text());
+  } catch (e) { alert(`${a} ${name} failed: ${e.message}`); }
+  btn.disabled = false;
+  poll();
 }
 
 function render(data) {
   last = data;
-  $('relay').textContent = `relay: ${data.memoryMB} MB, up ${data.uptime}`;
-  const rows = $('rows');
-  rows.replaceChildren();
-  for (const s of data.servers) {
-    const tr = el('tr');
-    if (s.name === selected) tr.className = 'sel';
-    tr.onclick = () => { selected = s.name; $('logsrc').value = s.name; render(last); loadLog(); };
-    const state = el('span', s.state, 'state ' + s.state);
-    const tdState = el('td'); tdState.append(state);
-    tr.append(el('td', s.name), tdState,
-      el('td', s.pid ? s.memoryMB + ' MB' : '', 'num'), el('td', s.pid ? s.cpuPercent + ' %' : '', 'num'),
-      el('td', s.uptime || ''), el('td', s.restarts, 'num' + (s.restarts ? ' err' : '')),
-      el('td', s.lastExit || ''), el('td', s.sessions, 'num'), el('td', s.inFlight, 'num'),
-      el('td', sum(s.calls), 'num'), el('td', s.errors, 'num' + (s.errors ? ' err' : '')));
-    const actions = el('td');
-    for (const [label, a] of (s.state === 'stopped' ? [['Start', 'start']] : [['Restart', 'restart'], ['Stop', 'stop']])) {
-      const b = el('button', label);
-      b.onclick = ev => { ev.stopPropagation(); act(s.name, a); };
-      actions.append(b, ' ');
-    }
-    tr.append(actions);
-    rows.append(tr);
-  }
-  const sel = data.servers.find(s => s.name === selected);
-  $('dtitle').textContent = sel ? 'Details: ' + sel.name : 'Details (click a server)';
-  const calls = $('calls');
-  calls.replaceChildren();
-  const entries = Object.entries(sel ? sel.calls : {}).sort((a, b) => b[1] - a[1]);
-  if (!entries.length) { const tr = el('tr'); tr.append(el('td', 'No calls', 'empty')); calls.append(tr); }
-  for (const [k, v] of entries) { const tr = el('tr'); tr.append(el('td', k), el('td', v, 'num')); calls.append(tr); }
+  const servers = data.servers || []; // Go encodes an empty list as null
+  set($('r-uptime'), dur(data.uptime));
+  set($('r-mem'), mb(data.memoryMB));
+  set($('r-sessions'), servers.reduce((a, s) => a + s.sessions, 0));
+  const n = {};
+  for (const s of servers) n[mapState(s)] = (n[mapState(s)] || 0) + 1;
+  const h = $('health');
+  h.className = n.crashed ? 'bad' : '';
+  set(h, !servers.length ? 'No servers' : n.crashed ? `${n.crashed} in trouble` : n.running === servers.length ? `All ${n.running} running`
+    : ['running', 'starting', 'stopped'].filter(k => n[k]).map(k => `${n[k]} ${k}`).join(' · '));
+  $('empty').hidden = servers.length > 0;
 
-  const src = $('logsrc'), names = ['relay', ...data.servers.map(s => s.name)];
-  if ([...src.options].map(o => o.value).join() !== names.join()) {
-    const cur = src.value;
-    src.replaceChildren(...names.map(n => { const o = el('option', n === 'relay' ? 'relay (starts, crashes)' : n); o.value = n; return o; }));
-    src.value = names.includes(cur) ? cur : 'relay';
+  const changes = [], seen = new Set(), grid = $('grid');
+  for (const s of servers) {
+    seen.add(s.name);
+    const mapped = mapState(s);
+    // A crash loop flips state every few seconds: announce each server at most every 30 s.
+    if (!first && prevState.get(s.name) !== mapped && !(Date.now() - saidAt.get(s.name) < 30000)) {
+      changes.push(`${s.name} is ${mapped}`); saidAt.set(s.name, Date.now());
+    }
+    prevState.set(s.name, mapped);
+
+    let c = cards.get(s.name);
+    if (!c) { c = makeCard(s.name); cards.set(s.name, c); grid.append(c); }
+
+    const hs = hist.get(s.name) || { mem: [], cpu: [] };
+    hs.mem.push(s.pid ? s.memoryMB : null); hs.cpu.push(s.pid ? s.cpuPercent : null);
+    if (hs.mem.length > HIST) { hs.mem.shift(); hs.cpu.shift(); }
+    hist.set(s.name, hs);
+
+    const q = k => c.querySelector(`[data-k="${k}"]`), pill = c.querySelector('.pill');
+    pill.className = 'pill s-' + mapped; set(pill, mapped);
+    const sub = c.querySelector('.sub');
+    set(sub, s.state === 'waiting' ? 'idle · initializes on first client' : mapped === 'crashed' && s.lastExit ? 'exit ' + s.lastExit : s.pid ? `pid ${s.pid}` : '');
+    sub.title = sub.textContent;
+    c.classList.toggle('sel', s.name === selected);
+    c.querySelector('.name').setAttribute('aria-expanded', s.name === selected);
+    const calls = total(s.calls);
+    set(q('sessions'), s.sessions); set(q('inFlight'), s.inFlight); set(q('calls'), calls);
+    set(q('restarts'), s.restarts); q('restarts').classList.toggle('bad', s.restarts > 0);
+    set(q('uptime'), dur(s.uptime));
+    const e = q('errors'), rate = calls ? ` ${(100 * s.errors / calls).toFixed(s.errors ? 1 : 0)}%` : '';
+    e.classList.toggle('bad', s.errors > 0);
+    if (e.dataset.v !== s.errors + rate) {
+      e.dataset.v = s.errors + rate;
+      const sm = document.createElement('small'); sm.textContent = rate;
+      e.replaceChildren(String(s.errors), sm);
+    }
+    set(q('mem'), s.pid ? mb(s.memoryMB) : '–'); set(q('cpu'), s.pid ? s.cpuPercent + '%' : '–');
+    spark(q('memspark'), hs.mem, 1); spark(q('cpuspark'), hs.cpu, 5);
+    actions(c, s, mapped);
   }
+  for (const [name, c] of cards) if (!seen.has(name)) { c.remove(); cards.delete(name); hist.delete(name); prevState.delete(name); }
+  // Keep API (alphabetical) order without touching nodes already in place, so focus survives.
+  let prev = null;
+  for (const s of servers) { const c = cards.get(s.name); if (c.previousElementSibling !== prev) (prev ? prev.after(c) : grid.prepend(c)); prev = c; }
+  if (changes.length) say(changes.join('. '));
+  first = false;
+  renderPanel();
 }
 
-async function refresh() {
-  try {
-    const r = await fetch('/admin/status');
-    render(await r.json());
-  } catch (e) { $('relay').textContent = 'relay unreachable'; }
+function open(name) {
+  const same = selected === name;
+  selected = same ? null : name;
+  $('panel').hidden = same;
+  $('log').textContent = '';
+  if (last) render(last);
+  if (!same) { $('p-close').focus(); loadLog(); }
+}
+
+function close() {
+  if ($('panel').hidden) return;
+  const c = cards.get(selected);
+  selected = null; $('panel').hidden = true;
+  if (last) render(last);
+  (c ? c.querySelector('.name') : $('relaylog')).focus();
+}
+
+function renderPanel() {
+  if ($('panel').hidden) return;
+  const isRelay = selected === 'relay', s = isRelay ? null : (last.servers || []).find(x => x.name === selected);
+  if (!isRelay && !s) { close(); return; }
+  set($('p-title'), isRelay ? 'Relay log' : s.name);
+  for (const id of ['p-url', 'p-exit', 'p-calls', 'p-state']) $(id).hidden = isRelay;
+  if (isRelay) return;
+  const mapped = mapState(s);
+  $('p-state').className = 'pill s-' + mapped; set($('p-state'), mapped);
+  const url = `${location.protocol}//${location.host}/servers/${encodeURIComponent(s.name)}/mcp`;
+  if ($('url').value !== url) $('url').value = url;
+  $('p-exit').hidden = !s.lastExit; set($('exit'), s.lastExit || '');
+  set($('calls-title'), `Calls · ${total(s.calls)} · ${s.errors} error${s.errors === 1 ? '' : 's'}`);
+  // Tools first, then protocol methods. The relay counts errors per server only, not per tool.
+  const rows = Object.entries(s.calls || {}).map(([k, v]) => k.startsWith('tools/call:') ? [k.slice(11), v, 0] : [k, v, 1])
+    .sort((a, b) => a[2] - b[2] || b[1] - a[1]);
+  const key = JSON.stringify(rows), tb = $('calls');
+  if (tb.dataset.v === key) return;
+  tb.dataset.v = key;
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  tb.replaceChildren(...(rows.length ? rows : [['No calls yet', '', 1]]).map(([k, v, method]) => {
+    const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td'), n = document.createElement('td');
+    a.textContent = k; if (method) a.className = 'method';
+    b.className = 'bar'; if (v) { const i = document.createElement('i'); i.style.width = (100 * v / max) + '%'; b.append(i); }
+    n.textContent = v; n.className = 'num';
+    tr.append(a, b, n); return tr;
+  }));
 }
 
 async function loadLog() {
-  const pre = $('log'), name = $('logsrc').value || 'relay';
-  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  if ($('panel').hidden || !selected) return;
+  const pre = $('log'), name = selected;
   try {
-    const r = await fetch(`/admin/logs/${encodeURIComponent(name)}?n=300`);
-    pre.textContent = await r.text();
-  } catch (e) { return; }
-  if (atBottom || $('follow').checked) pre.scrollTop = pre.scrollHeight;
+    const r = await fetch(`/admin/logs/${encodeURIComponent(name)}?n=300`, { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return;
+    const t = (await r.text()) || '(empty)';
+    if (name !== selected) return;
+    if (pre.textContent !== t) pre.textContent = t;
+  } catch { return; }
+  if ($('follow').checked) pre.scrollTop = pre.scrollHeight;
 }
 
-$('logsrc').onchange = loadLog;
+async function poll() {
+  clearTimeout(timer);
+  try {
+    const r = await fetch('/admin/status', { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    lastOk = new Date();
+    if (document.body.classList.contains('stale')) say('Relay reachable again');
+    document.body.classList.remove('stale'); $('banner').hidden = true;
+    for (const b of document.querySelectorAll('main .btn')) b.disabled = false;
+    render(data);
+  } catch {
+    document.body.classList.add('stale');
+    for (const b of document.querySelectorAll('main .btn')) b.disabled = true;
+    $('banner').hidden = false;
+    set($('banner'), 'Relay unreachable, retrying every 2 s' + (lastOk ? ` · showing data from ${lastOk.toLocaleTimeString()}` : ''));
+  }
+  timer = setTimeout(poll, POLL);
+}
+
 $('reload').onclick = async () => {
-  const r = await fetch('/admin/reload', { method: 'POST' });
-  $('msg').textContent = r.ok ? 'config reloaded' : 'config rejected: ' + await r.text();
-  refresh();
+  try {
+    const r = await fetch('/admin/reload', { method: 'POST', signal: AbortSignal.timeout(10000) });
+    if (r.ok) say('Config reloaded'); else alert('Config rejected: ' + await r.text());
+  } catch (e) { alert('Reload failed: ' + e.message); }
+  poll();
 };
-refresh(); loadLog();
-setInterval(refresh, 2000);
-setInterval(() => { if ($('follow').checked) loadLog(); }, 3000);
+$('relaylog').onclick = () => open('relay');
+$('p-close').onclick = close;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+$('url').onfocus = e => e.target.select();
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('url').value); set($('copy'), 'Copied'); }
+  catch { $('url').focus(); set($('copy'), 'Press Ctrl+C'); }
+  setTimeout(() => set($('copy'), 'Copy'), 1500);
+};
+poll();
+setInterval(loadLog, 3000);
 </script>
 </body>
 </html>
