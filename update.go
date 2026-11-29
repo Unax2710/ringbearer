@@ -44,12 +44,12 @@ func updateCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, "ringbearer update:", err)
 		return 1
 	}
-	ver, err := updateExe(exe, *tag)
+	ver, newExe, err := downloadUpdate(exe, *tag)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ringbearer update:", err, "(nothing was changed)")
 		return 1
 	}
-	reg, _, ok := autostartStatus()
+	reg, where, ok := autostartStatus()
 	ours := ok && len(reg) > 0 && sameFile(reg[0], exe)
 	if ver == "" {
 		fmt.Printf("this binary is already version %s: it was not replaced.\n", version)
@@ -58,6 +58,26 @@ func updateCmd(args []string) int {
 			fmt.Println("If the autostart still runs an older version, restart it with `ringbearer install` and the registered flags (`ringbearer status` shows them).")
 		}
 		return 0
+	}
+	if runtime.GOOS == "windows" {
+		// Windows locks a running exe against overwrite and delete, and this process runs from it.
+		// shortcut: the swap is left to the user; renaming the running exe away or a helper process would do it, both look like malware to an EDR.
+		task := ours && where == taskWhere
+		fmt.Printf("downloaded and checked version %s: %s\nWindows does not let a running program replace itself. To finish (cmd or PowerShell):\n", ver, newExe)
+		if task {
+			fmt.Println("  schtasks /End /TN ringbearer")
+		}
+		fmt.Printf("  cmd /c move /Y \"%s\" \"%s\"\n", newExe, exe)
+		if task {
+			fmt.Println("  schtasks /Run /TN ringbearer")
+		}
+		fmt.Println("The move fails while another ringbearer process still runs from that file.")
+		return 0
+	}
+	if err := os.Rename(newExe, exe); err != nil { // running processes keep the old file
+		os.Remove(newExe)
+		fmt.Fprintln(os.Stderr, "ringbearer update:", err, "(nothing was changed)")
+		return 1
 	}
 	fmt.Printf("replaced %s: version %s -> %s.\n", exe, version, ver)
 	switch {
@@ -84,16 +104,16 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(sa, sb)
 }
 
-// updateExe replaces exe with the release binary for this OS and architecture, after checking its sha256.
-// It returns the new version, or "" if that version is already the running one.
-func updateExe(exe, tag string) (string, error) {
+// downloadUpdate writes the release binary for this OS and architecture next to exe, after checking its sha256
+// and that it runs. It returns the new version and file, or ver "" if that version is already the running one.
+func downloadUpdate(exe, tag string) (ver, newExe string, err error) {
 	u := releasesURL + "/latest"
 	if tag != "" {
 		u = releasesURL + "/tags/" + url.PathEscape(tag)
 	}
 	raw, err := fetch(u)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var rel struct {
 		TagName string `json:"tag_name"`
@@ -103,11 +123,11 @@ func updateExe(exe, tag string) (string, error) {
 		} `json:"assets"`
 	}
 	if err := json.Unmarshal(raw, &rel); err != nil {
-		return "", fmt.Errorf("%s: %w", u, err)
+		return "", "", fmt.Errorf("%s: %w", u, err)
 	}
-	ver := strings.TrimPrefix(rel.TagName, "v") // goreleaser's version, as in -X main.version
+	ver = strings.TrimPrefix(rel.TagName, "v") // goreleaser's version, as in -X main.version
 	if ver == version {
-		return "", nil
+		return "", "", nil
 	}
 	name := assetName(ver)
 	urls := map[string]string{}
@@ -116,29 +136,30 @@ func updateExe(exe, tag string) (string, error) {
 	}
 	for _, k := range []string{name, "checksums.txt"} {
 		if urls[k] == "" {
-			return "", fmt.Errorf("release %s has no %s", rel.TagName, k)
+			return "", "", fmt.Errorf("release %s has no %s", rel.TagName, k)
 		}
 		// Plain http only when the API itself is (tests).
 		if !strings.HasPrefix(urls[k], "https://") && strings.HasPrefix(releasesURL, "https://") {
-			return "", fmt.Errorf("%s: not an https URL", urls[k])
+			return "", "", fmt.Errorf("%s: not an https URL", urls[k])
 		}
 	}
 	archive, err := fetch(urls[name])
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	sums, err := fetch(urls["checksums.txt"])
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := checkSum(sums, name, archive); err != nil {
-		return "", err
+		return "", "", err
 	}
 	bin, err := extractBinary(name, archive)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return ver, replaceExe(exe, bin, ver)
+	newExe, err = writeNew(exe, bin, ver)
+	return ver, newExe, err
 }
 
 // assetName is goreleaser's archive name (.goreleaser.yaml).
@@ -238,44 +259,22 @@ func nonEmpty(b []byte, err error) ([]byte, error) {
 	return b, err
 }
 
-// replaceExe swaps exe for bin once bin runs and reports version ver. Windows can rename a running exe but not
-// overwrite it: the running one becomes <exe>.old, removed by the next update. On Unix, the rename replaces
-// the file and running processes keep the old one.
-func replaceExe(exe string, bin []byte, ver string) error {
-	old, tmp := exe+".old", exe+".new"
+// writeNew writes bin next to exe and checks that it runs and reports version ver.
+func writeNew(exe string, bin []byte, ver string) (string, error) {
+	tmp := exe + ".new"
 	if runtime.GOOS == "windows" {
 		tmp = strings.TrimSuffix(exe, ".exe") + ".new.exe" // Windows runs a file by name only with an executable extension
 	}
-	if runtime.GOOS == "windows" {
-		if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("cannot remove %s left by a previous update (still running?): %w", old, err)
-		}
-	}
 	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
 		os.Remove(tmp)
-		return err
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, tmp, "version").Output()
 	if got := strings.TrimSpace(string(out)); err != nil || got != "ringbearer "+ver {
 		os.Remove(tmp)
-		return fmt.Errorf("the downloaded binary does not run as ringbearer %s (got %q, %v)", ver, got, err)
+		return "", fmt.Errorf("the downloaded binary does not run as ringbearer %s (got %q, %v)", ver, got, err)
 	}
-	if runtime.GOOS == "windows" {
-		if err := os.Rename(exe, old); err != nil {
-			os.Remove(tmp)
-			return err
-		}
-		if err := os.Rename(tmp, exe); err != nil {
-			os.Rename(old, exe)
-			return err
-		}
-		return nil
-	}
-	if err := os.Rename(tmp, exe); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return tmp, nil
 }

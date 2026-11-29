@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -10,12 +13,14 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 )
 
+// The Run value is what versions before the scheduled task registered: install and uninstall remove it.
 const (
-	runKey                 = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-	runValue               = "ringbearer"
-	createBreakawayFromJob = 0x01000000
+	taskName = "ringbearer"
+	runKey   = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+	runValue = "ringbearer"
 )
 
 var procAttachConsole = syscall.NewLazyDLL("kernel32.dll").NewProc("AttachConsole")
@@ -47,17 +52,12 @@ func attachConsole() {
 	log.SetOutput(os.Stderr)
 }
 
-// The Run key only starts the supervisor at logon; its watchdog (watchdog_windows.go) restarts it if it is killed.
+// registerAutostart registers the per-user scheduled task (logon trigger) and starts it now. Started by Task
+// Scheduler, the supervisor lives outside the caller's terminal, console and job: closing the terminal that ran
+// install can't take it down.
 func registerAutostart(exe string, flags []string, logs string) error {
-	// Idempotent: stop the previously registered instance (read before we overwrite it) and any on our logs dir.
-	if old, ok := registeredLogs(); ok {
-		if err := stopSupervisor(old); err != nil {
-			return err
-		}
-	}
-	if err := stopSupervisor(logs); err != nil {
-		return err
-	}
+	stopRegistered() // idempotent: what a previous install (task or older Run key) started
+	stopSupervisor(logs)
 	_, o, _ := parseArgs(flags)
 	for i := 0; i < 8 && answers(o); i++ {
 		time.Sleep(250 * time.Millisecond) // the killed relay needs a moment to release the port
@@ -65,60 +65,91 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	if answers(o) {
 		return fmt.Errorf("address already in use (%s): another relay answers there; stop it or pass another -addr", o.addr)
 	}
-	args := append([]string{"run", "--supervise"}, flags...)
-	if out, err := exec.Command("reg", "add", runKey, "/v", runValue, "/t", "REG_SZ", "/d", runCommandLine(exe, args), "/f").CombinedOutput(); err != nil {
-		return fmt.Errorf("reg add: %v: %s", err, out)
-	}
-	p, err := startDetached(exe, args)
+	user, err := currentUser()
 	if err != nil {
 		return err
 	}
-	return p.Release()
-}
-
-// startDetached starts a process without a console window that outlives this one; the caller releases it.
-// Breakaway keeps it out of the caller's job (a terminal or script closing it would kill us);
-// it fails if that job forbids breakaway, then start without.
-func startDetached(exe string, args []string) (*os.Process, error) {
-	cmd := exec.Command(exe, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow | createBreakawayFromJob, HideWindow: true}
-	if err := cmd.Start(); err != nil {
-		cmd = exec.Command(exe, args...)
-		hideWindow(cmd)
-		if err := cmd.Start(); err != nil {
-			return nil, err
-		}
-	}
-	return cmd.Process, nil
-}
-
-// stopSupervisor kills the supervisor recorded in <logs>/supervisor.pid, with its tree (relay, MCP servers, watchdog).
-// The stop object, held until we return, keeps the watchdog from restarting it. Waiting for the guard to go
-// lets the next supervisor (install) start right after.
-func stopSupervisor(logs string) error {
-	stop, _, err := createNamed(objectName(logs, "stop"))
+	f, err := os.CreateTemp("", "ringbearer-task-*.xml")
 	if err != nil {
-		log.Printf("cannot create the stop object (%v): a watchdog may restart the supervisor", err)
+		return err
 	}
-	defer syscall.CloseHandle(stop)
-	killPIDFile(logs)
-	// A watchdog may be starting a new supervisor ("dog"), or have started one just before "stop" existed:
-	// that one writes a new pid.
-	for deadline := time.Now().Add(5 * time.Second); namedExists(objectName(logs, "sup")) || namedExists(objectName(logs, "dog")); {
-		if time.Now().After(deadline) {
-			return fmt.Errorf("the supervisor for %s is still running after 5 s (pid in %s)", logs, pidFile(logs))
-		}
-		time.Sleep(250 * time.Millisecond)
-		killPIDFile(logs)
+	f.Close()
+	defer os.Remove(f.Name())
+	if err := os.WriteFile(f.Name(), utf16File(taskXML(exe, append([]string{"run", "--supervise"}, flags...), user)), 0o600); err != nil {
+		return err
 	}
-	os.Remove(pidFile(logs))
-	return nil
+	if _, err := schtasks("/Create", "/XML", f.Name(), "/TN", taskName, "/F"); err != nil {
+		return err
+	}
+	if err := deleteRunValue(); err != nil { // only once the task exists: a failed install keeps the old autostart
+		return err
+	}
+	_, err = schtasks("/Run", "/TN", taskName)
+	return err
 }
 
-// killPIDFile kills the pid in <logs>/supervisor.pid and its tree.
+func schtasks(args ...string) ([]byte, error) {
+	out, err := exec.Command("schtasks", args...).CombinedOutput()
+	if err != nil {
+		return out, fmt.Errorf("schtasks %s: %v: %s", args[0], err, strings.TrimSpace(utf16Text(out)))
+	}
+	return out, nil
+}
+
+// currentUser is DOMAIN\user: without admin rights, a logon trigger must name the user it runs for.
+func currentUser() (string, error) {
+	t, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return "", err
+	}
+	defer t.Close()
+	u, err := t.GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	account, domain, _, err := u.User.Sid.LookupAccount("")
+	return domain + `\` + account, err
+}
+
+// utf16File encodes the task XML the way schtasks reads it reliably: UTF-16LE with a BOM.
+func utf16File(s string) []byte {
+	u := utf16.Encode([]rune(s))
+	b := []byte{0xFF, 0xFE}
+	for _, c := range u {
+		b = binary.LittleEndian.AppendUint16(b, c)
+	}
+	return b
+}
+
+// utf16Text decodes schtasks output, which is UTF-16 in some cases (/XML) and the console code page otherwise.
+// shortcut: non-ASCII characters in code page output are not converted; read the task through the COM API if that hurts.
+func utf16Text(b []byte) string {
+	if !bytes.Contains(b, []byte{0}) {
+		return string(b)
+	}
+	b = bytes.TrimPrefix(b, []byte{0xFF, 0xFE})
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(u))
+}
+
+// stopRegistered ends the task and stops the supervisors of the registered commands (task, and Run key of older versions).
+func stopRegistered() {
+	exec.Command("schtasks", "/End", "/TN", taskName).Run() // not registered or not running is fine
+	for _, args := range [][]string{taskArgs(), runValueArgs()} {
+		if logs, ok := logsFromArgs(args); ok {
+			stopSupervisor(logs)
+		}
+	}
+}
+
+// stopSupervisor kills the supervisor recorded in <logs>/supervisor.pid, with its tree (relay, MCP servers).
 // The image filter guards against the pid having been reused by another program.
-func killPIDFile(logs string) {
-	raw, err := os.ReadFile(pidFile(logs))
+func stopSupervisor(logs string) {
+	p := pidFile(logs)
+	raw, err := os.ReadFile(p)
 	if err != nil {
 		return
 	}
@@ -126,44 +157,61 @@ func killPIDFile(logs string) {
 		exe, _ := os.Executable()
 		exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid), "/FI", "IMAGENAME eq "+filepath.Base(exe)).Run()
 	}
+	os.Remove(p)
 }
 
 func unregisterAutostart() error {
-	if logs, ok := registeredLogs(); ok {
-		if err := stopSupervisor(logs); err != nil {
+	stopRegistered()
+	if taskArgs() != nil {
+		if _, err := schtasks("/Delete", "/TN", taskName, "/F"); err != nil {
 			return err
 		}
 	}
-	if _, _, registered := autostartStatus(); registered {
-		if out, err := exec.Command("reg", "delete", runKey, "/v", runValue, "/f").CombinedOutput(); err != nil {
-			return fmt.Errorf("reg delete: %v: %s", err, out)
+	return deleteRunValue()
+}
+
+// deleteRunValue removes the HKCU Run value that versions before the scheduled task used.
+func deleteRunValue() error {
+	if runValueArgs() == nil {
+		return nil
+	}
+	if out, err := exec.Command("reg", "delete", runKey, "/v", runValue, "/f").CombinedOutput(); err != nil {
+		return fmt.Errorf("reg delete: %v: %s", err, out)
+	}
+	return nil
+}
+
+// taskArgs returns the registered task's command line (exe, then its arguments), nil if there is no task.
+func taskArgs() []string {
+	out, err := exec.Command("schtasks", "/Query", "/TN", taskName, "/XML").Output()
+	if err != nil {
+		return nil
+	}
+	return parseTaskXML(utf16Text(out))
+}
+
+func runValueArgs() []string {
+	out, err := exec.Command("reg", "query", runKey, "/v", runValue).Output()
+	if err != nil {
+		return nil
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if _, v, found := strings.Cut(strings.TrimSpace(l), "REG_SZ"); found {
+			return splitCommandLine(strings.TrimSpace(v))
 		}
 	}
 	return nil
 }
 
 func autostartStatus() (args []string, where string, ok bool) {
-	out, err := exec.Command("reg", "query", runKey, "/v", runValue).Output()
-	if err != nil {
-		return nil, "no HKCU Run entry", false
+	if args := taskArgs(); args != nil {
+		return args, taskWhere, true
 	}
-	for _, l := range strings.Split(string(out), "\n") {
-		if _, v, found := strings.Cut(strings.TrimSpace(l), "REG_SZ"); found {
-			return splitCommandLine(strings.TrimSpace(v)), "HKCU Run key", true
-		}
+	if args := runValueArgs(); args != nil {
+		return args, "HKCU Run key of an older version; run install again to move to the scheduled task", true
 	}
-	return nil, "no HKCU Run entry", false
+	return nil, "no scheduled task " + taskName, false
 }
 
-// restartAutostart restarts the supervisor and the relay the way install does, with the registered command (exe run --supervise flags).
-func restartAutostart(args []string) error {
-	_, o, err := parseArgs(args[1:])
-	if err != nil {
-		return err
-	}
-	cfg, logs, _, err := resolvePaths(o.config, o.logs, filepath.Dir(args[0]))
-	if err != nil {
-		return err
-	}
-	return registerAutostart(args[0], flagArgs(o, cfg, logs), logs)
-}
+// restartAutostart is not used on Windows: update leaves the swap and the restart to the user (see updateCmd).
+func restartAutostart([]string) error { return errors.New("not supported on Windows") }

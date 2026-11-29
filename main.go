@@ -48,8 +48,6 @@ func main() {
 		case "update":
 			attachConsole()
 			os.Exit(updateCmd(os.Args[2:]))
-		case "watchdog": // internal: started by the Windows supervisor, see watchdog_windows.go
-			os.Exit(watchdogCmd(os.Args[2:]))
 		}
 	}
 	cmd, o, err := parseArgs(os.Args[1:])
@@ -140,18 +138,16 @@ func main() {
 
 // watchRelay restarts the relay within ~1 s if it exits: a scheduled task only restarts once per
 // minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
-// `ringbearer update` swaps the exe, then restarts this supervisor and the relay on the new file.
+// `ringbearer update` stops the autostart, replaces the exe, then starts it again on the new file.
 func watchRelay(args []string, logDir string) {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
-	if !guardSupervisor(logDir, exe, append([]string{"run", "--supervise"}, args[1:]...)) {
-		return
-	}
 	if err := writePID(logDir); err != nil {
 		log.Printf("cannot write pid file: %v", err)
 	}
+	var restart relayRestart
 	for {
 		started := time.Now()
 		cmd := exec.Command(exe, args...)
@@ -166,12 +162,32 @@ func watchRelay(args []string, logDir string) {
 			j.kill()
 			log.Printf("relay stopped: %s", exitText(err))
 		}
-		if time.Since(started) < 10*time.Second {
-			time.Sleep(5 * time.Second) // crash at startup (port in use, unreadable config): don't spin
-		} else {
-			time.Sleep(time.Second)
+		d := restart.delay(time.Since(started))
+		if restart.exits >= 3 {
+			log.Printf("relay exited %d times in a row, next attempt in %s", restart.exits, d)
 		}
+		time.Sleep(d)
 	}
+}
+
+// relayRestart is the supervisor's wait before restarting the relay: about 1 s for an isolated exit, then
+// doubling up to 1 min while it keeps exiting, whatever the exit code (a kill by security software looks like
+// a crash): never fight an external kill in a tight loop. Five minutes up makes the next exit an isolated one.
+type relayRestart struct{ exits int }
+
+func (r *relayRestart) delay(up time.Duration) time.Duration {
+	if up >= 5*time.Minute {
+		r.exits = 0
+	}
+	r.exits++
+	d := time.Second
+	if r.exits >= 3 {
+		d = min(time.Second<<min(r.exits-1, 6), time.Minute)
+	}
+	if up < 10*time.Second {
+		d = max(d, 5*time.Second) // crash at startup (port in use, unreadable config): don't spin
+	}
+	return d
 }
 
 // registry holds the server list and reloads it when the config file changes.

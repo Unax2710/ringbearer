@@ -126,23 +126,20 @@ func fakeExe(t *testing.T) string {
 	return exe
 }
 
-func TestUpdateReplacesExe(t *testing.T) {
+func TestUpdateDownloadsNewExe(t *testing.T) {
 	fakeReleases(t, goodSums)
 	want := newBinary(t)
 	for _, tag := range []string{"", "v9.9.9"} {
 		exe := fakeExe(t)
-		if runtime.GOOS == "windows" {
-			os.WriteFile(exe+".old", []byte("stale"), 0o644) // left by a previous update
+		ver, newExe, err := downloadUpdate(exe, tag)
+		if err != nil || ver != "9.9.9" || filepath.Dir(newExe) != filepath.Dir(exe) {
+			t.Fatalf("tag %q: %q, %q, %v", tag, ver, newExe, err)
 		}
-		ver, err := updateExe(exe, tag)
-		if err != nil || ver != "9.9.9" {
-			t.Fatalf("tag %q: %q, %v", tag, ver, err)
+		if b, _ := os.ReadFile(newExe); string(b) != want {
+			t.Errorf("%s is not the new binary (%d bytes)", newExe, len(b))
 		}
-		if b, _ := os.ReadFile(exe); string(b) != want {
-			t.Errorf("exe not replaced by the new binary (%d bytes)", len(b))
-		}
-		if b, _ := os.ReadFile(exe + ".old"); runtime.GOOS == "windows" && string(b) != "old binary" {
-			t.Errorf(".old holds %q", b)
+		if b, _ := os.ReadFile(exe); string(b) != "old binary" {
+			t.Error("the exe itself is only replaced by updateCmd")
 		}
 	}
 }
@@ -154,7 +151,7 @@ func TestUpdateBadChecksum(t *testing.T) {
 	} {
 		fakeReleases(t, sums)
 		exe := fakeExe(t)
-		if _, err := updateExe(exe, ""); err == nil {
+		if _, _, err := downloadUpdate(exe, ""); err == nil {
 			t.Fatal("a bad or missing checksum must abort")
 		}
 		entries, _ := os.ReadDir(filepath.Dir(exe))
@@ -168,7 +165,7 @@ func TestUpdateWrongVersionReported(t *testing.T) {
 	fakeReleases(t, goodSums)
 	t.Setenv("RINGBEARER_TEST_VERSION", "1.0.0") // the downloaded binary does not say 9.9.9
 	exe := fakeExe(t)
-	if _, err := updateExe(exe, ""); err == nil {
+	if _, _, err := downloadUpdate(exe, ""); err == nil {
 		t.Fatal("a binary reporting another version must abort")
 	}
 	entries, _ := os.ReadDir(filepath.Dir(exe))
@@ -183,7 +180,7 @@ func TestUpdateAlreadyCurrent(t *testing.T) {
 	version = "9.9.9"
 	defer func() { version = old }()
 	exe := fakeExe(t)
-	ver, err := updateExe(exe, "")
+	ver, _, err := downloadUpdate(exe, "")
 	if err != nil || ver != "" || downloads.Load() != 0 {
 		t.Errorf("got %q, %v, %d downloads; want nothing done", ver, err, downloads.Load())
 	}

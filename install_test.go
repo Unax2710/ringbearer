@@ -184,3 +184,24 @@ func TestRegisteredCommand(t *testing.T) {
 		t.Error("pid file not in logs dir")
 	}
 }
+
+func TestTaskXML(t *testing.T) {
+	exe := `C:\Program Files\ring bearer\ringbearer.exe`
+	args := []string{"run", "--supervise", "-config", `C:\Users\a&b\my dir\relay.json`, "-allow-host", `x<y"z`}
+	x := taskXML(exe, args, `DOM\a&b`)
+	for _, want := range []string{
+		`<UserId>DOM\a&amp;b</UserId>`, "<LogonType>InteractiveToken</LogonType>", "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
+		"<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>", "<RestartOnFailure>", "<Priority>5</Priority>",
+		"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
+	} {
+		if !strings.Contains(x, want) {
+			t.Errorf("task lacks %q:\n%s", want, x)
+		}
+	}
+	if got := parseTaskXML(x); !reflect.DeepEqual(got, append([]string{exe}, args...)) {
+		t.Errorf("read back %q", got)
+	}
+	if got := parseTaskXML("ERROR: The system cannot find the file specified."); got != nil {
+		t.Errorf("got %q from an error message", got)
+	}
+}
