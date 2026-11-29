@@ -135,7 +135,7 @@ func (s *server) supervise() {
 		if manual || stopped {
 			continue
 		}
-		s.event("relance dans %s", backoff)
+		s.event("restarting in %s", backoff)
 		time.Sleep(backoff)
 		backoff = min(2*backoff, time.Minute)
 	}
@@ -155,9 +155,9 @@ func (s *server) runChild() {
 		err = cmd.Start()
 	}
 	if err != nil {
-		s.event("lancement impossible : %v", err)
+		s.event("cannot start: %v", err)
 		s.mu.Lock()
-		s.lastExit = time.Now().Format(time.DateTime) + " lancement impossible : " + err.Error()
+		s.lastExit = time.Now().Format(time.DateTime) + " cannot start: " + err.Error()
 		s.mu.Unlock()
 		return
 	}
@@ -689,7 +689,7 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 		delete(s.pending, id)
 		delete(sess.byOrig, key(p.origID))
 		s.mu.Unlock()
-		return nil, fmt.Errorf("serveur %s indisponible : %v", s.name, err)
+		return nil, fmt.Errorf("server %s unavailable: %v", s.name, err)
 	}
 	return p, nil
 }
