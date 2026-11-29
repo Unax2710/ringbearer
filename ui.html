@@ -51,6 +51,7 @@
   .s-starting { color:var(--warn); background:var(--warn-soft); }
   .s-crashed { color:var(--err); background:var(--err-soft); }
   .s-stopped { color:var(--idle); background:var(--idle-soft); }
+  .s-idle { color:var(--muted); background:var(--sunken); }
 
   #banner { padding:8px 32px; font-size:13px; text-align:center; color:var(--err); background:var(--err-soft); border-bottom:1px solid var(--line); }
   main { padding:24px 32px 32px; }
@@ -179,7 +180,7 @@ const $ = id => document.getElementById(id);
 const POLL = 2000, HIST = 150; // 150 samples x 2 s = the last 5 minutes
 const RELAY = Symbol('relay'); // relay log selection: cannot collide with a server name
 // waiting = process up, initialize deferred until the first client: healthy, not "starting".
-const STATES = { ready: 'running', waiting: 'running', starting: 'starting', restarting: 'crashed', stopped: 'stopped' };
+const STATES = { ready: 'running', waiting: 'running', starting: 'starting', restarting: 'crashed', stopped: 'stopped', idle: 'idle' };
 const cards = new Map(), hist = new Map(), prevState = new Map(), saidAt = new Map();
 let last = null, selected = null, first = true, lastOk = null, timer, polling = false, pollAgain = false;
 
@@ -274,7 +275,7 @@ function render(data) {
   const h = $('health');
   h.className = n.crashed ? 'bad' : '';
   set(h, !servers.length ? 'No servers' : n.crashed ? `${n.crashed} in trouble` : n.running === servers.length ? `All ${n.running} running`
-    : ['running', 'starting', 'stopped'].filter(k => n[k]).map(k => `${n[k]} ${k}`).join(' · '));
+    : ['running', 'idle', 'starting', 'stopped'].filter(k => n[k]).map(k => `${n[k]} ${k}`).join(' · '));
   $('empty').hidden = servers.length > 0;
 
   const changes = [], seen = new Set(), grid = $('grid');
@@ -295,7 +296,8 @@ function render(data) {
     const q = k => c.querySelector(`[data-k="${k}"]`), pill = c.querySelector('.pill');
     pill.className = 'pill s-' + mapped; set(pill, mapped);
     const sub = c.querySelector('.sub');
-    set(sub, s.state === 'waiting' ? 'idle · initializes on first client' : mapped === 'crashed' && s.lastExit ? 'exit ' + s.lastExit : s.pid ? `pid ${s.pid}` : '');
+    const base = s.state === 'waiting' ? 'idle · initializes on first client' : mapped === 'crashed' && s.lastExit ? 'exit ' + s.lastExit : s.pid ? `pid ${s.pid}` : '';
+    set(sub, [base, s.idleTimeout && `stops after ${s.idleTimeout} without requests`].filter(Boolean).join(' · '));
     sub.title = sub.textContent;
     c.classList.toggle('sel', s.name === selected);
     c.querySelector('.name').setAttribute('aria-expanded', s.name === selected);

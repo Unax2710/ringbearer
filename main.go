@@ -30,6 +30,9 @@ type serverDef struct {
 	Args    []string          `json:"args"`
 	Env     map[string]string `json:"env"`
 	Enabled *bool             `json:"enabled"`
+	// Go duration ("15m"): the child is started on the first request and stopped after that long
+	// without requests. Empty or "0": always running.
+	IdleTimeout string `json:"idleTimeout"`
 }
 
 func main() {
@@ -167,9 +170,20 @@ func readConfig(path string) (map[string]serverDef, error) {
 	}
 	defs := map[string]serverDef{}
 	for name, def := range cfg.McpServers {
-		if def.Enabled == nil || *def.Enabled {
-			defs[name] = def
+		if def.Enabled != nil && !*def.Enabled {
+			continue
 		}
+		// One bad server must not block the others: it is left out with a clear line.
+		if name == "relay" {
+			log.Printf("server %q ignored: the name is reserved (/admin/logs/relay is the relay's own log)", name)
+			continue
+		}
+		// Under 1 s is no real use and would make the idle checker spin (or panic on a zero ticker).
+		if t, err := time.ParseDuration(def.IdleTimeout); def.IdleTimeout != "" && (err != nil || t < 0 || t > 0 && t < time.Second) {
+			log.Printf("server %q ignored: idleTimeout %q is not a duration of at least 1s like \"15m\" (\"0\" or absent: never stop)", name, def.IdleTimeout)
+			continue
+		}
+		defs[name] = def
 	}
 	return defs, nil
 }

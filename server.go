@@ -72,8 +72,10 @@ type server struct {
 	sessions   map[string]*session
 	listeners  map[*session]bool // open 2026-07-28 subscriptions/listen streams
 	stopped    bool              // stopped via the admin API
-	manual     bool              // restart requested via the admin API, not a crash
-	wake       chan struct{}
+	manual     bool              // restart requested via the admin API, or idle stop: not a crash
+	asleep     bool              // idleTimeout set and no child until the next request
+	lastUsed   time.Time         // last client request, for the idle stop
+	wake       chan struct{}     // nudges supervise; the flags it re-checks decide, so a stale token is harmless
 
 	state      string
 	pid        int
@@ -83,18 +85,36 @@ type server struct {
 	lastExit   string
 	calls      map[string]int64
 	errors     int64
-	lastCPU    time.Duration // last sample, to compute CPU % between two status calls
+	lastCPU    time.Duration // last sample, to compute CPU % between two samples at least 1 s apart
 	lastSample time.Time
+	cpuPct     float64
 
 	logPath string // for /admin/logs; empty in tests
 }
 
 func newServer(name string, def serverDef, logw io.Writer) *server {
-	return &server{
+	s := &server{
 		name: name, def: def, log: logw,
 		ready: make(chan struct{}), paramsSet: make(chan struct{}), wake: make(chan struct{}, 1),
 		pending: map[int64]*pending{}, sessions: map[string]*session{}, listeners: map[*session]bool{}, calls: map[string]int64{},
 		state: "starting",
+	}
+	if def.idleTimeout() > 0 { // lazy: started by the first request
+		s.asleep, s.state = true, "idle"
+	}
+	return s
+}
+
+// idleTimeout is validated by readConfig: 0 (never stop) for an empty value.
+func (d serverDef) idleTimeout() time.Duration {
+	t, _ := time.ParseDuration(d.IdleTimeout)
+	return t
+}
+
+func (s *server) nudge() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -115,8 +135,11 @@ func (s *server) supervise() {
 	backoff := time.Second
 	for {
 		s.mu.Lock()
-		for s.stopped {
-			s.state = "stopped"
+		for s.stopped || s.asleep {
+			s.state = "idle"
+			if s.stopped {
+				s.state = "stopped"
+			}
 			s.mu.Unlock()
 			<-s.wake
 			s.mu.Lock()
@@ -132,6 +155,10 @@ func (s *server) supervise() {
 		if !manual && !stopped {
 			s.restarts++
 			s.state = "restarting"
+			select { // a stale nudge must not cut the backoff short: only a start/restart from now on does
+			case <-s.wake:
+			default:
+			}
 		}
 		s.mu.Unlock()
 		if manual || stopped || time.Since(started) > time.Minute {
@@ -141,7 +168,10 @@ func (s *server) supervise() {
 			continue
 		}
 		s.event("restarting in %s", backoff)
-		time.Sleep(backoff)
+		select {
+		case <-time.After(backoff):
+		case <-s.wake: // admin start/restart: now, not after up to 60 s
+		}
 		backoff = min(2*backoff, time.Minute)
 	}
 }
@@ -171,7 +201,7 @@ func (s *server) runChild() {
 	dead := make(chan struct{})
 	s.mu.Lock()
 	s.stdin, s.kill, s.job = stdin, kill, j
-	s.pid, s.startedAt = cmd.Process.Pid, time.Now()
+	s.pid, s.startedAt, s.lastUsed = cmd.Process.Pid, time.Now(), time.Now()
 	s.state = "starting"
 	if s.initParams == nil {
 		s.state = "waiting" // initialize waits for the first client, whose capabilities it takes over
@@ -181,6 +211,9 @@ func (s *server) runChild() {
 	s.event("started, pid %d", cmd.Process.Pid)
 
 	go s.initialize(ready, dead, respawn)
+	if idle := def.idleTimeout(); idle > 0 {
+		go s.idleStop(idle, dead)
+	}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); s.copyStderr(stderr) }()
@@ -237,6 +270,36 @@ func buildCmd(def serverDef) (*exec.Cmd, error) {
 	}
 	hideWindow(cmd)
 	return cmd, nil
+}
+
+// idleStop stops the child once no client request has come for idle and none is in flight.
+// Open sessions and streams do not keep it alive: the relay keeps them, and the next request
+// starts a child re-initialized with the same shared params.
+// Warning: a server that keeps state in memory between calls (e.g. plan then apply) loses it
+// on an idle stop: keep idleTimeout off for it.
+func (s *server) idleStop(idle time.Duration, dead chan struct{}) {
+	t := time.NewTicker(idle / 4)
+	defer t.Stop()
+	for {
+		select {
+		case <-dead:
+			return
+		case <-t.C:
+		}
+		s.mu.Lock()
+		if s.kill == nil || s.stopped || s.manual || len(s.pending) > 0 || time.Since(s.lastUsed) < idle {
+			s.mu.Unlock()
+			continue
+		}
+		// Same lock as waitReady: a request either came before (lastUsed is fresh) or waits for the next child.
+		s.asleep, s.manual, s.state = true, true, "idle"
+		s.unreadyLocked()
+		kill := s.kill
+		s.mu.Unlock()
+		s.event("idle, stopped")
+		kill()
+		return
+	}
 }
 
 // unreadyLocked makes new requests wait for the next child. If the child was never ready,
@@ -327,9 +390,11 @@ func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 	}
 	s.initResult = r.Result
 	s.state = "ready"
+	s.lastUsed = time.Now() // a slow start must not eat the idle time of the request that woke it
 	close(ready)
 	s.mu.Unlock()
 	s.event("ready")
+	// Also after an idle stop: the server may have changed on disk meanwhile, and a re-list is cheap.
 	if respawn {
 		s.broadcastListChanged(r.Result)
 	}
@@ -437,10 +502,11 @@ func (s *server) childResponse(m msg) {
 		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
 	}
 	json.Unmarshal(m["result"], &result)
-	if _, isErr := m["error"]; isErr || result.IsError {
-		s.errors++
-	}
-	if p.sess != nil {
+	if p.sess != nil { // client requests only: the relay's own initialize is not a client error
+		if _, isErr := m["error"]; isErr || result.IsError {
+			s.errors++
+		}
+		s.lastUsed = time.Now() // a long call counts as use until it ends
 		delete(p.sess.byOrig, key(p.origID))
 		m["id"] = p.origID
 	}
@@ -788,12 +854,22 @@ func (s *server) count(method string, m msg) {
 	s.calls[method]++
 }
 
+// waitReady is where every client request reaches the child: it wakes an idle server.
+// A ping is answered by the relay and never comes here: it neither wakes nor keeps a child alive.
 func (s *server) waitReady(ctx context.Context) error {
 	s.mu.Lock()
-	ready, stopped := s.ready, s.stopped
+	ready, stopped, woken := s.ready, s.stopped, s.asleep && !s.stopped
+	s.lastUsed = time.Now()
+	if woken {
+		s.asleep = false // only this request starts the child; the others wait for the same ready
+	}
 	s.mu.Unlock()
 	if stopped {
 		return fmt.Errorf("server %s stopped (maintenance)", s.name)
+	}
+	if woken {
+		s.event("woken by a request")
+		s.nudge()
 	}
 	select {
 	case <-ready:
@@ -866,13 +942,10 @@ func (s *server) stop() {
 
 func (s *server) start() {
 	s.mu.Lock()
-	s.stopped = false
+	s.stopped, s.asleep, s.lastUsed = false, false, time.Now()
 	s.mu.Unlock()
 	s.event("start requested")
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
+	s.nudge()
 }
 
 func (s *server) restart() {
@@ -891,22 +964,25 @@ func (s *server) restart() {
 	s.event("restart requested")
 	if kill != nil {
 		kill()
+	} else {
+		s.nudge() // in a crash backoff: now; asleep: stays asleep, the next request uses the new definition
 	}
 }
 
 type serverStatus struct {
-	Name     string           `json:"name"`
-	State    string           `json:"state"`
-	Pid      int              `json:"pid,omitempty"`
-	Uptime   string           `json:"uptime,omitempty"`
-	Restarts int              `json:"restarts"`
-	LastExit string           `json:"lastExit,omitempty"`
-	Sessions int              `json:"sessions"`
-	InFlight int              `json:"inFlight"`
-	Errors   int64            `json:"errors"`
-	MemoryMB float64          `json:"memoryMB"` // working set of the server's whole process tree
-	CPU      float64          `json:"cpuPercent"`
-	Calls    map[string]int64 `json:"calls"`
+	Name        string           `json:"name"`
+	State       string           `json:"state"`
+	IdleTimeout string           `json:"idleTimeout,omitempty"`
+	Pid         int              `json:"pid,omitempty"`
+	Uptime      string           `json:"uptime,omitempty"`
+	Restarts    int              `json:"restarts"`
+	LastExit    string           `json:"lastExit,omitempty"`
+	Sessions    int              `json:"sessions"`
+	InFlight    int              `json:"inFlight"`
+	Errors      int64            `json:"errors"`
+	MemoryMB    float64          `json:"memoryMB"` // working set of the server's whole process tree
+	CPU         float64          `json:"cpuPercent"`
+	Calls       map[string]int64 `json:"calls"`
 }
 
 // status must never expose serverDef: env may contain secrets.
@@ -932,13 +1008,18 @@ func (s *server) status() serverStatus {
 		now := time.Now()
 		prevCPU, prevAt := s.lastCPU, s.lastSample
 		if prevAt.Before(s.startedAt) || cpu < prevCPU { // new child: average since its start
-			prevCPU, prevAt = 0, s.startedAt
+			prevCPU, prevAt, s.cpuPct = 0, s.startedAt, 0
 		}
-		if el := now.Sub(prevAt); el > 0 {
-			st.CPU = round1(100 * float64(cpu-prevCPU) / float64(el) / float64(runtime.NumCPU()))
+		// Samples closer than 1 s (two dashboards, an admin POST then a poll) would be noise: keep the last value.
+		if el := now.Sub(prevAt); el >= time.Second {
+			s.cpuPct = round1(100 * float64(cpu-prevCPU) / float64(el) / float64(runtime.NumCPU()))
+			s.lastCPU, s.lastSample = cpu, now
 		}
-		s.lastCPU, s.lastSample = cpu, now
+		st.CPU = s.cpuPct
 		st.MemoryMB = round1(float64(mem) / (1 << 20))
+	}
+	if s.def.idleTimeout() > 0 {
+		st.IdleTimeout = s.def.IdleTimeout
 	}
 	for k, v := range s.calls {
 		st.Calls[k] = v
@@ -954,6 +1035,9 @@ func (s *server) setDef(def serverDef) bool {
 		return false
 	}
 	s.def = def
+	if def.idleTimeout() == 0 {
+		s.asleep = false // idle stop turned off: run again (the caller restarts, which nudges)
+	}
 	return true
 }
 
