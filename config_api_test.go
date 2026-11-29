@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ func configRelay(t *testing.T, readOnly bool) (base, cfg string, reg *registry) 
 	if err := os.WriteFile(cfg, mustJSON(doc), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	os.WriteFile(cfg+".bak", nil, 0o644) // an older, readable backup must not stay readable
 	// Not t.TempDir: the relay never closes its log files, and Windows can't remove an open file.
 	logDir, err := os.MkdirTemp("", "ringbearer-test")
 	if err != nil {
@@ -79,7 +81,12 @@ func TestConfigAPI(t *testing.T) {
 
 	// Validation errors: 400, file untouched.
 	for _, c := range []struct{ name, body, want string }{
-		{"relay", `{"command":"x"}`, "invalid name"},
+		{"relay", `{"command":"x"}`, "reserved"},
+		{"Relay", `{"command":"x"}`, "reserved"},
+		{"FAKE", `{"command":"x"}`, "differ by more than case"},
+		{"ok", `{"command":"x","idleTimeout":"500ms"}`, "at least 1s"},
+		{"ok", `{"command":"x"} {}`, "unexpected data"},
+		{"ok", `{"command":"x"}}`, "unexpected data"},
 		{".x", `{"command":"x"}`, "invalid name"},
 		{strings.Repeat("a", 65), `{"command":"x"}`, "invalid name"},
 		{"ok", `{"command":" "}`, "command is required"},
@@ -95,6 +102,14 @@ func TestConfigAPI(t *testing.T) {
 		if resp.StatusCode != 400 || !strings.Contains(body, c.want) {
 			t.Errorf("PUT %s %s: %d %s", c.name, c.body, resp.StatusCode, body)
 		}
+	}
+	if now, _ := os.ReadFile(cfg); string(now) != string(orig) {
+		t.Fatal("a rejected PUT changed the file")
+	}
+
+	if resp, body := do(t, base, call{method: "PUT", path: "/admin/config/servers/fake", body: `{"command":"x"}`,
+		hdr: map[string]string{"X-Ringbearer": "1", "If-None-Match": "*"}}); resp.StatusCode != http.StatusPreconditionFailed {
+		t.Errorf("Add over an existing server: %d %s", resp.StatusCode, body)
 	}
 	if now, _ := os.ReadFile(cfg); string(now) != string(orig) {
 		t.Fatal("a rejected PUT changed the file")
@@ -127,6 +142,9 @@ func TestConfigAPI(t *testing.T) {
 	}
 	if bak, _ := os.ReadFile(cfg + ".bak"); string(bak) != string(orig) {
 		t.Errorf("backup is not the previous version:\n%s", bak)
+	}
+	if st, _ := os.Stat(cfg + ".bak"); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Errorf("backup mode %v", st.Mode())
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(cfg), "*.tmp")); len(left) > 0 {
 		t.Errorf("temp files left: %v", left)
@@ -203,5 +221,28 @@ func TestConfigReadOnly(t *testing.T) {
 	}
 	if now, _ := os.ReadFile(cfg); string(now) != string(orig) {
 		t.Error("read-only relay changed the file")
+	}
+}
+
+// A relay.json that is a symlink (dotfiles) stays one: the target is replaced and backed up next to it.
+func TestConfigSymlink(t *testing.T) {
+	base, cfg, _ := configRelay(t, false)
+	target := filepath.Join(t.TempDir(), "real.json")
+	if err := os.Rename(cfg, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, cfg); err != nil {
+		t.Skip("no symlink permission:", err) // Windows without developer mode
+	}
+	exe, _ := os.Executable()
+	add := string(mustJSON(apiServer{Command: exe, Env: map[string]string{"RELAY_FAKE_CHILD": "1"}, Enabled: new(bool)}))
+	if resp, body := do(t, base, call{method: "PUT", path: "/admin/config/servers/two", body: add, hdr: xrb}); resp.StatusCode != 204 {
+		t.Fatalf("PUT: %d %s", resp.StatusCode, body)
+	}
+	if st, err := os.Lstat(cfg); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("relay.json is no longer a symlink: %v", err)
+	}
+	if readJSONFile(t, target)["mcpServers"].(map[string]any)["two"] == nil || readJSONFile(t, target+".bak")["mcpServers"] == nil {
+		t.Error("target or its backup not written")
 	}
 }

@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // redacted stands for an env value the API never returns; sent back in a PUT, it keeps the current value.
@@ -28,9 +28,11 @@ type apiServer struct {
 	IdleTimeout string            `json:"idleTimeout,omitempty"`
 }
 
+// validate adds to checkDef (shared with the config file) what only the dashboard enforces:
+// existing hand-written entries keep working, but new ones are clean.
 func (d apiServer) validate(name string) error {
-	if !serverName.MatchString(name) || name == "relay" {
-		return fmt.Errorf("invalid name %q: 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit, and not \"relay\"", name)
+	if !serverName.MatchString(name) {
+		return fmt.Errorf("invalid name %q: 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit", name)
 	}
 	if strings.TrimSpace(d.Command) == "" {
 		return fmt.Errorf("command is required")
@@ -40,17 +42,14 @@ func (d apiServer) validate(name string) error {
 			return fmt.Errorf("invalid env variable name %q", k)
 		}
 	}
-	if d.IdleTimeout != "" {
-		if t, err := time.ParseDuration(d.IdleTimeout); err != nil || t < 0 {
-			return fmt.Errorf("idleTimeout %q: use a duration like 15m or 1h30m", d.IdleTimeout)
-		}
-	}
-	return nil
+	return checkDef(name, serverDef(d))
 }
 
 func handleConfig(mux *http.ServeMux, reg *registry) {
 	mux.HandleFunc("GET /admin/config", func(w http.ResponseWriter, r *http.Request) {
+		reg.cfgMu.Lock() // on Windows, reading while the rename runs can make the rename fail
 		_, _, servers, err := readConfigDoc(reg.cfgPath)
+		reg.cfgMu.Unlock()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -85,7 +84,11 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 		var def apiServer
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&def); err != nil {
+		err := dec.Decode(&def)
+		if _, e := dec.Token(); err == nil && e != io.EOF {
+			err = fmt.Errorf("unexpected data after the JSON object")
+		}
+		if err != nil {
 			http.Error(w, "invalid server definition: "+err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -99,6 +102,18 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		_, existed := servers[name]
+		if existed && r.Header.Get("If-None-Match") == "*" { // the Add form: never replace an existing server
+			http.Error(w, fmt.Sprintf("%s already exists", name), http.StatusPreconditionFailed)
+			return
+		}
+		for n := range servers {
+			// Log files would collide on Windows and macOS, and the names confuse people anyway.
+			if !existed && strings.EqualFold(n, name) {
+				http.Error(w, fmt.Sprintf("%s already exists: names must differ by more than case", n), http.StatusBadRequest)
+				return
+			}
 		}
 		cur := map[string]json.RawMessage{}
 		var curEnv map[string]string
@@ -129,9 +144,8 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 		}
 		known, _ := marshal(def, "")
 		json.Unmarshal(known, &cur)
-		_, existed := servers[name]
 		servers[name], _ = marshal(cur, "")
-		if err := saveConfig(reg, old, top, servers); err != nil {
+		if err := saveConfig(reg, name, old, top, servers); err != nil {
 			http.Error(w, err.Error(), saveStatus(err))
 			return
 		}
@@ -169,7 +183,7 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 			return
 		}
 		delete(servers, name)
-		if err := saveConfig(reg, old, top, servers); err != nil {
+		if err := saveConfig(reg, "", old, top, servers); err != nil {
 			http.Error(w, err.Error(), saveStatus(err))
 			return
 		}
@@ -204,14 +218,20 @@ func readConfigDoc(path string) (raw []byte, top, servers map[string]json.RawMes
 
 // saveConfig keeps the previous version as relay.json.bak, then replaces the file atomically:
 // a crash mid-write leaves the old file, never a truncated one. Keys come out sorted.
-func saveConfig(reg *registry, old []byte, top, servers map[string]json.RawMessage) error {
+// edited: the server just written, which the relay must accept.
+func saveConfig(reg *registry, edited string, old []byte, top, servers map[string]json.RawMessage) error {
 	top["mcpServers"], _ = marshal(servers, "")
 	data, err := marshal(top, "  ")
 	if err != nil {
 		return err
 	}
+	// A relay.json symlinked from a dotfiles repo stays a link: the target is what gets replaced.
+	path, err := filepath.EvalSymlinks(reg.cfgPath)
+	if err != nil {
+		return err
+	}
 	// The temp file is 0600: relay.json may hold secrets, so it stays that way on Unix after an edit.
-	f, err := os.CreateTemp(filepath.Dir(reg.cfgPath), filepath.Base(reg.cfgPath)+".*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
@@ -224,18 +244,23 @@ func saveConfig(reg *registry, old []byte, top, servers map[string]json.RawMessa
 	}
 	// The relay refuses to start on a config it can't read: never put one in place.
 	if err == nil {
-		if _, e := readConfig(f.Name()); e != nil {
+		if _, invalid, e := readConfig(f.Name()); e != nil {
 			err = &rejectedErr{e}
+		} else if invalid[edited] {
+			err = &rejectedErr{fmt.Errorf("server %s is invalid", edited)}
 		}
 	}
 	if err == nil {
-		err = os.WriteFile(reg.cfgPath+".bak", old, 0o600)
+		err = os.WriteFile(path+".bak", old, 0o600)
+	}
+	if err == nil {
+		err = os.Chmod(path+".bak", 0o600) // WriteFile keeps the mode of an existing file
 	}
 	// os.Rename replaces an existing file on Windows too (MoveFileEx with MOVEFILE_REPLACE_EXISTING).
 	// shortcut: on Windows it fails if another program holds relay.json open without delete sharing (an editor, an antivirus scan);
 	// the error reaches the caller, who can retry. Retry here if that turns out to be frequent.
 	if err == nil {
-		err = os.Rename(f.Name(), reg.cfgPath)
+		err = os.Rename(f.Name(), path)
 	}
 	if err != nil {
 		os.Remove(f.Name())

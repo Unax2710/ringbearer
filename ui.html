@@ -198,7 +198,7 @@
         <p class="hint">Use <code>${VAR}</code> to read a value from the relay's environment.</p></fieldset>
       <label class="check"><input type="checkbox" id="f-enabled"> Enabled</label>
       <div class="field"><label for="f-idle">Idle timeout</label><input class="in" id="f-idle" placeholder="e.g. 15m" autocomplete="off" aria-describedby="f-idle-h">
-        <p class="hint" id="f-idle-h">Optional. Stops the server after this long without use; the next request starts it again. A server that keeps state in memory loses it.</p></div>
+        <p class="hint" id="f-idle-h">Optional, at least 1s. Stops the server after this long without requests; the next request starts it again. A server that keeps state in memory loses it.</p></div>
       <p class="ferr" id="f-err" role="alert"></p>
     </div>
     <div class="d-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn" type="submit">Save</button></div>
@@ -518,11 +518,14 @@ $('copy').onclick = async () => {
 
 // ---- Token and config editing ----
 const TOKEN = 'ringbearer-token', REDACTED = '__redacted__', KEPT = '•••• (unchanged)';
-let cfg = null, cfgNames = null, editing = null, removing = null, tokAskedFor = null;
+let cfg = null, cfgNames = null, editing = null, removing = null, tokAskedFor = null, origArgs = [];
 const openers = new Map();
+// fetch refuses a header with other characters: say so instead of "Relay unreachable".
+const badToken = t => /[^\x20-\xff]/.test(t);
 { // A link like http://host/#token=... logs in once; the token leaves the URL (history, screenshots).
   const t = new URLSearchParams(location.hash.slice(1)).get('token');
-  if (t) { sessionStorage.setItem(TOKEN, t); history.replaceState(null, '', location.pathname + location.search); }
+  if (t !== null) history.replaceState(null, '', location.pathname + location.search);
+  if (t && !badToken(t)) sessionStorage.setItem(TOKEN, t);
 }
 
 // Every request: X-Ringbearer is what the guard requires of non-GET admin calls, the token when one is set.
@@ -608,7 +611,8 @@ async function edit(name) {
   set($('ed-title'), name ? `Edit ${name}` : 'Add server');
   $('f-name').value = name || ''; $('f-name').readOnly = !!name;
   $('f-cmd').value = d.command || '';
-  $('f-args').value = (d.args || []).join('\n');
+  origArgs = d.args || [];
+  $('f-args').value = origArgs.join('\n');
   $('f-env').replaceChildren();
   for (const [k, v] of Object.entries(d.env || {})) envRow(k, v);
   $('f-enabled').checked = d.enabled !== false;
@@ -643,20 +647,25 @@ async function change(d, err, url, opt, done) {
   loadConfig(); poll();
 }
 
-$('ed-form').onsubmit = e => {
+$('ed-form').onsubmit = async e => {
   e.preventDefault();
   const name = $('f-name').value.trim(), env = {};
   if (!name) return set($('f-err'), 'Name is required.');
-  if (!editing && cfg && cfg.servers[name]) return set($('f-err'), `${name} already exists: open it and press Edit.`);
+  // Fresh copy: a server added by hand (or disabled) since the last read must not be replaced. The relay checks too (If-None-Match).
+  const taken = !editing && await loadConfig() && Object.keys(cfg.servers).find(n => n.toLowerCase() === name.toLowerCase());
+  if (taken) return set($('f-err'), `${taken} already exists: open it and press Edit.`);
   for (const row of $('f-env').children) {
     const [ki, vi] = row.querySelectorAll('input'), k = ki.value.trim();
     if (k || vi.value) env[k] = !vi.value && row.dataset.keep === k ? REDACTED : vi.value;
   }
-  const body = { command: $('f-cmd').value.trim(), args: $('f-args').value.split('\n').map(a => a.trim()).filter(Boolean), env };
+  // Arguments as typed (spaces kept); untouched text sends the original list, even one with empty arguments.
+  const text = $('f-args').value, args = text === origArgs.join('\n') ? origArgs : text.split('\n');
+  if (args !== origArgs && args.at(-1) === '') args.pop(); // the newline after the last line
+  const body = { command: $('f-cmd').value.trim(), args, env };
   if (!$('f-enabled').checked) body.enabled = false; // absent = enabled: the file stays as people write it
   if ($('f-idle').value.trim()) body.idleTimeout = $('f-idle').value.trim();
   change($('ed'), $('f-err'), `/admin/config/servers/${encodeURIComponent(name)}`,
-    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, `${name} saved`);
+    { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(!editing && { 'If-None-Match': '*' }) }, body: JSON.stringify(body) }, `${name} saved`);
 };
 $('rm-name').oninput = () => $('rm-ok').setAttribute('aria-disabled', $('rm-name').value !== removing);
 $('rm-form').onsubmit = e => {
@@ -667,6 +676,7 @@ $('tok-form').onsubmit = e => {
   e.preventDefault();
   const t = $('tok-in').value.trim();
   if (!t) return set($('tok-err'), 'Paste the token first.');
+  if (badToken(t)) return set($('tok-err'), 'This is not a valid token: it has characters an HTTP header cannot carry.');
   sessionStorage.setItem(TOKEN, t);
   $('tok').close();
   poll();

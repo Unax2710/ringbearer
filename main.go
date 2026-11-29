@@ -217,20 +217,27 @@ func readConfig(path string) (map[string]serverDef, map[string]bool, error) {
 			continue
 		}
 		// One bad server must not block the others: it is left out with a clear line.
-		if name == "relay" {
-			log.Printf("server %q ignored: the name is reserved (/admin/logs/relay is the relay's own log)", name)
-			invalid[name] = true
-			continue
-		}
-		// Under 1 s is no real use and would make the idle checker spin (or panic on a zero ticker).
-		if t, err := time.ParseDuration(def.IdleTimeout); def.IdleTimeout != "" && (err != nil || t < 0 || t > 0 && t < time.Second) {
-			log.Printf("server %q ignored: idleTimeout %q is not a duration of at least 1s like \"15m\" (\"0\" or absent: never stop)", name, def.IdleTimeout)
+		if err := checkDef(name, def); err != nil {
+			log.Printf("server %q ignored: %v", name, err)
 			invalid[name] = true
 			continue
 		}
 		defs[name] = def
 	}
 	return defs, invalid, nil
+}
+
+// checkDef holds the rules shared by the config file and the dashboard's config API.
+func checkDef(name string, def serverDef) error {
+	// EqualFold: on Windows and macOS, Relay.log is relay.log.
+	if strings.EqualFold(name, "relay") {
+		return fmt.Errorf("the name is reserved (/admin/logs/relay is the relay's own log)")
+	}
+	// Under 1 s is no real use and would make the idle checker spin (or panic on a zero ticker).
+	if t, err := time.ParseDuration(def.IdleTimeout); def.IdleTimeout != "" && (err != nil || t < 0 || t > 0 && t < time.Second) {
+		return fmt.Errorf("idleTimeout %q is not a duration of at least 1s like \"15m\" (\"0\" or absent: never stop)", def.IdleTimeout)
+	}
+	return nil
 }
 
 // reload applies the config: only added, removed or modified servers are touched.
