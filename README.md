@@ -4,7 +4,7 @@
 
 If you run several Claude Code or Codex sessions, each session usually starts its own copy of every MCP server. Five sessions and six servers means thirty processes. ringbearer replaces that with one process per server.
 
-- **One copy per server, shared by every session** (Claude Code, Codex, or any MCP client that speaks Streamable HTTP), at `http://127.0.0.1:8802/servers/<name>/mcp`.
+- **One copy per server, shared by every session** (Claude Code, Codex, or any MCP client that speaks Streamable HTTP), at `http://127.0.0.1:8802/servers/<name>/mcp`. Claude Desktop, which only runs stdio servers, reaches the same copies through a small built-in bridge.
 - **Crashed servers restart by themselves** (with a backoff from 1 s to 1 min), without touching the other servers. Client sessions stay open across the restart.
 - **Idle servers can sleep**: with `idleTimeout`, a server starts on first use and stops after a quiet period.
 - **A dashboard** shows state, RAM, CPU, calls and logs, and lets you start, stop, restart, add and edit servers.
@@ -13,13 +13,13 @@ If you run several Claude Code or Codex sessions, each session usually starts it
 ## How it works
 
 ```
- Claude Code --+
- Claude Code --+   HTTP    +-------------------------------+  stdio   +---------------------+
- Codex --------+---------->| ringbearer     127.0.0.1:8802 |--------->| filesystem (1 copy) |
- other client -+           |  /servers/<name>/mcp          |--------->| postgres   (1 copy) |
-                           |  /         dashboard          |--------->| fetch      (1 copy) |
-                           |  /admin/*  admin API          |          +---------------------+
-                           +-------------------------------+
+ Claude Code ----+
+ Claude Code ----+   HTTP    +-------------------------------+  stdio   +---------------------+
+ Codex ----------+---------->| ringbearer     127.0.0.1:8802 |--------->| filesystem (1 copy) |
+ Claude Desktop  |           |  /servers/<name>/mcp          |--------->| postgres   (1 copy) |
+   > bridge -----+           |  /         dashboard          |--------->| fetch      (1 copy) |
+                             |  /admin/*  admin API          |          +---------------------+
+                             +-------------------------------+
 ```
 
 - Each server in the config gets one child process, started with its `command`, `args` and `env`.
@@ -113,6 +113,26 @@ Then restart your Claude Code / Codex session, and check with `claude mcp list` 
 
 Remove the per-session copies of these servers from your client config, or you will still have them running alongside the shared ones.
 
+### 5. Claude Desktop
+
+Claude Desktop only launches local stdio servers: it ignores a `url` entry in `claude_desktop_config.json`, and its custom connectors go through Anthropic's cloud, which cannot reach `127.0.0.1`. So it normally runs its own copy of every server. Instead, it can run `ringbearer bridge <name>`, a small process that forwards stdio to the shared server in the relay.
+
+To get the same servers everywhere, each running once:
+
+```sh
+ringbearer import desktop    # copy Desktop's own stdio servers into relay.json
+ringbearer connect desktop   # point Desktop's entries at the relay
+ringbearer connect claude    # and/or: ringbearer connect codex
+```
+
+Then quit Claude Desktop completely (from the tray or menu bar: closing the window is not enough) and start it again.
+
+- `import desktop` adds each stdio entry of the Desktop file whose name `relay.json` does not have yet (same checks, `.bak` and atomic write as the dashboard). It skips `url` entries, entries that are already bridges, and names already in the relay, and says why for each. It never changes the Desktop file. `env` values are copied as they are: move secrets to `${VAR}` afterwards if you prefer. It is refused when the relay runs with `-read-only-config`.
+- `connect desktop` sets `mcpServers.<name>` to `{"command": "<path of ringbearer>", "args": ["bridge", ..., "<name>"]}` for each enabled server, with the relay's `-addr`, `-tls-cert`, `-token-file` or `-token-env` when they are not the defaults. Other keys and servers are kept, in their order. The previous file is kept as `claude_desktop_config.json.bak`. When it replaces a different entry with the same name, it prints that entry's command and arguments (never `env` values). `-only`, `-remove` (bridge entries only) and `-dry-run` work as for the other clients.
+- The bridge re-opens its relay session by itself when the relay restarts (update, crash, sleep). A request sent while the relay is down waits up to 30 s, then gets an error; the Desktop session stays up. A request already running when the relay goes down gets an error and is not sent again (a tool call could run twice).
+- Memory, measured on Windows 11: about 19 MB working set per bridge, the same whatever the server. Windows reports about 51 MB of private (committed) memory, of which 32 MB is a buffer of Go's crypto package that is reserved but never touched. A duplicate Node.js or Python server usually takes more.
+- Logs go to stderr, which Claude Desktop keeps in its own MCP log files.
+
 ## Configuration
 
 ### Where the files are
@@ -172,7 +192,9 @@ When installed as a service on Linux or macOS, the relay only gets your `PATH`: 
 
 ```
 ringbearer [run|install|uninstall|status] [flags]
-ringbearer connect claude|codex [-only a,b] [-remove] [-dry-run]
+ringbearer connect claude|codex|desktop [-only a,b] [-remove] [-dry-run]
+ringbearer import desktop
+ringbearer bridge [-addr host:port] [-tls-cert file] [-token-file file | -token-env VAR] <server>
 ringbearer version
 ```
 
@@ -183,6 +205,8 @@ ringbearer version
 | `uninstall` | Stop the relay and remove the autostart. Config, logs and the binary stay. |
 | `status` | Show whether the autostart is registered, the registered command line, whether the relay answers, and the config and log paths. Exits non-zero if not registered or not running. |
 | `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Quick start](#4-point-your-clients-at-it)). |
+| `connect desktop`, `import desktop` | Point Claude Desktop at the relay, and copy its own servers into the relay (see [Claude Desktop](#5-claude-desktop)). |
+| `bridge <server>` | stdio to Streamable HTTP bridge to one relay server; what `connect desktop` registers. |
 | `version` | Print the version (`-version` and `--version` work too). |
 
 Flags of `run`, `install` and `status`:

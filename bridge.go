@@ -1,0 +1,399 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+const bridgeUsage = "usage: ringbearer bridge [-addr host:port] [-tls-cert file] [-token-file file | -token-env VAR] <server>"
+
+// bridgeCmd runs `ringbearer bridge [flags] <server>`: Claude Desktop only launches stdio servers, so it
+// starts this small process per server, which forwards to the server shared in the relay.
+// stdout carries only JSON-RPC; logs go to stderr, which Desktop keeps in its own log.
+func bridgeCmd(args []string) int {
+	if len(args) == 0 || strings.HasPrefix(args[len(args)-1], "-") {
+		fmt.Fprintln(os.Stderr, bridgeUsage)
+		return 2
+	}
+	name := args[len(args)-1]
+	_, o, err := parseArgs(args[:len(args)-1])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s\n%s\n", bridgeUsage, err)
+		return 2
+	}
+	log.SetPrefix("ringbearer bridge " + name + ": ")
+	b, err := newBridge(o, name)
+	if err != nil {
+		log.Print(err)
+		return 1
+	}
+	b.run(os.Stdin)
+	return 0
+}
+
+type bridge struct {
+	url, token string
+	client     *http.Client
+	retryFor   time.Duration   // how long a request waits for an unreachable relay
+	ctx        context.Context // ends when stdin closes: stops the GET stream and in-flight requests
+
+	outMu sync.Mutex
+	out   io.Writer
+
+	mu       sync.Mutex
+	sid      string // "" until initialize (and for 2026-07-28 clients, which have no session)
+	proto    string
+	init     []byte                        // the client's initialize, replayed when the relay lost the session
+	inflight map[string]context.CancelFunc // by JSON-RPC id
+	listen   sync.Once
+
+	reinitMu sync.Mutex
+}
+
+func newBridge(o options, name string) (*bridge, error) {
+	token, err := loadToken(o)
+	if err != nil {
+		return nil, err
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if o.tlsCert != "" {
+		pin, err := leafCert(o.tlsCert)
+		if err != nil {
+			return nil, err
+		}
+		// Pinned to the relay's own certificate: works when it is self-signed or issued for another name than the one dialed.
+		// shortcut: a renewed certificate needs a Claude Desktop restart (the file is read once); reload it on mismatch if that hurts.
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, pin) {
+				return errors.New("the relay's certificate is not the one in -tls-cert")
+			}
+			return nil
+		}}
+	}
+	return &bridge{
+		url:   baseURL(o) + "/servers/" + url.PathEscape(name) + "/mcp",
+		token: token,
+		// No timeout: a tool call can last minutes, the relay keeps its stream alive.
+		// shortcut: a relay that vanishes without closing the TCP connection (remote host down) hangs that request; add an idle read deadline if it shows up.
+		client:   &http.Client{Transport: tr},
+		retryFor: 30 * time.Second,
+		out:      os.Stdout,
+		inflight: map[string]context.CancelFunc{},
+	}, nil
+}
+
+// leafCert returns the first certificate of a PEM file (the leaf in a full chain).
+func leafCert(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		var blk *pem.Block
+		if blk, raw = pem.Decode(raw); blk == nil {
+			return nil, fmt.Errorf("-tls-cert %s: no certificate found", path)
+		}
+		if blk.Type == "CERTIFICATE" {
+			return blk.Bytes, nil
+		}
+	}
+}
+
+// run forwards stdin (one JSON-RPC message per line) until it closes. Each message is posted in its own
+// goroutine, so a long tools/call does not hold back a ping or a cancellation.
+func (b *bridge) run(in io.Reader) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	b.ctx = ctx
+	r := bufio.NewReader(in)
+	for {
+		line, err := r.ReadBytes('\n')
+		if line = bytes.TrimSpace(line); len(line) > 0 {
+			var m struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+				Params struct {
+					RequestID json.RawMessage `json:"requestId"`
+				} `json:"params"`
+			}
+			switch {
+			case json.Unmarshal(line, &m) != nil:
+				log.Printf("ignored a stdin line that is not JSON")
+			case m.Method == "initialize":
+				b.mu.Lock()
+				b.init = line
+				b.mu.Unlock()
+				b.forward(line, m.ID, true) // synchronous: the session must exist before the next message
+			case m.Method == "":
+				// a reply to a server request: the relay never forwards any, nothing to answer
+			case m.ID == nil:
+				if m.Method == "notifications/cancelled" {
+					b.cancel(m.Params.RequestID)
+				}
+				go b.forward(line, nil, false)
+			default:
+				go b.forward(line, m.ID, false)
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	// Desktop closed our stdin: free the relay's session, then exit (in-flight replies have nobody to read them).
+	stop()
+	if sid, _ := b.session(); sid != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodDelete, b.url, nil)
+		b.headers(req, sid)
+		if resp, err := b.client.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
+}
+
+// cancel aborts the POST of a cancelled request when there is no session: in 2026-07-28 closing the
+// stream IS the cancellation. With a session the relay forwards notifications/cancelled to the server.
+func (b *bridge) cancel(id json.RawMessage) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if c := b.inflight[key(id)]; c != nil && b.sid == "" {
+		c()
+	}
+}
+
+func (b *bridge) session() (sid, proto string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.sid, b.proto
+}
+
+func (b *bridge) headers(req *http.Request, sid string) {
+	if sid != "" {
+		req.Header.Set("Mcp-Session-Id", sid)
+		if _, proto := b.session(); proto != "" {
+			req.Header.Set("MCP-Protocol-Version", proto)
+		}
+	}
+	if b.token != "" {
+		req.Header.Set("Authorization", "Bearer "+b.token)
+	}
+}
+
+func (b *bridge) post(ctx context.Context, body []byte, sid string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	b.headers(req, sid)
+	return b.client.Do(req)
+}
+
+// roundTrip posts a message. Only when it provably did not reach the server (relay unreachable, or 404 on a
+// session the relay forgot after a restart) is it sent again: after a transparent re-initialize, or with a
+// short backoff for up to retryFor.
+func (b *bridge) roundTrip(ctx context.Context, body []byte) (*http.Response, error) {
+	deadline := time.Now().Add(b.retryFor)
+	reinited := false
+	for {
+		sid, _ := b.session()
+		resp, err := b.post(ctx, body, sid)
+		if err == nil && resp.StatusCode == http.StatusNotFound && sid != "" && !reinited {
+			resp.Body.Close()
+			if err = b.reinit(sid); err == nil {
+				reinited = true
+				continue
+			}
+		} else if err == nil {
+			return resp, nil
+		}
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// forward sends one client message and writes the relay's reply messages to stdout, in order.
+func (b *bridge) forward(body []byte, id json.RawMessage, isInit bool) {
+	ctx, cancel := context.WithCancel(b.ctx)
+	defer cancel()
+	if id != nil {
+		b.mu.Lock()
+		b.inflight[key(id)] = cancel
+		b.mu.Unlock()
+		defer func() {
+			b.mu.Lock()
+			delete(b.inflight, key(id))
+			b.mu.Unlock()
+		}()
+	}
+	resp, err := b.roundTrip(ctx, body)
+	if err != nil {
+		b.fail(id, fmt.Sprintf("ringbearer relay unreachable at %s: %v", b.url, err))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		b.fail(id, fmt.Sprintf("ringbearer relay: %s: %s", resp.Status, bytes.TrimSpace(text)))
+		return
+	}
+	answered := false
+	messages(resp, func(m []byte) {
+		if isInit {
+			b.adopt(resp, m)
+		}
+		answered = answered || isReply(m)
+		b.write(m)
+	})
+	// The request reached the server: it is never sent twice (a tools/call could run twice), its caller gets an error.
+	if id != nil && !answered && ctx.Err() == nil {
+		b.fail(id, "connection to the ringbearer relay lost before the reply")
+	}
+}
+
+func isReply(m []byte) bool {
+	var v struct {
+		Method string `json:"method"`
+	}
+	return json.Unmarshal(m, &v) == nil && v.Method == ""
+}
+
+// adopt keeps the session of a successful initialize reply, and opens the stream of server notifications.
+func (b *bridge) adopt(resp *http.Response, m []byte) bool {
+	var r struct {
+		Result struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(m, &r) != nil || r.Result.ProtocolVersion == "" {
+		return false
+	}
+	b.mu.Lock()
+	b.sid, b.proto = resp.Header.Get("Mcp-Session-Id"), r.Result.ProtocolVersion
+	b.mu.Unlock()
+	b.listen.Do(func() { go b.listenLoop() })
+	return true
+}
+
+// reinit replays the client's initialize after a relay restart; its reply is not written (the client
+// already has one). Concurrent requests that all hit the 404 share one re-initialize.
+func (b *bridge) reinit(old string) error {
+	b.reinitMu.Lock()
+	defer b.reinitMu.Unlock()
+	b.mu.Lock()
+	cur, init := b.sid, b.init
+	b.mu.Unlock()
+	if cur != old {
+		return nil
+	}
+	if init == nil {
+		return errors.New("no initialize to replay")
+	}
+	resp, err := b.post(context.Background(), init, "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	ok := false
+	messages(resp, func(m []byte) { ok = ok || b.adopt(resp, m) })
+	if !ok {
+		return fmt.Errorf("re-initialize refused: %s", resp.Status)
+	}
+	sid, _ := b.session()
+	if r, err := b.post(context.Background(), []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), sid); err == nil {
+		r.Body.Close()
+	}
+	log.Printf("new relay session (the relay restarted)")
+	return nil
+}
+
+// listenLoop keeps the GET stream open: notifications that belong to no request (list_changed, logs).
+// The relay sends no server requests on it (it answers them itself).
+func (b *bridge) listenLoop() {
+	for b.ctx.Err() == nil {
+		sid, _ := b.session()
+		req, _ := http.NewRequestWithContext(b.ctx, http.MethodGet, b.url, nil)
+		req.Header.Set("Accept", "text/event-stream")
+		b.headers(req, sid)
+		if resp, err := b.client.Do(req); err == nil {
+			switch resp.StatusCode {
+			case http.StatusOK:
+				messages(resp, b.write)
+			case http.StatusNotFound:
+				b.reinit(sid) // the relay restarted while Desktop was idle
+			}
+			resp.Body.Close()
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// messages calls fn for each JSON-RPC message of a reply: a JSON body or an SSE stream.
+func messages(resp *http.Response, fn func([]byte)) {
+	ct := resp.Header.Get("Content-Type")
+	if strings.HasPrefix(ct, "application/json") {
+		if body, err := io.ReadAll(resp.Body); err == nil {
+			fn(body)
+		}
+		return
+	}
+	if !strings.HasPrefix(ct, "text/event-stream") {
+		return
+	}
+	r := bufio.NewReader(resp.Body)
+	var data []byte
+	for {
+		line, err := r.ReadBytes('\n')
+		line = bytes.TrimRight(line, "\r\n")
+		if d, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			if data != nil {
+				data = append(data, '\n')
+			}
+			data = append(data, bytes.TrimPrefix(d, []byte(" "))...)
+		} else if len(line) == 0 && data != nil {
+			fn(data)
+			data = nil
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// write puts one message on stdout as a single line; anything that is not JSON is dropped.
+func (b *bridge) write(m []byte) {
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, m); err != nil {
+		log.Printf("dropped a reply that is not JSON: %v", err)
+		return
+	}
+	buf.WriteByte('\n')
+	b.outMu.Lock()
+	defer b.outMu.Unlock()
+	b.out.Write(buf.Bytes())
+}
+
+func (b *bridge) fail(id json.RawMessage, text string) {
+	log.Print(text)
+	if id != nil {
+		b.write(errorMsg(id, -32000, text))
+	}
+}
