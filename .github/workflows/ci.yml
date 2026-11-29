@@ -23,6 +23,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
   install-smoke:
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:

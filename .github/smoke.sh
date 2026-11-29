@@ -11,18 +11,12 @@ TMP=$(mktemp -d)
 LOGS=$TMP/logs
 CFG=$TMP/relay.json
 
-if [ "$(uname)" = Linux ]; then
-  # A bare runner has no user manager: linger starts it, the env var lets systemctl --user find its bus.
-  sudo loginctl enable-linger "$USER"
-  export XDG_RUNTIME_DIR=/run/user/$(id -u)
-  for _ in $(seq 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
-fi
-
 debug() {
   echo "::group::debug"
   ls -la "$LOGS" 2>&1 || true
   for f in "$LOGS"/*.log; do echo "--- $f"; tail -n 40 "$f"; done 2>&1 || true
   if [ "$(uname)" = Linux ]; then
+    systemctl --user status ringbearer.service --no-pager -l 2>&1 || true
     journalctl --user -u ringbearer.service --no-pager -n 60 2>&1 || true
   else
     launchctl print "gui/$(id -u)/io.github.ringbearer" 2>&1 || true
@@ -38,6 +32,13 @@ up() { curl -fsS -m 2 "$URL/admin/status" >/dev/null 2>&1; }
 down() { ! up; }
 # pgrep -f also matches the shell running this script, hence the anchor on the executable path.
 relay_pids() { pgrep -f "^$BIN run " || true; }
+
+if [ "$(uname)" = Linux ]; then
+  # A bare runner has no user manager: linger starts it, the env var lets systemctl --user find its bus.
+  sudo loginctl enable-linger "$(id -un)"
+  export XDG_RUNTIME_DIR=/run/user/$(id -u)
+  wait_for 30 systemctl --user show-environment >/dev/null 2>&1 || fail "user manager not up"
+fi
 
 cat > "$CFG" <<JSON
 {"mcpServers":{"smoke":{"command":"python3","args":["$HERE/smoke-server.py"]}}}
@@ -56,9 +57,9 @@ pids=$(relay_pids)
 [ -n "$pids" ] || fail "relay process not found"
 # shellcheck disable=SC2086
 kill -9 $pids
-wait_for 5 down || fail "relay still answering after kill -9"
-wait_for 15 up || fail "relay not restarted by the service manager within 15 s"
-[ "$(relay_pids)" != "$pids" ] || fail "same pid after kill"
+# The service manager may restart instantly, so no "went down" check: wait for a new pid that answers.
+restarted() { local n; n=$(relay_pids); [ -n "$n" ] && [ "$n" != "$pids" ] && up; }
+wait_for 15 restarted || fail "relay not restarted by the service manager within 15 s"
 
 "$BIN" status | tee "$TMP/status.txt"
 grep -q 'registered: true' "$TMP/status.txt" || fail "status does not report a registration"
@@ -66,4 +67,12 @@ grep -q 'registered: true' "$TMP/status.txt" || fail "status does not report a r
 "$BIN" uninstall
 wait_for 15 down || fail "port still open 15 s after uninstall"
 [ -z "$(relay_pids)" ] || fail "relay process left after uninstall: $(relay_pids)"
+[ -z "$(pgrep -f smoke-server.py || true)" ] || fail "smoke-server.py left after uninstall"
+"$BIN" status >"$TMP/status2.txt" || true # non-zero expected: nothing registered
+grep -q 'registered: false' "$TMP/status2.txt" || fail "status still reports a registration: $(cat "$TMP/status2.txt")"
+if [ "$(uname)" = Linux ]; then
+  ! systemctl --user is-enabled ringbearer.service >/dev/null 2>&1 || fail "unit still enabled"
+else
+  ! launchctl print "gui/$(id -u)/io.github.ringbearer" >/dev/null 2>&1 || fail "launch agent still loaded"
+fi
 echo "smoke OK"
