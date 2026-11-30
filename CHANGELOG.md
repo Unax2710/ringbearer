@@ -4,6 +4,10 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- An enabled entry without a `command` in `relay.json` (for example a Claude Desktop entry with only a `url`) was restarted forever, with a line in `relay.log` at every try. It is now skipped at load with one clear line, like the other invalid entries.
+
 ## [0.4.0] - 2026-11-30
 
 ### Changed
