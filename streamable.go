@@ -1,0 +1,437 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ---- HTTP (Streamable HTTP) ----
+
+func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		s.post(w, r)
+	case http.MethodGet:
+		s.get(w, r)
+	case http.MethodDelete:
+		if s.session(r) != nil {
+			s.mu.Lock()
+			delete(s.sessions, r.Header.Get("Mcp-Session-Id"))
+			s.mu.Unlock()
+		}
+		w.WriteHeader(http.StatusOK)
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+// session returns the Streamable HTTP session of a /mcp request. A legacy SSE session is not one: its stream
+// belongs to its own GET, which a /mcp GET must not replace.
+func (s *server) session(r *http.Request) *session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess := s.sessions[r.Header.Get("Mcp-Session-Id")]; sess != nil && sess.sse == nil {
+		sess.lastSeen = time.Now()
+		return sess
+	}
+	return nil
+}
+
+// expireSessions forgets the Streamable HTTP sessions unused for sessionTTL, with no GET stream open and no
+// request in flight: a client that never sends DELETE would keep them forever. Its next request gets 404 and
+// opens a new session (MCP spec). Legacy SSE sessions end with their GET stream.
+func (s *server) expireSessions() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, sess := range s.sessions {
+		if sess.sse == nil && sess.stream == nil && sess.running == 0 && time.Since(sess.lastSeen) > sessionTTL {
+			delete(s.sessions, id)
+			s.logf("Streamable HTTP session expired after %s unused: its client gets 404 and initializes again", sessionTTL)
+		}
+	}
+}
+
+// readMsg reads the JSON-RPC message of a POST; on failure it has answered 400 and returns nil.
+func readMsg(w http.ResponseWriter, r *http.Request) msg {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return nil
+	}
+	body = bytes.TrimSpace(body)
+	// shortcut: JSON-RPC batches (removed from MCP in 2025-06-18) are refused; add support if a client still sends them.
+	if len(body) > 0 && body[0] == '[' {
+		http.Error(w, "JSON-RPC batch not supported", http.StatusBadRequest)
+		return nil
+	}
+	var m msg
+	if err := json.Unmarshal(body, &m); err != nil || m == nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return nil
+	}
+	return m
+}
+
+func (s *server) post(w http.ResponseWriter, r *http.Request) {
+	m := readMsg(w, r)
+	if m == nil {
+		return
+	}
+	method := str(m["method"])
+	_, hasID := m["id"]
+	if method == "initialize" {
+		s.initializeSession(w, r, m)
+		return
+	}
+	// 2026-07-28 has no session: a request carrying that version in _meta is served sessionless, whatever
+	// Mcp-Session-Id says. Another version in _meta goes the modern way (-32022) only without a valid
+	// session: a legacy SDK may also put its version there.
+	var params, meta msg
+	json.Unmarshal(m["params"], &params)
+	json.Unmarshal(params["_meta"], &meta)
+	sess := s.session(r)
+	if meta[metaVersion] != nil && (str(meta[metaVersion]) == modernVersion || sess == nil) {
+		s.modern(w, r, m, method, params, meta)
+		return
+	}
+	if sess == nil {
+		// 404: the client opens a new session (e.g. after a relay restart)
+		s.logf("request without a valid session refused: %s (protocol %q)", method, r.Header.Get("Mcp-Protocol-Version"))
+		http.Error(w, "unknown session", http.StatusNotFound)
+		return
+	}
+	s.mu.Lock()
+	sess.running++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		sess.running--
+		sess.lastSeen = time.Now() // a long request counts as use until it ends
+		s.mu.Unlock()
+	}()
+	switch {
+	case !hasID || method == "":
+		s.clientNotification(sess, m, method)
+		w.WriteHeader(http.StatusAccepted)
+	case method == "ping":
+		writeJSON(w, msg{"jsonrpc": v2, "id": m["id"], "result": json.RawMessage(`{}`)})
+	default:
+		s.request(w, r, sess, m, method, false)
+	}
+}
+
+func (s *server) initializeSession(w http.ResponseWriter, r *http.Request, m msg) {
+	sess := &session{byOrig: map[string]int64{}, lastSeen: time.Now()}
+	reply, ok := s.handshake(r, m, sess)
+	if ok {
+		id := newSessionID()
+		s.mu.Lock()
+		s.sessions[id] = sess
+		s.mu.Unlock()
+		w.Header().Set("Mcp-Session-Id", id)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(reply)
+}
+
+// handshake answers an initialize for sess with the child's (cached) initialize result, or an error (ok false).
+func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte, ok bool) {
+	start := time.Now()
+	var asked struct {
+		ProtocolVersion string          `json:"protocolVersion"`
+		ClientInfo      json.RawMessage `json:"clientInfo"`
+	}
+	json.Unmarshal(m["params"], &asked)
+	client, ver := clientInfo(asked.ClientInfo)
+	s.mu.Lock()
+	sess.client, sess.clientVer = client, ver
+	s.mu.Unlock()
+	s.setInitParams(m["params"], fmt.Sprintf("HTTP protocol %q", r.Header.Get("Mcp-Protocol-Version")))
+	if err := s.waitInit(r.Context()); err != nil {
+		s.record(sess, r, m, "initialize", start, "error", -32000)
+		return errorMsg(m["id"], -32000, err.Error()), false
+	}
+	s.mu.Lock()
+	result := s.initResult
+	s.calls["initialize"]++
+	s.mu.Unlock()
+	// The child is pinned to one version (sharedParams): a client of another known revision gets its own back, or it
+	// may disconnect. Their messages are a subset of the child's, and old clients ignore the fields they don't know.
+	if slices.Contains(legacyVersions, asked.ProtocolVersion) {
+		var res msg
+		json.Unmarshal(result, &res)
+		if res != nil { // initialize refuses a non-object result, but a nil map here would panic the whole relay
+			res["protocolVersion"] = mustJSON(asked.ProtocolVersion)
+			result = mustJSON(res)
+		}
+	}
+	s.logf("new session, requested protocol %s", asked.ProtocolVersion)
+	s.record(sess, r, m, "initialize", start, "ok", 0)
+	return mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": result}), true
+}
+
+func newSessionID() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// setInitParams keeps the first client's params to initialize the child (once for all clients).
+func (s *server) setInitParams(params json.RawMessage, origin string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.initParams == nil {
+		s.initParams = sharedParams(params)
+		close(s.paramsSet)
+		s.logf("initialize params retained: %s (%s)", s.initParams, origin)
+	}
+}
+
+// sharedParams strips client capabilities specific to ONE client: a shared child that asked for
+// roots/list would get the folder of a single session (a file server would lock itself into it).
+func sharedParams(raw json.RawMessage) json.RawMessage {
+	var params, caps msg
+	if json.Unmarshal(raw, &params) != nil || json.Unmarshal(params["capabilities"], &caps) != nil {
+		return raw
+	}
+	delete(caps, "roots")
+	delete(caps, "sampling")
+	delete(caps, "elicitation")
+	params["capabilities"] = mustJSON(caps)
+	// The child is initialized once for everyone: we pin a version that all of Claude Code's modes
+	// accept, instead of the first client's version.
+	// 2026-07-28 clients are translated up by the relay (see modern): the child stays in legacy mode.
+	// shortcut: pinned version; make it configurable if a child requires a newer legacy version.
+	params["protocolVersion"] = json.RawMessage(`"2025-11-25"`)
+	return mustJSON(params)
+}
+
+func (s *server) clientNotification(sess *session, m msg, method string) {
+	switch method {
+	case "", "notifications/initialized":
+		// reply to a child request (never forwarded) or child already initialized by the relay
+		return
+	case "notifications/cancelled":
+		var params msg
+		json.Unmarshal(m["params"], &params)
+		s.mu.Lock()
+		id, ok := sess.byOrig[key(params["requestId"])]
+		// A child that honors the cancellation never replies: nothing else would release the request,
+		// not even the end of a Streamable HTTP POST (a dropped connection is not a cancellation).
+		if p := s.pending[id]; ok && p != nil {
+			delete(s.pending, id)
+			delete(sess.byOrig, key(params["requestId"]))
+			p.ch <- delivery{final: true, cancelled: true}
+		}
+		s.mu.Unlock()
+		if !ok {
+			return
+		}
+		params["requestId"] = rawInt(id)
+		m["params"] = mustJSON(params)
+	}
+	s.write(mustJSON(m)) // child stopped: nothing to notify, error ignored
+}
+
+func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, m msg, method string, modern bool) {
+	start := time.Now()
+	if res := s.cachedList(m, method); res != nil {
+		resp := msg{"jsonrpc": v2, "id": m["id"], "result": res}
+		if modern {
+			modernResult(resp, method)
+		}
+		writeJSON(w, resp)
+		s.record(sess, r, m, method, start, "ok", 0)
+		return
+	}
+	p, err := s.forward(r.Context(), sess, m, method, modern)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(errorMsg(m["id"], -32000, err.Error()))
+		s.record(sess, r, m, method, start, "error", -32000)
+		return
+	}
+	sse := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+	if sse {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		flush(w)
+	}
+	keep := time.NewTicker(20 * time.Second) // keeps long requests alive (run_select up to 300 s)
+	defer keep.Stop()
+	for {
+		select {
+		case d := <-p.ch:
+			switch {
+			case d.cancelled:
+				if !sse {
+					w.WriteHeader(http.StatusAccepted) // no JSON-RPC body follows: not an empty 200
+				}
+				s.record(sess, r, m, method, start, "cancelled", 0)
+				return
+			case sse:
+				writeEvent(w, d.data)
+			case d.final:
+				w.Header().Set("Content-Type", "application/json")
+				w.Write(d.data)
+			default:
+				s.mu.Lock()
+				s.toStreamLocked(sess, d.data)
+				s.mu.Unlock()
+			}
+			if d.final {
+				status, code := outcome(d)
+				s.record(sess, r, m, method, start, status, code)
+				return
+			}
+		case <-keep.C:
+			if sse {
+				io.WriteString(w, ": keepalive\n\n")
+				flush(w)
+			}
+		case <-r.Context().Done():
+			s.record(sess, r, m, method, start, "cancelled", 0)
+			if modern {
+				s.cancelDropped(sess, p)
+			}
+			// Legacy: a dropped connection is not a cancellation (MCP spec): the child finishes, its reply is ignored.
+			return
+		}
+	}
+}
+
+func (s *server) forward(ctx context.Context, sess *session, m msg, method string, modern bool) (*pending, error) {
+	if err := s.waitReady(ctx); err != nil {
+		return nil, err
+	}
+	p := &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), ch: make(chan delivery, 32)}
+	if modern {
+		p.modern = method
+	}
+	s.mu.Lock()
+	s.nextID++
+	id := s.nextID
+	p.origTok = rewriteProgressToken(m, id)
+	m["id"] = rawInt(id)
+	s.pending[id] = p
+	sess.byOrig[key(p.origID)] = id
+	s.count(method, m)
+	s.mu.Unlock()
+	if err := s.write(mustJSON(m)); err != nil {
+		s.mu.Lock()
+		delete(s.pending, id)
+		delete(sess.byOrig, key(p.origID))
+		s.mu.Unlock()
+		return nil, fmt.Errorf("server %s unavailable: %v", s.name, err)
+	}
+	return p, nil
+}
+
+// rewriteProgressToken replaces the client's progress token with the relay id: two sessions
+// may use the same token. Returns the original token, nil if there is none.
+func rewriteProgressToken(m msg, id int64) json.RawMessage {
+	var params, meta msg
+	if json.Unmarshal(m["params"], &params) != nil || json.Unmarshal(params["_meta"], &meta) != nil || meta["progressToken"] == nil {
+		return nil
+	}
+	orig := meta["progressToken"]
+	meta["progressToken"] = rawInt(id)
+	params["_meta"] = mustJSON(meta)
+	m["params"] = mustJSON(params)
+	return orig
+}
+
+// waitInit is waitReady for initialize and server/discover, which only need the child's initialize result:
+// while asleep the cached one answers them, so every new client session does not wake every idle server.
+// The very first start (no cached result yet) still wakes the child.
+func (s *server) waitInit(ctx context.Context) error {
+	s.mu.Lock()
+	cached := s.asleep && !s.stopped && s.initResult != nil
+	s.mu.Unlock()
+	if cached {
+		return nil
+	}
+	return s.waitReady(ctx)
+}
+
+// waitReady is where every client request reaches the child: it wakes an idle server.
+// Pings (legacy and 2026-07-28) are answered by the relay and never come here: they neither wake nor keep a child alive.
+func (s *server) waitReady(ctx context.Context) error {
+	s.mu.Lock()
+	ready, stopped, woken := s.ready, s.stopped, s.asleep && !s.stopped
+	s.lastUsed = time.Now()
+	if woken {
+		s.asleep = false // only this request starts the child; the others wait for the same ready
+	}
+	s.mu.Unlock()
+	if stopped {
+		return fmt.Errorf("server %s stopped (maintenance)", s.name)
+	}
+	if woken {
+		s.event("woken by a request")
+		s.nudge()
+	}
+	select {
+	case <-ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Minute):
+		return fmt.Errorf("server %s not ready after 60 s", s.name)
+	}
+}
+
+func (s *server) get(w http.ResponseWriter, r *http.Request) {
+	sess := s.session(r)
+	if sess == nil {
+		http.Error(w, "unknown session", http.StatusNotFound)
+		return
+	}
+	ch := make(chan []byte, 64)
+	s.mu.Lock()
+	sess.stream = ch
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if sess.stream == ch {
+			sess.stream = nil
+		}
+		sess.lastSeen = time.Now()
+		s.mu.Unlock()
+	}()
+	stream(w, r, ch, "", nil)
+}
+
+// stream writes an SSE stream: first as a firstEvent event (if any), then what arrives on ch, until the client leaves.
+func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if first != nil {
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", firstEvent, first)
+	}
+	flush(w)
+	keep := time.NewTicker(20 * time.Second)
+	defer keep.Stop()
+	for {
+		select {
+		case d := <-ch:
+			writeEvent(w, d)
+		case <-keep.C:
+			io.WriteString(w, ": keepalive\n\n")
+			flush(w)
+		case <-r.Context().Done():
+			return
+		}
+	}
+}

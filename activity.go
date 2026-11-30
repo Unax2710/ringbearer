@@ -142,3 +142,22 @@ func clip(s string, n int) string {
 	}
 	return strings.Clone(s)
 }
+
+// maxCallKeys bounds each server's per-method counters: method and tool names come from the clients.
+// shortcut: past 256 distinct names per server, calls count as "other"; raise it if a real server has more tools.
+const maxCallKeys = 256
+
+func (s *server) count(method string, m msg) {
+	method = clip(method, 64)
+	if method == "tools/call" {
+		var p struct {
+			Name string `json:"name"`
+		}
+		json.Unmarshal(m["params"], &p)
+		method += ":" + clip(p.Name, 128)
+	}
+	if _, ok := s.calls[method]; !ok && len(s.calls) >= maxCallKeys {
+		method = "other"
+	}
+	s.calls[method]++
+}
