@@ -1,4 +1,4 @@
-//go:build linux || darwin
+//go:build linux
 
 package main
 
@@ -51,13 +51,5 @@ func TestJobKillsGrandchild(t *testing.T) {
 	}
 	if alive(gc) {
 		t.Fatal("grandchild survived kill()")
-	}
-}
-
-func TestGroupPS(t *testing.T) {
-	out := "  10   100 00:01.50\n  10   200 1-00:00:02\n  11   999 00:09.00\n"
-	mem, cpu := groupPS(out, 10)
-	if mem != 300*1024 || cpu != 24*time.Hour+3500*time.Millisecond {
-		t.Fatalf("got %d, %v", mem, cpu)
 	}
 }

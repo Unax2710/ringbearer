@@ -15,7 +15,7 @@ If you run several Claude Code or Codex sessions, each session usually starts it
 - **Crashed servers restart by themselves** (with a backoff from 1 s to 1 min), without touching the other servers. Client sessions stay open across the restart.
 - **Idle servers can sleep**: with `idleTimeout`, a server starts on first use and stops after a quiet period.
 - **A dashboard** shows state, RAM, CPU, logs and who calls what (per client), and lets you start, stop, restart, add and edit servers.
-- **A single static binary** with no runtime dependencies, for Windows, macOS and Linux. It installs as a per-user autostart (no admin rights).
+- **A single static binary** with no runtime dependencies, for Windows and Linux. It installs as a per-user autostart (no admin rights).
 
 **An example** (one Windows machine, measured on 2026-11-30; an example, not a benchmark): four stdio servers behind the relay. One awake copy of each uses about 107 MB (Azure DevOps), 82–95 MB (a filesystem server for an Obsidian vault), 58–71 MB (a private .NET database server) and 65 MB (Freshservice, .NET): about 320 MB for the set. The relay itself uses 13–24 MB. Clients connected at the same time: several Claude Code sessions, Claude Desktop (chat and agent mode) and Codex. Without the relay, every client session starts its own copy of every server, so five sessions would need about 5 × 320 MB ≈ 1.6 GB, against about 320 MB plus the relay. With `idleTimeout` set to `15m`, a server nobody calls is stopped (0 MB) until the next call, which waits for it to start (see [Saving RAM](https://github.com/Unax2710/ringbearer/blob/main/docs/configuration.md#saving-ram)).
 
@@ -42,7 +42,7 @@ If you run several Claude Code or Codex sessions, each session usually starts it
 
 ## Install
 
-**Linux / macOS** (installs into `~/.local/bin`, no sudo, checks the SHA-256 checksum):
+**Linux** (installs into `~/.local/bin`, no sudo, checks the SHA-256 checksum):
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.sh | sh
@@ -63,7 +63,7 @@ scoop install ringbearer/ringbearer
 
 **Managed or corporate machines:** security software often flags a script piped into a shell. Download the archive and `checksums.txt` from the [releases page](https://github.com/Unax2710/ringbearer/releases) instead, check the SHA-256 and the build attestation ([how](https://github.com/Unax2710/ringbearer/blob/main/docs/security-model.md#verifying-downloads-and-code-signing)), and put `ringbearer` on your `PATH`. Release binaries are not code-signed yet.
 
-Then register it to start at logon, for the current user (systemd user unit, LaunchAgent, or a scheduled task on Windows):
+Then register it to start at logon, for the current user (systemd user unit on Linux, or a scheduled task on Windows):
 
 ```sh
 ringbearer install

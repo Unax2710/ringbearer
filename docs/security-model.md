@@ -19,7 +19,6 @@ To report a vulnerability, see [SECURITY.md](../SECURITY.md). Back to the [READM
 
 ```sh
 sha256sum -c checksums.txt --ignore-missing          # Linux
-shasum -a 256 -c checksums.txt 2>&1 | grep ': OK$'   # macOS: the line of your archive must say OK
 ```
 
 ```powershell

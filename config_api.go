@@ -108,7 +108,7 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 			return
 		}
 		for n := range servers {
-			// Log files would collide on Windows and macOS, and the names confuse people anyway.
+			// Log files would collide on Windows, and the names confuse people anyway.
 			if !existed && strings.EqualFold(n, name) {
 				http.Error(w, fmt.Sprintf("%s already exists: names must differ by more than case", n), http.StatusBadRequest)
 				return

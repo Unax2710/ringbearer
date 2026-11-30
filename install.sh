@@ -14,7 +14,7 @@ DEST="${RINGBEARER_INSTALL_DIR:-$HOME/.local/bin}"
 detect_os() {
 	case "$(uname -s)" in
 	Linux) echo linux ;;
-	Darwin) echo darwin ;;
+	Darwin) echo "macOS is not supported: ringbearer runs on Linux and Windows" >&2; return 1 ;;
 	*) echo "unsupported OS: $(uname -s)" >&2; return 1 ;;
 	esac
 }

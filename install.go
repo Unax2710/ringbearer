@@ -201,7 +201,7 @@ func flagArgs(o options, cfg, logs string) []string {
 
 func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 	if o.tokenFile == "" && exposed(o) {
-		// Shell variables reach neither the scheduled task (without setx), nor systemd or launchd: the relay would refuse to start.
+		// Shell variables reach neither the scheduled task (without setx), nor systemd: the relay would refuse to start.
 		return fmt.Errorf("a relay reachable beyond this machine needs -token-file <path> once installed: an environment variable does not reach the service")
 	}
 	exe, err := os.Executable()
@@ -225,7 +225,7 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 	return nil
 }
 
-// warnTokenEnv: systemd and launchd do not get this shell's variables. The scheduled task gets the user's
+// warnTokenEnv: systemd does not get this shell's variables. The scheduled task gets the user's
 // persistent ones (setx), as of its start. Only a relay that answers 200 without a token runs without one
 // (401: it got the token, whichever way; 0: unknown, say nothing).
 func warnTokenEnv(o options) {
@@ -357,7 +357,7 @@ func statusCmd(o options) int {
 // with its own backoff; systemd only restarts a supervisor that died (not one that exited with code 0 because
 // another program stopped the relay), at most 5 times in 5 min, then gives up
 // (an exe that security software keeps killing must not be retried forever).
-// shortcut: only PATH is captured (here and in the plist); variables set in .bashrc/.zshrc don't reach the servers;
+// shortcut: only PATH is captured; variables set in .bashrc/.zshrc don't reach the servers;
 // put them in the server's "env" in relay.json, or capture the login shell environment if this hurts.
 func unitFile(exe string, args []string, path string) string {
 	q := []string{unitQuote(exe, true)}
@@ -404,47 +404,9 @@ func xmlEscape(s string) string {
 	return e.String()
 }
 
-// plistFile renders the launchd agent. It runs the supervisor (run --supervise), which restarts a crashed relay with
-// its own backoff; KeepAlive only restarts a supervisor that died, throttled by launchd to once per 10 s, not one that
-// exited with code 0 because another program stopped the relay.
-func plistFile(exe string, args []string, path string) string {
-	esc := xmlEscape
-	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key><string>io.github.ringbearer</string>
-	<key>ProgramArguments</key>
-	<array>
-`)
-	for _, a := range append([]string{exe}, args...) {
-		b.WriteString("\t\t<string>" + esc(a) + "</string>\n")
-	}
-	b.WriteString("\t</array>\n\t<key>RunAtLoad</key><true/>\n\t<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n")
-	b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict><key>PATH</key><string>" + esc(path) + "</string></dict>\n")
-	// No StandardOut/ErrorPath: the relay writes its own rotated relay.log; a launchd copy would grow forever.
-	b.WriteString("</dict>\n</plist>\n")
-	return b.String()
-}
-
-// plistArgs reads back ProgramArguments from a plist written by plistFile.
-func plistArgs(p string) []string {
-	_, rest, _ := strings.Cut(p, "<array>")
-	rest, _, _ = strings.Cut(rest, "</array>")
-	var out []string
-	for _, f := range strings.Split(rest, "<string>")[1:] {
-		v, _, _ := strings.Cut(f, "</string>")
-		var u string
-		xml.Unmarshal([]byte("<s>"+v+"</s>"), &u)
-		out = append(out, u)
-	}
-	return out
-}
-
 const taskWhere = "scheduled task ringbearer"
 
-// taskXML renders the Windows scheduled task, the counterpart of the systemd unit and the launchd agent:
+// taskXML renders the Windows scheduled task, the counterpart of the systemd unit:
 // at logon of user (a SID), in their session, never stopped for running long or on battery, one instance at a time.
 // No RestartOnFailure: it does not fire when the supervisor is killed, only when the exe fails to start, where
 // retrying every minute (a quarantined exe) would only multiply security alerts.

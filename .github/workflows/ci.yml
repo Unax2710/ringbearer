@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -20,7 +20,7 @@ jobs:
       - run: go vet ./...
       # On every OS: some files only build on one (install_windows.go, job_linux.go).
       - run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
-      # -race needs cgo, available on the Linux and macOS runners.
+      # -race needs cgo, available on the Linux runner.
       - if: runner.os != 'Windows'
         run: go test -race ./...
       - if: runner.os == 'Windows'
@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -166,11 +166,11 @@ jobs:
       - name: Archives, checksums and Windows version resources
         run: |
           ls -l dist
-          for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
+          for t in linux_amd64.tar.gz linux_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
             ls dist/ringbearer_*_$t >/dev/null || { echo "no archive for $t"; exit 1; }
             grep -q "_$t\$" dist/checksums.txt || { echo "no checksum for $t"; exit 1; }
           done
-          test "$(ls dist/*.tar.gz dist/*.zip | wc -l)" -eq 6
+          test "$(ls dist/*.tar.gz dist/*.zip | wc -l)" -eq 4
           # The resource strings are UTF-16; Go's own strings are UTF-8, so these only match the resource.
           has_u16() { perl -0777 -ne 'BEGIN { $s = shift; $u = join "", map { "$_\0" } split //, $s } exit(index($_, $u) < 0)' "$1" "$2"; }
           exes=$(find dist -name ringbearer.exe)

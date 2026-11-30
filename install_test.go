@@ -32,24 +32,6 @@ func TestUnitFile(t *testing.T) {
 	}
 }
 
-func TestPlistFile(t *testing.T) {
-	p := plistFile(tExe, tArgs, tPath)
-	for _, want := range []string{
-		"<string>/opt/my apps/ring bearer</string>",
-		"<string>/home/u/my dir/a&amp;b.json</string>",
-		"<key>PATH</key><string>/usr/bin:/opt/a&amp;b</string>",
-		"<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>",
-		"io.github.ringbearer",
-	} {
-		if !strings.Contains(p, want) {
-			t.Errorf("plist lacks %q:\n%s", want, p)
-		}
-	}
-	if strings.Contains(p, "a&b") {
-		t.Error("unescaped & in plist")
-	}
-}
-
 func TestRunCommandLine(t *testing.T) {
 	got := runCommandLine(`C:\Program Files\ringbearer\ringbearer.exe`, []string{"run", "--supervise", "-config", `C:\Users\a&b\my dir\relay.json`})
 	want := `"C:\Program Files\ringbearer\ringbearer.exe" run --supervise -config "C:\Users\a&b\my dir\relay.json"`
@@ -58,16 +40,13 @@ func TestRunCommandLine(t *testing.T) {
 	}
 }
 
-func TestUnitAndPlistRoundTrip(t *testing.T) {
+func TestUnitRoundTrip(t *testing.T) {
 	want := append([]string{tExe}, tArgs...)
 	want[2] = `/home/u/we"ird%$ dir`
 	u := unitFile(want[0], want[1:], tPath)
 	line := u[strings.Index(u, "ExecStart=")+len("ExecStart="):]
 	if got := splitUnitWords(strings.SplitN(line, "\n", 2)[0]); !slices.Equal(got, want) {
 		t.Errorf("unit: got %q want %q", got, want)
-	}
-	if got := plistArgs(plistFile(want[0], want[1:], tPath)); !slices.Equal(got, want) {
-		t.Errorf("plist: got %q want %q", got, want)
 	}
 	// $ is not expanded in Environment=, so it must not be doubled there.
 	if !strings.Contains(unitFile(tExe, nil, "/a$b"), `Environment="PATH=/a$b"`) {

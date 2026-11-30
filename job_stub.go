@@ -1,4 +1,4 @@
-//go:build unix && !linux && !darwin
+//go:build unix && !linux
 
 package main
 
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// shortcut: other Unixes (freebsd...) kill only the direct child and report no RAM/CPU; port the linux/darwin code if needed.
+// shortcut: other Unixes (freebsd...) kill only the direct child and report no RAM/CPU; port the linux code if needed.
 type job struct{ p *os.Process }
 
 func hideWindow(*exec.Cmd)    {}

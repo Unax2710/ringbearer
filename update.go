@@ -103,7 +103,6 @@ func updateCmd(args []string) int {
 			fmt.Fprintf(os.Stderr, "ringbearer update: the new version is in place but the restart failed: %v\n%s", err, putBack(exe))
 			return 1
 		}
-		// launchd restarts a job at most once per 10 s.
 		if err := checkRestarted(exe, reg, ver, 20*time.Second); err != nil {
 			fmt.Fprintln(os.Stderr, "ringbearer update:", err)
 			return 1
@@ -171,9 +170,6 @@ func checkRestarted(exe string, reg []string, ver string, wait time.Duration) er
 // putBack tells how to return to the binary kept by swapIn.
 func putBack(exe string) string {
 	restart := "systemctl --user reset-failed ringbearer.service; systemctl --user restart ringbearer.service"
-	if runtime.GOOS == "darwin" {
-		restart = "launchctl kickstart -k gui/$(id -u)/io.github.ringbearer"
-	}
 	return fmt.Sprintf("To put the previous version back:\n  mv -f %s %s\n  %s\n", shQuote(oldExe(exe)), shQuote(exe), restart)
 }
 

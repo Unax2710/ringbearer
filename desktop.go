@@ -18,10 +18,10 @@ import (
 
 // desktopConfigFile is Claude Desktop's config file; a var so tests point it to a temp file.
 var desktopConfigFile = func() (string, error) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		return "", errors.New("no Claude Desktop on this OS: it exists only on Windows, macOS and Linux")
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		return "", errors.New("no Claude Desktop support on this OS: ringbearer supports it only on Windows and Linux")
 	}
-	// %APPDATA%, ~/Library/Application Support, ~/.config (or $XDG_CONFIG_HOME), as in the MCP docs.
+	// %APPDATA%, ~/.config (or $XDG_CONFIG_HOME), as in the MCP docs.
 	dir, err := os.UserConfigDir()
 	return filepath.Join(dir, "Claude", "claude_desktop_config.json"), err
 }
@@ -240,7 +240,7 @@ func importCmd(args []string) int {
 	return 0
 }
 
-// taken: names must differ by more than case (log files would collide on Windows and macOS), as in the config API.
+// taken: names must differ by more than case (log files would collide on Windows), as in the config API.
 func taken(servers map[string]json.RawMessage, name string) bool {
 	for n := range servers {
 		if strings.EqualFold(n, name) {
