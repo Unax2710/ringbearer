@@ -13,8 +13,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go vet ./...
@@ -42,10 +42,10 @@ jobs:
       - run: |
           d=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/smoke-artifacts
           mkdir -p "$d" && echo "SMOKE_ARTIFACTS=$d" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # goreleaser derives the snapshot version from the tags
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - if: runner.os != 'Windows'
@@ -56,7 +56,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: sh .github/winres.sh 0.0.0-ci
       - if: runner.os == 'Windows'
-        uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: "~> v2"
           args: build --snapshot --clean --single-target --id ringbearer-windows --output ${{ runner.temp }}/ringbearer.exe
@@ -71,7 +71,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: bash .github/smoke-windows.sh "$RUNNER_TEMP/ringbearer.exe"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: install-smoke-${{ matrix.os }}
           retention-days: 7
@@ -81,8 +81,8 @@ jobs:
     timeout-minutes: 5
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go build -trimpath -ldflags "-s -w -H windowsgui" -o "$env:RUNNER_TEMP/ringbearer.exe" .
@@ -95,14 +95,14 @@ jobs:
     env:
       BASE: http://127.0.0.1:8810
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       # Pinned: a new SDK release must not turn CI red on its own. Bump on purpose.
@@ -138,7 +138,7 @@ jobs:
           chrome --dump-dom "$BASE/" > "$RUNNER_TEMP/shots/dashboard.html"
           for c in ts-sdk-check py-sdk-check __proto__; do grep -q ">$c<" "$RUNNER_TEMP/shots/dashboard.html" || { echo "no $c badge on the dashboard"; exit 1; }; done
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sdk-compat
           retention-days: 7
@@ -151,15 +151,15 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: sh .github/winres.sh 0.0.0-ci
-      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: "~> v2"
           args: release --snapshot --clean
