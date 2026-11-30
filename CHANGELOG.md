@@ -12,6 +12,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 - Windows: after a supervisor ended without removing its `supervisor.pid`, `ringbearer install` (or `uninstall`) could kill, with its whole process tree, a `ringbearer bridge` started by Claude Desktop that had got the same process id. Only a process that was already running when the pid file was written is now stopped.
 - A server whose `env` sets `PATH` (as entries imported from Claude Desktop often do) now finds its command in that `PATH`, not only in the relay's. Under systemd or launchd, where the relay's `PATH` is short, such a server failed with "executable file not found".
 - A sleeping server (`idleTimeout`) whose definition changed no longer introduces itself to new sessions with the previous server's name, capabilities and instructions: their `initialize` (or `server/discover`) now starts the new command and returns its own answer.
+- A slow client whose notification stream is full no longer loses a `tools/list_changed` (or `prompts`, `resources`) that comes after a burst of log messages: it is kept and sent as soon as the stream has room, so the client does not keep a stale list. Other notifications are still dropped in that case.
 
 ## [0.4.0] - 2026-11-30
 

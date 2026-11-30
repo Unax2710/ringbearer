@@ -46,6 +46,8 @@ type session struct {
 	// 2026-07-28 subscriptions/listen stream only: its id and the notification methods it asked for.
 	subID json.RawMessage
 	want  map[string]bool
+	// list_changed notifications that found the stream full, by method: sent as soon as it has room. Under server.mu.
+	held map[string][]byte
 	// From clientInfo (initialize, or 2026-07-28 _meta), for the activity log. Under server.mu.
 	client, clientVer string
 	sse               context.Context // legacy HTTP+SSE session: lives as long as its GET stream; nil otherwise
