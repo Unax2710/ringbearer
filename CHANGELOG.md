@@ -8,6 +8,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 - An enabled entry without a `command` in `relay.json` (for example a Claude Desktop entry with only a `url`) was restarted forever, with a line in `relay.log` at every try. It is now skipped at load with one clear line, like the other invalid entries.
 - A server name in `relay.json` that contains `/` or `\`, or is `.` or `..`, put its log outside the logs folder or in a folder that does not exist, and the server's error output was lost without a trace. Such an entry is now skipped at load with a clear line in `relay.log`: rename it.
+- Linux and macOS: the default `relay.json`, the log files, `supervisor.pid` and the folders ringbearer creates were readable by every local user, and `relay.json` may hold secrets in `env`. They are now created readable by you only (`0600` files, `0700` folders). Existing files and folders keep their permissions: run `chmod 600` on `relay.json` and the logs to tighten them.
 
 ## [0.4.0] - 2026-11-30
 
