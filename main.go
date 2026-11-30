@@ -233,6 +233,7 @@ type registry struct {
 	readOnlyConfig  bool        // -read-only-config: the dashboard can't add, edit or remove servers
 	claude          *claudeSync // -sync-claude; nil when off
 	cfgMu           sync.Mutex  // serializes the dashboard's writes to the config file
+	applyMu         sync.Mutex  // serializes apply: a slow reload must not apply an older read of the config last
 
 	mu       sync.RWMutex
 	servers  map[string]*server
@@ -322,6 +323,9 @@ func (g *registry) reload() error {
 // apply: only added, removed or modified servers are touched.
 // An unreadable config (e.g. file being saved) changes nothing.
 func (g *registry) apply() error {
+	// Before the read. Lock order: cfgMu (config API), then applyMu, then mu.
+	g.applyMu.Lock()
+	defer g.applyMu.Unlock()
 	st, statErr := os.Stat(g.cfgPath)
 	defs, invalid, disabled, err := readConfig(g.cfgPath)
 	g.mu.Lock()
