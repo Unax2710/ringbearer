@@ -34,3 +34,18 @@ func relayMemory() uint64 {
 	kb, _ := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
 	return kb * 1024
 }
+
+// psCmd forces the C locale: ps prints a decimal comma in TIME under e.g. fr_FR.
+func psCmd(args ...string) *exec.Cmd {
+	cmd := exec.Command("ps", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	return cmd
+}
+
+func psGroupUsage(pgid int) (uint64, time.Duration) {
+	out, err := psCmd("-ax", "-o", "pgid=,rss=,time=").Output()
+	if err != nil {
+		return 0, 0
+	}
+	return groupPS(string(out), pgid)
+}

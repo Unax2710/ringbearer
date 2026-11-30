@@ -205,11 +205,20 @@ var runKeyPath = strings.TrimPrefix(runKey, `HKCU\`)
 
 var procRegDeleteValue = syscall.NewLazyDLL("advapi32.dll").NewProc("RegDeleteValueW")
 
+// utf16Ptr converts a constant without NUL bytes, so the conversion cannot fail.
+func utf16Ptr(s string) *uint16 {
+	p, err := syscall.UTF16PtrFromString(s)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
 // deleteRunValue removes the HKCU Run value that versions before the scheduled task used.
 // Registry API rather than reg.exe: a program spawning reg.exe on a Run key is what security software flags.
 func deleteRunValue() error {
 	var k syscall.Handle
-	err := syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, syscall.StringToUTF16Ptr(runKeyPath), 0, syscall.KEY_SET_VALUE, &k)
+	err := syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, utf16Ptr(runKeyPath), 0, syscall.KEY_SET_VALUE, &k)
 	if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
 		return nil
 	}
@@ -218,7 +227,7 @@ func deleteRunValue() error {
 	}
 	defer syscall.RegCloseKey(k)
 	// Registry functions return their status, not a last error.
-	r, _, _ := procRegDeleteValue.Call(uintptr(k), uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(runValue))))
+	r, _, _ := procRegDeleteValue.Call(uintptr(k), uintptr(unsafe.Pointer(utf16Ptr(runValue))))
 	if e := syscall.Errno(r); e != 0 && e != syscall.ERROR_FILE_NOT_FOUND {
 		return fmt.Errorf("delete %s\\%s: %w", runKey, runValue, e)
 	}
@@ -240,11 +249,11 @@ func queryTask() (args []string, disabled, exists bool) {
 // (nil if it is not a readable string).
 func runKeyValue() (args []string, exists bool) {
 	var k syscall.Handle
-	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, syscall.StringToUTF16Ptr(runKeyPath), 0, syscall.KEY_QUERY_VALUE, &k) != nil {
+	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, utf16Ptr(runKeyPath), 0, syscall.KEY_QUERY_VALUE, &k) != nil {
 		return nil, false
 	}
 	defer syscall.RegCloseKey(k)
-	name := syscall.StringToUTF16Ptr(runValue)
+	name := utf16Ptr(runValue)
 	var typ, size uint32
 	if syscall.RegQueryValueEx(k, name, nil, &typ, nil, &size) != nil {
 		return nil, false
