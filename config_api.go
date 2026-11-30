@@ -36,9 +36,6 @@ func (d apiServer) validate(name string) error {
 	if !serverName.MatchString(name) {
 		return fmt.Errorf("invalid name %q: 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit", name)
 	}
-	if strings.TrimSpace(d.Command) == "" {
-		return fmt.Errorf("command is required")
-	}
 	for k := range d.Env {
 		if k == "" || strings.ContainsAny(k, "=\x00") {
 			return fmt.Errorf("invalid env variable name %q", k)
