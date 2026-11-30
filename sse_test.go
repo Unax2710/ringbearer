@@ -10,7 +10,7 @@ import (
 )
 
 // A child answers its first initialize with "result": null, then a legacy SSE client (2024-11-05) initializes.
-// sseInitialize must not write into a nil map in a bare goroutine, which brings the whole relay down.
+// Rewriting that result's protocolVersion in the SSE goroutine must not panic on it, which brings the whole relay down.
 // The null result must be refused like a failed start: the restarted child answers the client, with its version.
 func TestLegacyInitNullResult(t *testing.T) {
 	def := fakeDef(t)

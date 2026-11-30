@@ -251,7 +251,7 @@ func childState(t *testing.T, base, sess string) (st struct {
 }
 
 func TestSharedChild(t *testing.T) {
-	base := newTestRelay(t)
+	s, base := newTestServer(t)
 	a, b := newSession(t, base), newSession(t, base)
 	if a == b {
 		t.Fatal("two sessions with the same id")
@@ -292,7 +292,7 @@ func TestSharedChild(t *testing.T) {
 		m, _ := post(t, base, a, `{"jsonrpc":"2.0","id":4,"method":"echo","params":{"value":"long","ms":1500}}`)
 		done <- m
 	}()
-	time.Sleep(200 * time.Millisecond)
+	waitStatus(t, s, "request 4 forwarded", func(st serverStatus) bool { return st.InFlight == 1 })
 	post(t, base, a, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":4}}`)
 	if msgs, _ := post(t, base, b, `{"jsonrpc":"2.0","id":4,"method":"echo","params":{"value":"court"}}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), "court") {
 		t.Fatalf("B's request 4: %v", msgs)
@@ -843,12 +843,14 @@ func TestStartDuringBackoff(t *testing.T) {
 			bad := good
 			bad.Env = map[string]string{"RELAY_FAKE_CHILD": "${RELAY_TEST_UNSET}"} // cannot start
 			s, base := newTestServerDef(t, bad)
-			waitStatus(t, s, "second failure", func(st serverStatus) bool { return st.Restarts >= 2 }) // now in a 2 s backoff
+			waitStatus(t, s, "second failure", func(st serverStatus) bool { return st.Restarts >= 2 })
+			waitStatus(t, s, "third failure", func(st serverStatus) bool { return st.Restarts >= 3 }) // now in a 4 s backoff
 			s.setDef(good)
 			t0 := time.Now()
 			adminPost(base, action)
 			waitStatus(t, s, action, func(st serverStatus) bool { return st.Pid != 0 })
-			if el := time.Since(t0); el > time.Second {
+			// Half the backoff: room for a slow process start (Windows runners), none for waiting out the backoff.
+			if el := time.Since(t0); el > 2*time.Second {
 				t.Fatalf("%s waited for the backoff: %s", action, el)
 			}
 		})

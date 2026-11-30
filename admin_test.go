@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,53 @@ func TestNewDefinitionDropsCachedInitialize(t *testing.T) {
 	msgs, _ := post(t, base, "", initBody)
 	if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), `"name":"other"`) {
 		t.Fatalf("new session after the command change: serverInfo of the new server expected, got %s", msgs)
+	}
+}
+
+// status() shows the child's CPU time since the previous sample as a percentage of all CPUs, and starts over for
+// a new child instead of comparing its CPU time with the previous child's.
+func TestStatusCPUPercent(t *testing.T) {
+	s, _ := newTestServer(t)
+	waitPid(t, s, 0)
+	s.mu.Lock()
+	j := s.job
+	s.mu.Unlock()
+
+	// The last sample, 50%, belongs to the previous child: from before this child started, or with more CPU time
+	// than this one has. Under 1 s into this child there is no figure of its own yet: 0, not the stale 50.
+	newChild := func(why string, lastCPU, sampledAt time.Duration) {
+		t.Helper()
+		started := time.Now()
+		s.mu.Lock()
+		s.startedAt = started
+		s.lastCPU, s.lastSample, s.cpuPct = lastCPU, started.Add(sampledAt), 50
+		s.mu.Unlock()
+		st := s.status()
+		// Past 1 s (a stalled runner) the child has a figure of its own, small but not 0: only 50 is wrong then.
+		if st.CPU == 50 || st.CPU != 0 && time.Since(started) < time.Second {
+			t.Errorf("new child, last sample %s: CPU %v%%, want 0", why, st.CPU)
+		}
+	}
+	newChild("taken before its start", 0, -time.Millisecond)
+	newChild("with more CPU time than it has", time.Hour, time.Millisecond)
+
+	// Same child, last sample 1 s ago and 5 s of CPU time less than now. The idle fake child adds little, but
+	// the bounds take whatever it adds, and the time status() itself takes.
+	_, c1 := j.usage()
+	prevCPU := c1 - 5*time.Second
+	s.mu.Lock()
+	s.startedAt = time.Now().Add(-time.Minute)
+	set := time.Now()
+	s.lastCPU, s.lastSample = prevCPU, set.Add(-time.Second)
+	s.mu.Unlock()
+	st := s.status()
+	elMax := time.Since(set) + time.Second
+	_, c2 := j.usage()
+	n := float64(runtime.NumCPU())
+	lo := 100*(c1-prevCPU).Seconds()/elMax.Seconds()/n - 0.1 // round1
+	hi := 100*(c2-prevCPU).Seconds()/n + 0.1
+	if st.CPU < lo || st.CPU > hi {
+		t.Fatalf("5 s of CPU time in 1 s on %d CPUs: CPU %v%%, want between %.1f and %.1f", runtime.NumCPU(), st.CPU, lo, hi)
 	}
 }
 

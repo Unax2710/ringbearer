@@ -101,6 +101,40 @@ func logOpen(t *testing.T, path string) (bool, string) {
 	return false, ""
 }
 
+// A config saved on disk is picked up by watch, through its modification time: no one calls reload.
+// Disabled entries only, so no child runs, and the goroutine watch leaves behind finds nothing once the test is over.
+func TestWatchReloadsOnMtimeChange(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "relay.json")
+	write := func(s string) {
+		if err := os.WriteFile(cfg, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"mcpServers":{"a":{"command":"x","enabled":false}}}`)
+	reg := &registry{cfgPath: cfg, logDir: t.TempDir(), servers: map[string]*server{}}
+	if err := reg.reload(); err != nil {
+		t.Fatal(err)
+	}
+	go reg.watch() // never returns
+
+	write(`{"mcpServers":{"b":{"command":"x","enabled":false}}}`)
+	// Clearly later than the first save, whatever the file system's timestamp resolution.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(cfg, later, later); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		_, a := reg.lookup("a")
+		_, b := reg.lookup("b")
+		if b && !a {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("config changed on disk but not reloaded 10 s later (watch checks every 2 s): a disabled %v, b disabled %v", a, b)
+		}
+	}
+}
+
 // An entry without a command (a Claude Desktop "url" entry copied by hand) has nothing to run.
 // It must be skipped at load, like the other invalid entries, instead of being restarted forever.
 func TestReadConfigRejectsMissingCommand(t *testing.T) {

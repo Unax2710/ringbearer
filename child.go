@@ -59,7 +59,7 @@ func (s *server) supervise() {
 			// An idle-stop server that keeps crashing at the maximum backoff with no request for a minute has
 			// nobody waiting (waitReady gives up after 60 s): back to sleep instead of restarting for no one.
 			// The next request tries again.
-			if s.def.idleTimeout() > 0 && backoff >= time.Minute && time.Since(s.lastUsed) > time.Minute {
+			if s.def.idleTimeout() > 0 && backoff >= s.maxBackoff && time.Since(s.lastUsed) > time.Minute {
 				s.asleep, giveUp = true, true
 			}
 		}
@@ -78,7 +78,7 @@ func (s *server) supervise() {
 		case <-time.After(backoff):
 		case <-s.wake: // admin start/restart: now, not after up to 60 s
 		}
-		backoff = min(2*backoff, time.Minute)
+		backoff = min(2*backoff, s.maxBackoff)
 	}
 }
 
