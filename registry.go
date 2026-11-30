@@ -89,6 +89,9 @@ func checkDef(name string, def serverDef) error {
 	if strings.EqualFold(name, "relay") {
 		return fmt.Errorf("the name is reserved (/admin/logs/relay is the relay's own log)")
 	}
+	if strings.EqualFold(name, "watch") {
+		return fmt.Errorf("the name is reserved (watch.log is the supervisor's log)")
+	}
 	// Only what breaks <name>.log: the dashboard's stricter serverName rule would drop working hand-written names ("my server").
 	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
 		return fmt.Errorf("the name can't contain '/' or '\\', nor be \".\" or \"..\" (its log file is <name>.log)")
