@@ -115,6 +115,8 @@ ringbearer connect desktop   # point Desktop's entries at the relay
 - [Development](https://github.com/Unax2710/ringbearer/blob/main/docs/development.md): building from source, testing (CI only), releases.
 - [Changelog](https://github.com/Unax2710/ringbearer/blob/main/CHANGELOG.md), [Contributing](https://github.com/Unax2710/ringbearer/blob/main/CONTRIBUTING.md), [Code of conduct](https://github.com/Unax2710/ringbearer/blob/main/CODE_OF_CONDUCT.md). Questions: [Discussions](https://github.com/Unax2710/ringbearer/discussions).
 
+[![ringbearer MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/Unax2710/ringbearer/badges/card.svg)](https://glama.ai/mcp/servers/Unax2710/ringbearer)
+
 ## Security
 
 ringbearer runs the commands in its config, so whoever can change the config can run programs as you. By default it listens on `127.0.0.1:8802`, refuses any other address without a token, and blocks DNS rebinding and cross-site requests from web pages; on loopback without a token, local programs are trusted. One relay is one identity: every client shares the same server processes and credentials. Details: [Security model](https://github.com/Unax2710/ringbearer/blob/main/docs/security-model.md). To report a vulnerability: [SECURITY.md](https://github.com/Unax2710/ringbearer/blob/main/SECURITY.md).
