@@ -17,6 +17,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 - Two config reloads at once (the file watcher and a dashboard save) can no longer apply an older read of `relay.json` last.
 - Streamable HTTP: a request cancelled by the client (`notifications/cancelled`) to a server that honors the cancellation stayed in flight forever, which blocked the idle stop. It is now released on every transport, and its POST ends (202 for a JSON-only client).
 - Streamable HTTP: sessions were only removed by a `DELETE`, so memory grew and the dashboard's session count drifted. A session with no GET stream open and no request in flight now expires after 30 minutes unused; its client gets 404 and opens a new one, as the MCP spec provides.
+- A server that sent a request (e.g. `ping`) while its stdin was full could deadlock with the relay: the answer was written from the loop that reads the server's output. Answers are now written outside that loop.
 
 ## [0.3.0] - 2026-11-30
 
