@@ -59,7 +59,7 @@ scoop bucket add ringbearer https://github.com/Unax2710/ringbearer
 scoop install ringbearer/ringbearer
 ```
 
-Then continue with step 2. Scoop does not replace a running program, so update with `ringbearer uninstall`, `scoop update ringbearer`, then `ringbearer install` with your flags (config and logs are kept), not with `ringbearer update`. Run `ringbearer uninstall` before `scoop uninstall ringbearer` too, or the scheduled task stays behind.
+Then continue with step 2. Scoop does not replace a running program, so quit Claude Desktop first if it uses the bridge, and update with `ringbearer uninstall`, `scoop update ringbearer`, then `ringbearer install` with your flags (config and logs are kept), not with `ringbearer update`. Run `ringbearer uninstall` before `scoop uninstall ringbearer` too, or the scheduled task stays behind.
 
 **A release candidate** (or any given release): the scripts install the latest stable release by default, which does not include pre-releases. Name the version instead (with or without the `v`):
 
