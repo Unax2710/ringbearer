@@ -87,13 +87,26 @@ func attachJob(p *os.Process) *job {
 	info.LimitFlags = jobObjectLimitKillOnJobClose
 	procSetInformationJobObject.Call(h, jobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
 	const processSetQuotaAndTerminate = 0x0100 | 0x0001
-	if ph, err := syscall.OpenProcess(processSetQuotaAndTerminate, false, uint32(p.Pid)); err == nil {
-		if ok, _, err := procAssignProcessToJobObject.Call(h, uintptr(ph)); ok == 0 {
-			log.Printf("AssignProcessToJobObject pid %d: %v", p.Pid, err)
-		}
+	ph, err := syscall.OpenProcess(processSetQuotaAndTerminate, false, uint32(p.Pid))
+	if err == nil {
+		err = assignToJob(h, ph)
 		syscall.CloseHandle(ph)
 	}
+	if err != nil {
+		// Killing an empty Job would leave the child running: drop it so kill() falls back to p.Kill().
+		log.Printf("cannot put pid %d in the Job Object (%v): only the direct process will be stopped", p.Pid, err)
+		syscall.CloseHandle(syscall.Handle(h))
+		return &job{p: p}
+	}
 	return &job{h: h, p: p}
+}
+
+// assignToJob is a variable so a test can force the failure path, which no runner triggers.
+var assignToJob = func(h uintptr, ph syscall.Handle) error {
+	if ok, _, err := procAssignProcessToJobObject.Call(h, uintptr(ph)); ok == 0 {
+		return err
+	}
+	return nil
 }
 
 func (j *job) kill() {
