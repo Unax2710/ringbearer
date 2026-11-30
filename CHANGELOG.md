@@ -8,6 +8,10 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 - Documentation: the README is now a short landing page; the details moved to `docs/` (install, clients, configuration, security model, FAQ, development). New `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates.
 
+### Fixed
+
+- Windows: when a server could not be put in its Job Object, Stop, Restart and the idle stop left it running and the server stuck until the relay restarted. The relay now kills the process directly in that case (its own children are not reached, as when Job Objects are unavailable).
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
