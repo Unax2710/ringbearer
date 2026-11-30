@@ -356,7 +356,7 @@ func rewriteProgressToken(m msg, id int64) json.RawMessage {
 // The very first start (no cached result yet) still wakes the child.
 func (s *server) waitInit(ctx context.Context) error {
 	s.mu.Lock()
-	cached := s.asleep && !s.stopped && s.initResult != nil
+	cached := s.asleep && !s.stopped && s.initResult != nil && !s.initStale
 	s.mu.Unlock()
 	if cached {
 		return nil

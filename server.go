@@ -72,6 +72,7 @@ type server struct {
 	initParams json.RawMessage
 	paramsSet  chan struct{} // closed when the first client has supplied its initialize params
 	initResult json.RawMessage
+	initStale  bool // definition changed since initResult: new sessions wait for the next child's
 	nextID     int64
 	pending    map[int64]*pending
 	sessions   map[string]*session

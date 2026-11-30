@@ -134,6 +134,8 @@ func (s *server) setDef(def serverDef) bool {
 	}
 	s.def = def
 	clear(s.listCache) // another command or version may list other tools
+	// Not cleared: a non-nil initResult also tells the next child it is a respawn, which broadcasts list_changed.
+	s.initStale = true
 	if def.idleTimeout() == 0 {
 		s.asleep = false // idle stop turned off: run again (the caller restarts, which nudges)
 	}
