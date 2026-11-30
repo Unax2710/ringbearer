@@ -1,16 +1,16 @@
 {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "One MCP to rule them all: run one shared copy of each stdio MCP server for every MCP client.",
     "homepage": "https://github.com/Unax2710/ringbearer",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/Unax2710/ringbearer/releases/download/v0.2.0/ringbearer_0.2.0_windows_amd64.zip",
-            "hash": "d9f6741d3e118c34121ef9b03616168a8b35c950f3e97ac9d9644e8c8d2f57d8"
+            "url": "https://github.com/Unax2710/ringbearer/releases/download/v0.3.0/ringbearer_0.3.0_windows_amd64.zip",
+            "hash": "1d1f7228fe018967f6da941bc64b7c3a867fae110370de10bad397fb4f771eda"
         },
         "arm64": {
-            "url": "https://github.com/Unax2710/ringbearer/releases/download/v0.2.0/ringbearer_0.2.0_windows_arm64.zip",
-            "hash": "e1cc7034e32b38358f686d398b265025d953b7331a062c22dee1e45347889ab6"
+            "url": "https://github.com/Unax2710/ringbearer/releases/download/v0.3.0/ringbearer_0.3.0_windows_arm64.zip",
+            "hash": "98844fb8f4b5ef17bba92239bd593828d81215e07413272edbe912d05fbc5b80"
         }
     },
     "bin": "ringbearer.exe",
