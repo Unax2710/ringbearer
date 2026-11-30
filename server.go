@@ -511,7 +511,8 @@ func (s *server) fromChild(line []byte) {
 	_, hasID := m["id"]
 	switch {
 	case method != "" && hasID:
-		s.answerChild(m, method)
+		// Off the stdout loop: the write can wait for a child blocked writing its stdout, which only this loop drains.
+		go s.answerChild(m, method)
 	case method == "notifications/progress":
 		s.routeProgress(m)
 	case method == "notifications/cancelled":
