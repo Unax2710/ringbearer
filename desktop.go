@@ -19,7 +19,7 @@ import (
 // desktopConfigFile is Claude Desktop's config file; a var so tests point it to a temp file.
 var desktopConfigFile = func() (string, error) {
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		return "", errors.New("Claude Desktop exists only on Windows, macOS and Linux")
+		return "", errors.New("no Claude Desktop on this OS: it exists only on Windows, macOS and Linux")
 	}
 	// %APPDATA%, ~/Library/Application Support, ~/.config (or $XDG_CONFIG_HOME), as in the MCP docs.
 	dir, err := os.UserConfigDir()

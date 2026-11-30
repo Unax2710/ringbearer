@@ -4,7 +4,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,19 +70,4 @@ func groupPS(out string, pgid int) (mem uint64, cpu time.Duration) {
 		cpu += parsePSTime(f[2])
 	}
 	return
-}
-
-// psCmd forces the C locale: ps prints a decimal comma in TIME under e.g. fr_FR.
-func psCmd(args ...string) *exec.Cmd {
-	cmd := exec.Command("ps", args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	return cmd
-}
-
-func psGroupUsage(pgid int) (uint64, time.Duration) {
-	out, err := psCmd("-ax", "-o", "pgid=,rss=,time=").Output()
-	if err != nil {
-		return 0, 0
-	}
-	return groupPS(string(out), pgid)
 }
