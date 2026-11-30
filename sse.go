@@ -25,7 +25,7 @@ func (s *server) sse(w http.ResponseWriter, r *http.Request) {
 			delete(s.sessions, id)
 			s.mu.Unlock()
 		}()
-		s.stream(w, r, sess.stream, "endpoint", []byte("/servers/"+url.PathEscape(s.name)+"/sse?sessionId="+id))
+		stream(w, r, sess.stream, "endpoint", []byte("/servers/"+url.PathEscape(s.name)+"/sse?sessionId="+id))
 	case http.MethodPost:
 		s.ssePost(w, r)
 	default:

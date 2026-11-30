@@ -1060,11 +1060,11 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Unlock()
 	}()
-	s.stream(w, r, ch, "", nil)
+	stream(w, r, ch, "", nil)
 }
 
 // stream writes an SSE stream: first as a firstEvent event (if any), then what arrives on ch, until the client leaves.
-func (s *server) stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte) {
+func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)

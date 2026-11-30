@@ -234,15 +234,23 @@ type registry struct {
 	claude          *claudeSync // -sync-claude; nil when off
 	cfgMu           sync.Mutex  // serializes the dashboard's writes to the config file
 
-	mu      sync.RWMutex
-	servers map[string]*server
-	modTime time.Time
+	mu       sync.RWMutex
+	servers  map[string]*server
+	disabled map[string]bool // in the config with "enabled": false: served by serveDisabled
+	modTime  time.Time
 }
 
 func (g *registry) get(name string) *server {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	return g.servers[name]
+}
+
+// lookup is get plus whether the name is disabled, under one lock: a reload in between must not turn it into a 404.
+func (g *registry) lookup(name string) (*server, bool) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.servers[name], g.disabled[name]
 }
 
 func (g *registry) list() []*server {
@@ -256,24 +264,25 @@ func (g *registry) list() []*server {
 	return out
 }
 
-// readConfig returns the valid enabled servers, and the names of the invalid ones (logged).
-func readConfig(path string) (map[string]serverDef, map[string]bool, error) {
+// readConfig returns the valid enabled servers, the names of the invalid ones (logged), and those of the disabled ones.
+func readConfig(path string) (defs map[string]serverDef, invalid, disabled map[string]bool, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var cfg struct {
 		McpServers map[string]serverDef `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if cfg.McpServers == nil {
-		return nil, nil, fmt.Errorf("%s: mcpServers section missing", path)
+		return nil, nil, nil, fmt.Errorf("%s: mcpServers section missing", path)
 	}
-	defs, invalid := map[string]serverDef{}, map[string]bool{}
+	defs, invalid, disabled = map[string]serverDef{}, map[string]bool{}, map[string]bool{}
 	for name, def := range cfg.McpServers {
 		if def.Enabled != nil && !*def.Enabled {
+			disabled[name] = true
 			continue
 		}
 		// One bad server must not block the others: it is left out with a clear line.
@@ -284,7 +293,7 @@ func readConfig(path string) (map[string]serverDef, map[string]bool, error) {
 		}
 		defs[name] = def
 	}
-	return defs, invalid, nil
+	return defs, invalid, disabled, nil
 }
 
 // checkDef holds the rules shared by the config file and the dashboard's config API.
@@ -314,7 +323,7 @@ func (g *registry) reload() error {
 // An unreadable config (e.g. file being saved) changes nothing.
 func (g *registry) apply() error {
 	st, statErr := os.Stat(g.cfgPath)
-	defs, invalid, err := readConfig(g.cfgPath)
+	defs, invalid, disabled, err := readConfig(g.cfgPath)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if statErr == nil {
@@ -324,12 +333,20 @@ func (g *registry) apply() error {
 		log.Printf("config ignored, nothing changed: %v", err)
 		return err
 	}
+	g.disabled = disabled
 	for name, s := range g.servers {
 		if invalid[name] { // fail-safe: a typo must not stop a running server
 			s.event("invalid definition in config, previous one kept")
 			continue
 		}
 		if _, ok := defs[name]; !ok {
+			if disabled[name] {
+				// Its sessions now reach the stub: they re-list and get empty lists, instead of calling tools that are gone.
+				s.mu.Lock()
+				init := s.initResult
+				s.mu.Unlock()
+				s.broadcastListChanged(init)
+			}
 			s.event("removed from config")
 			s.stop()
 			delete(g.servers, name)
@@ -369,10 +386,10 @@ func (g *registry) watch() {
 
 func newMux(reg *registry, g *guard) http.Handler {
 	mux := http.NewServeMux()
-	mcp := func(serve func(*server, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	mcp := func(serve func(*server, http.ResponseWriter, *http.Request), stub bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			s := reg.get(r.PathValue("name"))
-			if s == nil {
+			s, disabled := reg.lookup(r.PathValue("name"))
+			if s == nil && !(stub && disabled) {
 				http.NotFound(w, r)
 				return
 			}
@@ -381,11 +398,17 @@ func newMux(reg *registry, g *guard) http.Handler {
 				http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 				return
 			}
+			if s == nil {
+				serveDisabled(w, r, r.PathValue("name"))
+				return
+			}
 			serve(s, w, r)
 		}
 	}
-	mux.HandleFunc("/servers/{name}/mcp", mcp((*server).ServeHTTP))
-	mux.HandleFunc("/servers/{name}/sse", mcp((*server).sse))
+	mux.HandleFunc("/servers/{name}/mcp", mcp((*server).ServeHTTP, true))
+	// shortcut: a disabled server's legacy HTTP+SSE endpoint stays a 404 (the stub would need an endpoint stream and
+	// a session table); add it if a client still on HTTP+SSE shows disabled servers as failed.
+	mux.HandleFunc("/servers/{name}/sse", mcp((*server).sse, false))
 	mux.HandleFunc("GET /admin/calls", func(w http.ResponseWriter, r *http.Request) {
 		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
 		calls, seq := activity.since(since)
