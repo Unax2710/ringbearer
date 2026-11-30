@@ -15,6 +15,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 - A Streamable HTTP client that asks for a known older protocol version (2024-11-05, 2025-03-26, 2025-06-18) now gets that version back in the `initialize` reply, as on the legacy SSE endpoint, instead of the shared child's version. Legacy SSE clients in 2025-06-18 get theirs too.
 - A server removed or disabled in the config no longer leaks its supervisor goroutine and its open log file (on Windows, the open file blocked the log rotation). Re-enabling it starts a fresh server.
 - Two config reloads at once (the file watcher and a dashboard save) can no longer apply an older read of `relay.json` last.
+- Streamable HTTP: a request cancelled by the client (`notifications/cancelled`) to a server that honors the cancellation stayed in flight forever, which blocked the idle stop. It is now released on every transport, and its POST ends (202 for a JSON-only client).
 
 ## [0.3.0] - 2026-11-30
 
