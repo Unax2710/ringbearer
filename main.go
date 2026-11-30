@@ -348,7 +348,7 @@ func (g *registry) apply() error {
 				s.broadcastListChanged(init)
 			}
 			s.event("removed from config")
-			s.stop()
+			s.remove()
 			delete(g.servers, name)
 		}
 	}

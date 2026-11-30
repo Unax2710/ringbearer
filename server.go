@@ -83,6 +83,7 @@ type server struct {
 	listeners  map[*session]bool          // open 2026-07-28 subscriptions/listen streams
 	listCache  map[string]json.RawMessage // method -> last un-paginated list result, served while asleep
 	stopped    bool                       // stopped via the admin API
+	removed    bool                       // gone from the config: supervise exits and closes the log
 	manual     bool                       // restart requested via the admin API, or idle stop: not a crash
 	asleep     bool                       // idleTimeout set and no child until the next request
 	lastUsed   time.Time                  // last client request (or ready, admin start), for the idle stop
@@ -147,7 +148,14 @@ func (s *server) supervise() {
 	backoff := time.Second
 	for {
 		s.mu.Lock()
-		for s.stopped || s.asleep {
+		for s.removed || s.stopped || s.asleep {
+			if s.removed { // reached once the child is gone, so its last lines are logged
+				s.mu.Unlock()
+				if c, ok := s.log.(io.Closer); ok {
+					c.Close()
+				}
+				return
+			}
 			s.state = "idle"
 			if s.stopped {
 				s.state = "stopped"
@@ -230,7 +238,7 @@ func (s *server) runChild() {
 	ready, respawn := s.ready, s.initResult != nil
 	// stop() or a config change came while s.kill was still nil: they could not reach this child.
 	// An admin restart in that window needs nothing: this child is already a fresh one.
-	abort := s.stopped || !reflect.DeepEqual(s.def, def)
+	abort := s.removed || s.stopped || !reflect.DeepEqual(s.def, def)
 	if abort {
 		s.manual = true // not a crash
 	}
@@ -1115,8 +1123,21 @@ func (s *server) stop() {
 	}
 }
 
+// remove stops the server for good. It does not wait for supervise: the caller holds the registry lock.
+func (s *server) remove() {
+	s.mu.Lock()
+	s.removed = true
+	s.mu.Unlock()
+	s.stop()
+	s.nudge() // supervise may be waiting with no child to kill
+}
+
 func (s *server) start() {
 	s.mu.Lock()
+	if s.removed { // a dashboard start racing with the removal must not revive a server nobody supervises
+		s.mu.Unlock()
+		return
+	}
 	s.stopped, s.asleep, s.lastUsed = false, false, time.Now()
 	s.mu.Unlock()
 	s.event("start requested")
