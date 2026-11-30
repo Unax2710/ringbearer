@@ -238,7 +238,7 @@ func (s *server) runChild() {
 	ready, respawn := s.ready, s.initResult != nil
 	// stop() or a config change came while s.kill was still nil: they could not reach this child.
 	// An admin restart in that window needs nothing: this child is already a fresh one.
-	abort := s.stopped || !reflect.DeepEqual(s.def, def)
+	abort := s.removed || s.stopped || !reflect.DeepEqual(s.def, def)
 	if abort {
 		s.manual = true // not a crash
 	}
@@ -1134,6 +1134,10 @@ func (s *server) remove() {
 
 func (s *server) start() {
 	s.mu.Lock()
+	if s.removed { // a dashboard start racing with the removal must not revive a server nobody supervises
+		s.mu.Unlock()
+		return
+	}
 	s.stopped, s.asleep, s.lastUsed = false, false, time.Now()
 	s.mu.Unlock()
 	s.event("start requested")
