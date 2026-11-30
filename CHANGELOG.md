@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
 ### Removed
 
 - macOS support: 0.4.0 is the last release with macOS archives. `install.sh` now stops with a clear message on macOS.
@@ -108,7 +110,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.2.0
