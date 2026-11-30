@@ -4,11 +4,17 @@
 
 If you run several Claude Code or Codex sessions, each session usually starts its own copy of every MCP server. Five sessions and six servers means thirty processes. ringbearer replaces that with one process per server.
 
+**An example** (one Windows machine, measured on 2026-11-30; an example, not a benchmark): four stdio servers behind the relay. One awake copy of each uses about 107 MB (Azure DevOps), 82–95 MB (a filesystem server for an Obsidian vault), 58–71 MB (a private .NET database server) and 65 MB (Freshservice, .NET): about 320 MB for the set. The relay itself uses 13–24 MB. Clients connected at the same time: several Claude Code sessions, Claude Desktop (chat and agent mode) and Codex. Without the relay, every client session starts its own copy of every server, so five sessions would need about 5 × 320 MB ≈ 1.6 GB, against about 320 MB plus the relay. With `idleTimeout` set to `15m`, a server nobody calls is stopped (0 MB) until the next call, which waits for it to start (see [Idle servers](#idle-servers)).
+
 - **One copy per server, shared by every session** (Claude Code, Codex, or any MCP client that speaks Streamable HTTP), at `http://127.0.0.1:8802/servers/<name>/mcp`. Claude Desktop, which only runs stdio servers, reaches the same copies through a small built-in bridge.
 - **Crashed servers restart by themselves** (with a backoff from 1 s to 1 min), without touching the other servers. Client sessions stay open across the restart.
 - **Idle servers can sleep**: with `idleTimeout`, a server starts on first use and stops after a quiet period.
 - **A dashboard** shows state, RAM, CPU, logs and who calls what (per client), and lets you start, stop, restart, add and edit servers.
 - **A single static binary** with no runtime dependencies, for Windows, macOS and Linux. It installs as a per-user autostart (no admin rights).
+
+![ringbearer dashboard: server card with sessions, calls, RAM and CPU, and the live activity list per client](docs/dashboard.png)
+
+*The dashboard during a CI run: one test server, called by test clients built on the official TypeScript and Python MCP SDKs.*
 
 ## How it works
 
@@ -45,6 +51,15 @@ Set `RINGBEARER_INSTALL_DIR` to install somewhere else. If `ringbearer` is not f
 ```powershell
 irm https://raw.githubusercontent.com/Unax2710/ringbearer/main/install.ps1 | iex
 ```
+
+**Windows with [Scoop](https://scoop.sh)** (the manifest is [bucket/ringbearer.json](bucket/ringbearer.json) in this repository; Scoop checks the SHA-256):
+
+```powershell
+scoop bucket add ringbearer https://github.com/Unax2710/ringbearer
+scoop install ringbearer/ringbearer
+```
+
+Then continue with step 2. Scoop does not replace a running program, so update with `ringbearer uninstall`, `scoop update ringbearer`, then `ringbearer install` with your flags (config and logs are kept), not with `ringbearer update`. Run `ringbearer uninstall` before `scoop uninstall ringbearer` too, or the scheduled task stays behind.
 
 **A release candidate** (or any given release): the scripts install the latest stable release by default, which does not include pre-releases. Name the version instead (with or without the `v`):
 
