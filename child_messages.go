@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"strings"
 	"time"
 )
@@ -18,8 +19,11 @@ func (s *server) fromChild(line []byte) {
 	_, hasID := m["id"]
 	switch {
 	case method != "" && hasID:
+		s.mu.Lock()
+		stdin := s.stdin // this child's: if it dies before the answer goes out, its id means nothing to the next one
+		s.mu.Unlock()
 		// Off the stdout loop: the write can wait for a child blocked writing its stdout, which only this loop drains.
-		go s.answerChild(m, method)
+		go s.answerChild(m, method, stdin)
 	case method == "notifications/progress":
 		s.routeProgress(m)
 	case method == "notifications/cancelled":
@@ -33,14 +37,14 @@ func (s *server) fromChild(line []byte) {
 }
 
 // answerChild answers requests from the child to the client. A shared child cannot
-// address "its" client: the relay answers ping and refuses the rest.
-func (s *server) answerChild(m msg, method string) {
+// address "its" client: the relay answers ping and refuses the rest. stdin is the asking child's.
+func (s *server) answerChild(m msg, method string, stdin io.Writer) {
 	if method == "ping" {
-		s.write(mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": json.RawMessage(`{}`)}))
+		s.writeTo(stdin, mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": json.RawMessage(`{}`)}))
 		return
 	}
 	s.logf("server request refused: %s", method)
-	s.write(errorMsg(m["id"], -32601, method+" is not available through the shared relay"))
+	s.writeTo(stdin, errorMsg(m["id"], -32601, method+" is not available through the shared relay"))
 }
 
 func (s *server) childResponse(m msg) {

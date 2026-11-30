@@ -2,13 +2,33 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 )
+
+// Lot 1 review leftover (a): the answer to a request of a child that died meanwhile must not reach the restarted child,
+// which may take its id for one of its own requests. End to end it takes the answering goroutine to be scheduled
+// after the restart, which no test can force: answerChild is called directly with the dead child's stdin.
+func TestLateAnswerNotSentToNewChild(t *testing.T) {
+	s := newServer("fake", serverDef{}, io.Discard)
+	var dead, current bytes.Buffer
+	s.stdin = &current
+	ping := msg{"jsonrpc": v2, "id": json.RawMessage(`1`), "method": mustJSON("ping")}
+	s.answerChild(ping, "ping", &dead)
+	if current.Len() != 0 || dead.Len() != 0 {
+		t.Fatalf("answer to a dead child's request written: new child got %q, dead one %q", current.String(), dead.String())
+	}
+	s.answerChild(ping, "ping", &current) // control: the current child's own request is answered
+	if !strings.Contains(current.String(), `"result":{}`) {
+		t.Fatalf("ping of the current child not answered: %q", current.String())
+	}
+}
 
 // Lot 1 review leftover (b): removing a server from the config closes its open streams (Streamable HTTP GET, legacy
 // SSE, 2026-07-28 listen), so their clients reconnect and get 404 instead of staying attached to the removed server.

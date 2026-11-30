@@ -24,6 +24,9 @@ func (s *server) stop() {
 // remove stops the server for good. It does not wait for supervise: the caller holds the registry lock.
 func (s *server) remove() {
 	s.mu.Lock()
+	if !s.removed {
+		close(s.gone)
+	}
 	s.removed = true
 	s.mu.Unlock()
 	s.stop()

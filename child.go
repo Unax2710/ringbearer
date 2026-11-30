@@ -376,13 +376,16 @@ func (s *server) killChild() {
 	}
 }
 
-func (s *server) write(data []byte) error {
+func (s *server) write(data []byte) error { return s.writeTo(nil, data) }
+
+// writeTo writes to the current child, or, when to is not nil, only if to is still its stdin (not a child started since).
+func (s *server) writeTo(to io.Writer, data []byte) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	s.mu.Lock()
 	w := s.stdin
 	s.mu.Unlock()
-	if w == nil {
+	if w == nil || to != nil && w != to {
 		return errors.New("process stopped")
 	}
 	_, err := w.Write(append(data, '\n'))

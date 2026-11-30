@@ -72,7 +72,7 @@ func serveDisabled(w http.ResponseWriter, r *http.Request, name string) {
 		// shortcut: being enabled again is not signalled on this stream; the client sees the tools on its next
 		// tools/list (ttlMs 0). Send a tools list_changed on reload if a modern client keeps an empty list.
 		stream(w, r, nil, "message", mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/subscriptions/acknowledged"),
-			"params": mustJSON(msg{"_meta": subMeta(m["id"]), "notifications": json.RawMessage("{}")})}), nil)
+			"params": mustJSON(msg{"_meta": subMeta(m["id"]), "notifications": json.RawMessage("{}")})}), nil, nil)
 		return
 	case "ping":
 		result = json.RawMessage("{}")

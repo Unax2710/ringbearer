@@ -399,9 +399,17 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 	}
 	ch := make(chan []byte, 64)
 	s.mu.Lock()
-	sess.stream = ch
-	s.flushHeldLocked(sess)
+	busy := sess.stream != nil
+	if !busy {
+		sess.stream = ch
+		s.flushHeldLocked(sess)
+	}
 	s.mu.Unlock()
+	if busy {
+		// One stream per session, as the TypeScript SDK: a second one would take the first one's notifications away.
+		http.Error(w, "a GET stream is already open for this session", http.StatusConflict)
+		return
+	}
 	defer func() {
 		s.mu.Lock()
 		if sess.stream == ch {
@@ -410,7 +418,7 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 		sess.lastSeen = time.Now()
 		s.mu.Unlock()
 	}()
-	stream(w, r, ch, "", nil, s.flusher(sess))
+	stream(w, r, ch, "", nil, s.flusher(sess), s.gone)
 }
 
 // flusher returns stream's freed callback for sess: its held list_changed notifications go first.
@@ -423,8 +431,8 @@ func (s *server) flusher(sess *session) func() {
 }
 
 // stream writes an SSE stream: first as a firstEvent event (if any), then what arrives on ch, until the client leaves.
-// freed, if not nil, is called each time an event leaves ch.
-func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte, freed func()) {
+// freed, if not nil, is called each time an event leaves ch. Once gone is closed, it sends what ch holds and ends.
+func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte, freed func(), gone <-chan struct{}) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -446,6 +454,16 @@ func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent s
 			flush(w)
 		case <-r.Context().Done():
 			return
+		case <-gone:
+			// Queued first: a server disabled in the config has just told its sessions that its lists changed.
+			for {
+				select {
+				case d := <-ch:
+					writeEvent(w, d)
+				default:
+					return
+				}
+			}
 		}
 	}
 }
