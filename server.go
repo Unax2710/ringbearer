@@ -35,7 +35,7 @@ type delivery struct {
 	final   bool
 	code    int  // final only: JSON-RPC error code, 0 for a result
 	toolErr bool // final only: a result with isError
-	// final only: the client cancelled it on a legacy SSE session, nothing to send back (MCP: no response to a cancelled request)
+	// final only: the client cancelled it, nothing to send back (MCP: no response to a cancelled request)
 	cancelled bool
 }
 
@@ -882,9 +882,9 @@ func (s *server) clientNotification(sess *session, m msg, method string) {
 		json.Unmarshal(m["params"], &params)
 		s.mu.Lock()
 		id, ok := sess.byOrig[key(params["requestId"])]
-		// On a long-lived SSE stream nothing else would end the request: a child that honors the
-		// cancellation never replies. Streamable HTTP requests end with their POST.
-		if p := s.pending[id]; ok && p != nil && sess.sse != nil {
+		// A child that honors the cancellation never replies: nothing else would release the request,
+		// not even the end of a Streamable HTTP POST (a dropped connection is not a cancellation).
+		if p := s.pending[id]; ok && p != nil {
 			delete(s.pending, id)
 			delete(sess.byOrig, key(params["requestId"]))
 			p.ch <- delivery{final: true, cancelled: true}
@@ -931,6 +931,9 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		case d := <-p.ch:
 			switch {
 			case d.cancelled:
+				if !sse {
+					w.WriteHeader(http.StatusAccepted) // no JSON-RPC body follows: not an empty 200
+				}
 				s.record(sess, r, m, method, start, "cancelled", 0)
 				return
 			case sse:

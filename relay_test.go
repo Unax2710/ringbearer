@@ -123,6 +123,7 @@ func fakeChild() {
 			reply(m.ID, map[string]any{})
 		case "crash":
 			os.Exit(3)
+		case "hang": // never replies, as a child that honors notifications/cancelled
 		case "notifications/cancelled":
 			cancelled++
 		case "notifications/initialized":
