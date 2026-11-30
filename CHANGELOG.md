@@ -11,6 +11,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 - Linux and macOS: the default `relay.json`, the log files, `supervisor.pid` and the folders ringbearer creates were readable by every local user, and `relay.json` may hold secrets in `env`. They are now created readable by you only (`0600` files, `0700` folders). Existing files and folders keep their permissions: run `chmod 600` on `relay.json` and the logs to tighten them.
 - Windows: after a supervisor ended without removing its `supervisor.pid`, `ringbearer install` (or `uninstall`) could kill, with its whole process tree, a `ringbearer bridge` started by Claude Desktop that had got the same process id. Only a process that was already running when the pid file was written is now stopped.
 - A server whose `env` sets `PATH` (as entries imported from Claude Desktop often do) now finds its command in that `PATH`, not only in the relay's. Under systemd or launchd, where the relay's `PATH` is short, such a server failed with "executable file not found".
+- A sleeping server (`idleTimeout`) whose definition changed no longer introduces itself to new sessions with the previous server's name, capabilities and instructions: their `initialize` (or `server/discover`) now starts the new command and returns its own answer.
 
 ## [0.4.0] - 2026-11-30
 

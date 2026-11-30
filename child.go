@@ -327,7 +327,7 @@ func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 		return
 	default:
 	}
-	s.initResult = r.Result
+	s.initResult, s.initStale = r.Result, false
 	s.state = "ready"
 	s.lastUsed = time.Now() // a slow start must not eat the idle time of the request that woke it
 	close(ready)
