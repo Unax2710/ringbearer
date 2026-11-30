@@ -34,6 +34,7 @@ type options struct {
 	tokenFile          string
 	tlsCert, tlsKey    string
 	readOnlyConfig     bool
+	syncClaude         bool
 }
 
 // parseArgs splits "<subcommand> [flags]". Bare "[flags]" means run (backward compat).
@@ -67,6 +68,7 @@ func parseArgs(args []string) (cmd string, o options, err error) {
 	fs.StringVar(&o.tlsCert, "tls-cert", "", "TLS certificate file (with -tls-key): serve HTTPS")
 	fs.StringVar(&o.tlsKey, "tls-key", "", "TLS private key file (with -tls-cert)")
 	fs.BoolVar(&o.readOnlyConfig, "read-only-config", false, "forbid adding, editing and removing servers from the dashboard")
+	fs.BoolVar(&o.syncClaude, "sync-claude", false, "mirror disabled servers into Claude Code's deniedMcpServers (user settings.json), so they are hidden in every project")
 	err = fs.Parse(args)
 	if err == nil && fs.NArg() > 0 {
 		fmt.Fprintf(&buf, "unexpected argument %q\n", fs.Arg(0))
@@ -190,6 +192,9 @@ func flagArgs(o options, cfg, logs string) []string {
 	}
 	if o.readOnlyConfig {
 		a = append(a, "-read-only-config")
+	}
+	if o.syncClaude {
+		a = append(a, "-sync-claude")
 	}
 	return a
 }

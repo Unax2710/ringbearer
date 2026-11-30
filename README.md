@@ -274,6 +274,7 @@ Flags of `run`, `install` and `status`:
 | `-allow-host` | none | Extra host name accepted in `Host` and `Origin`, for example the public name behind a reverse proxy. Repeatable. Requires a token. |
 | `-tls-cert`, `-tls-key` | none | Serve HTTPS with this certificate and key (both or neither). The certificate is loaded once at startup. |
 | `-read-only-config` | off | Forbid adding, editing and removing servers from the dashboard. Start, stop, restart and reload still work, and the file can still be edited on disk. |
+| `-sync-claude` | off | Mirror the dashboard's Enable/Disable into Claude Code: a server disabled in the relay gets a `{"serverUrl": "<relay URL>/servers/<name>/mcp"}` entry in `deniedMcpServers` of Claude Code's user `settings.json` (`$CLAUDE_CONFIG_DIR` or `~/.claude`), and enabling it again removes that entry. Claude Code then hides it in every project, as `/mcp` Disable does in one, instead of showing it as failed. Only entries for the servers of `relay.json` are touched; the first change keeps the original as `settings.json.bak`. A server denied this way can only be re-enabled from the dashboard. Uses the URL built from `-addr`, as `connect claude` registers it. |
 | `-supervise` (alias `-watch`) | off | Run a supervisor that restarts the relay within about 1 s if it exits. This is what the autostart runs, on every OS. |
 
 ## Dashboard
