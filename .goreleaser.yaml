@@ -40,6 +40,7 @@ archives:
 
 release:
   prerelease: auto  # v1.2.3-rc1 is published as a pre-release
+  discussion_category_name: Announcements  # watchers get the release notes as a discussion
   footer: |
     [Code signing policy](https://github.com/Unax2710/ringbearer/blob/{{ .Tag }}/CODE_SIGNING_POLICY.md) · [Changelog](https://github.com/Unax2710/ringbearer/blob/{{ .Tag }}/CHANGELOG.md)
 

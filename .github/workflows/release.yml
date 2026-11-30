@@ -7,7 +7,10 @@ jobs:
   goreleaser:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the release and upload its archives
+      contents: write # create the release and upload its archives, push the Scoop branch
+      discussions: write # announce the release in Discussions (release.discussion_category_name)
+      pull-requests: write # open the Scoop manifest PR
+      actions: write # start CI on that PR's branch (workflow_dispatch)
       id-token: write # sign the build provenance attestation (Sigstore)
       attestations: write # store it on GitHub
     steps:
@@ -34,3 +37,7 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/checksums.txt
+      - name: Scoop manifest PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: sh .github/scoop-bump.sh "${GITHUB_REF_NAME#v}" dist/checksums.txt

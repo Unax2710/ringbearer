@@ -181,3 +181,11 @@ jobs:
             # Control: a string that is not in the resource must not match.
             ! has_u16 "NotInTheResource" "$exe" || { echo "has_u16 matches anything"; exit 1; }
           done
+      - name: Scoop manifest bump (what release.yml commits)
+        run: |
+          DRY=1 sh .github/scoop-bump.sh 9.9.9 dist/checksums.txt
+          jq -e '.version == "9.9.9" and (.architecture."64bit".url | endswith("/v9.9.9/ringbearer_9.9.9_windows_amd64.zip"))
+            and (.architecture."64bit".hash | test("^[0-9a-f]{64}$")) and (.architecture.arm64.hash | test("^[0-9a-f]{64}$"))
+            and .bin == "ringbearer.exe" and .autoupdate != null' bucket/ringbearer.json
+          git diff bucket/ringbearer.json
+          git checkout bucket/ringbearer.json
