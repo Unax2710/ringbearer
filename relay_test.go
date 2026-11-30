@@ -1000,6 +1000,7 @@ func TestDisabledStub(t *testing.T) {
 	ctx := context.Background()
 
 	// A session on the running server, with its GET stream: disabling the server tells it to re-list.
+	write(fakeDef(t)) // configRelay's own entry needs ${HOME}, unset on Windows
 	live := newSession(t, base)
 	sctx, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
