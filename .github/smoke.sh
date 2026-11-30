@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install smoke test: runs the real autostart path (systemd user unit on Linux, launchd agent on macOS).
+# Install smoke test: runs the real autostart path (systemd user unit on Linux).
 # Usage: smoke.sh <ringbearer binary>
 set -euo pipefail
 
@@ -18,8 +18,6 @@ debug() {
   if [ "$(uname)" = Linux ]; then
     systemctl --user status ringbearer.service --no-pager -l 2>&1 || true
     journalctl --user -u ringbearer.service --no-pager -n 60 2>&1 || true
-  else
-    launchctl print "gui/$(id -u)/io.github.ringbearer" 2>&1 || true
   fi
   echo "::endgroup::"
 }
@@ -77,7 +75,7 @@ down || fail "a killed relay came back: the service manager restarted a supervis
 wait_for 30 up || fail "/admin/status does not answer after re-install"
 sup=$(sup_pid)
 
-# A killed supervisor is the service manager's job: systemd after RestartSec=5, launchd throttled to once per 10 s.
+# A killed supervisor is the service manager's job: systemd after RestartSec=5.
 # The old relay must go with it, else it keeps the port and /admin/status answers from an orphan.
 relay=$(relay_pid)
 kill -9 "$sup"
@@ -96,7 +94,5 @@ wait_for 15 down || fail "port still open 15 s after uninstall"
 grep -q 'registered: false' "$TMP/status2.txt" || fail "status still reports a registration: $(cat "$TMP/status2.txt")"
 if [ "$(uname)" = Linux ]; then
   ! systemctl --user is-enabled ringbearer.service >/dev/null 2>&1 || fail "unit still enabled"
-else
-  ! launchctl print "gui/$(id -u)/io.github.ringbearer" >/dev/null 2>&1 || fail "launch agent still loaded"
 fi
 echo "smoke OK"

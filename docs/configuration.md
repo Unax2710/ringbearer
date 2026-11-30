@@ -8,7 +8,6 @@
 |---|---|---|
 | Portable layout: a `relay.json` exists next to the executable | that file | `logs/` next to the executable |
 | Otherwise, Linux | `~/.config/ringbearer/relay.json` | `~/.cache/ringbearer/logs` |
-| Otherwise, macOS | `~/Library/Application Support/ringbearer/relay.json` | `~/Library/Caches/ringbearer/logs` |
 | Otherwise, Windows | `%APPDATA%\ringbearer\relay.json` | `%LOCALAPPDATA%\ringbearer\logs` |
 
 On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are honored. `-config` and `-logs` override both. If the default config does not exist, it is created empty (`{"mcpServers":{}}`). An explicit `-config` that does not exist is an error.
@@ -53,7 +52,7 @@ You can also add and edit servers from the [dashboard](#dashboard) (**Add server
 
 **`${VAR}` substitution.** `${NAME}` in `command`, `args` and `env` values is replaced with the variable from the relay's environment, so secrets can stay out of the file. If a variable is missing, that server does not start: the error appears as its last exit in the dashboard and in `relay.log`, and it is retried with a backoff. The other servers are not affected.
 
-When installed as a service on Linux or macOS, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
+When installed as a service on Linux, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
 
 **Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
 
@@ -77,10 +76,10 @@ ringbearer version
 | `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Claude Code and Codex](clients.md#claude-code-and-codex)). |
 | `connect desktop`, `import desktop` | Point Claude Desktop at the relay, and copy its own servers into the relay (see [Claude Desktop](clients.md#claude-desktop)). |
 | `bridge <server>` | stdio to Streamable HTTP bridge to one relay server; what `connect desktop` registers. |
-| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed; before the first stable release, use `-tag` (for example `-tag v0.1.0-rc2`). The downloaded binary is never run before it is in place. Linux and macOS: replace this binary, keeping the previous one as `ringbearer.old`, restart the autostart if it runs this binary, and wait up to 10 s for it to answer; if it does not, it points at `watch.log` and prints how to put `ringbearer.old` back. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands (`cmd /c ...`, for cmd.exe or PowerShell) that finish (end the task, copy the current exe to `ringbearer.old.exe`, move the file, run the task). |
+| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed; before the first stable release, use `-tag` (for example `-tag v0.1.0-rc2`). The downloaded binary is never run before it is in place. Linux: replace this binary, keeping the previous one as `ringbearer.old`, restart the autostart if it runs this binary, and wait up to 10 s for it to answer; if it does not, it points at `watch.log` and prints how to put `ringbearer.old` back. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands (`cmd /c ...`, for cmd.exe or PowerShell) that finish (end the task, copy the current exe to `ringbearer.old.exe`, move the file, run the task). |
 | `version` | Print the version (`-version` and `--version` work too). |
 
-Run `install`, `uninstall` and, on Linux and macOS, `update` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through. The same goes for the commands `update` prints on Windows.
+Run `install`, `uninstall` and, on Linux, `update` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through. The same goes for the commands `update` prints on Windows.
 
 Flags of `run`, `install` and `status`:
 

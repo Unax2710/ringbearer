@@ -17,7 +17,7 @@ On Windows, add `-ldflags "-H windowsgui"` to get the release behavior (no conso
 
 ## Testing
 
-**Testing rule for contributors:** never build or run test binaries on a managed work machine (with an EDR): the tests start, kill and restart processes, which security software reads as malware. Push a branch instead: CI runs everything on disposable GitHub runners (unit tests on three OSes, a real install with the scheduled task, systemd unit and launchd agent, kill and Disable/Enable scenarios, the official MCP SDKs, a release dry run), and uploads the logs as artifacts (`gh run download`). `gh workflow run ci --ref <branch>` runs it again on demand. A work machine only gets published releases.
+**Testing rule for contributors:** never build or run test binaries on a managed work machine (with an EDR): the tests start, kill and restart processes, which security software reads as malware. Push a branch instead: CI runs everything on disposable GitHub runners (unit tests on Linux and Windows, a real install with the scheduled task and systemd unit, kill and Disable/Enable scenarios, the official MCP SDKs, a release dry run), and uploads the logs as artifacts (`gh run download`). `gh workflow run ci --ref <branch>` runs it again on demand. A work machine only gets published releases.
 
 The workflow is [.github/workflows/ci.yml](../.github/workflows/ci.yml); it runs on every push and pull request.
 

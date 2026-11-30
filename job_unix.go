@@ -1,11 +1,9 @@
-//go:build linux || darwin
+//go:build linux
 
 package main
 
 import (
 	"os"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -40,34 +38,4 @@ func (j *job) usage() (uint64, time.Duration) {
 		j.mem, j.cpu = groupUsage(j.p.Pid)
 	}
 	return j.mem, j.cpu
-}
-
-// parsePSTime parses ps TIME: [[dd-]hh:]mm:ss[.cc].
-func parsePSTime(s string) time.Duration {
-	var days float64
-	if d, rest, ok := strings.Cut(s, "-"); ok {
-		days, _ = strconv.ParseFloat(d, 64)
-		s = rest
-	}
-	secs := 0.0
-	for _, part := range strings.Split(s, ":") {
-		v, _ := strconv.ParseFloat(part, 64)
-		secs = secs*60 + v
-	}
-	return time.Duration((days*86400 + secs) * float64(time.Second))
-}
-
-// groupPS sums rss (KB) and time over the `ps -ax -o pgid=,rss=,time=` rows of one group.
-// Filtering in Go avoids relying on the platform-specific meaning of ps -g.
-func groupPS(out string, pgid int) (mem uint64, cpu time.Duration) {
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if len(f) != 3 || f[0] != strconv.Itoa(pgid) {
-			continue
-		}
-		kb, _ := strconv.ParseUint(f[1], 10, 64)
-		mem += kb * 1024
-		cpu += parsePSTime(f[2])
-	}
-	return
 }

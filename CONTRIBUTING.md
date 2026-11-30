@@ -19,7 +19,7 @@ For anything larger than a small fix, open an issue or a discussion first, so we
 
 ## Testing: CI only
 
-Never build or run the tests on a managed work machine (with an EDR, antivirus or other endpoint security): the tests start, kill and restart processes, which security software reads as malware. Push your branch instead: CI runs everything on disposable GitHub runners (unit tests on Linux, macOS and Windows, real installs of the autostart, kill and Disable/Enable scenarios, the official MCP SDK clients, a release dry run) and uploads the logs as artifacts (`gh run download`).
+Never build or run the tests on a managed work machine (with an EDR, antivirus or other endpoint security): the tests start, kill and restart processes, which security software reads as malware. Push your branch instead: CI runs everything on disposable GitHub runners (unit tests on Linux and Windows, real installs of the autostart, kill and Disable/Enable scenarios, the official MCP SDK clients, a release dry run) and uploads the logs as artifacts (`gh run download`).
 
 To run CI again on demand on a branch of this repository:
 

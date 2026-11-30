@@ -112,7 +112,7 @@ func main() {
 		relayFatal(err)
 	}
 	// Servers in relay.json may use relative paths: resolve them against the config folder,
-	// whatever the working directory of the launcher (Task Scheduler, systemd, launchd).
+	// whatever the working directory of the launcher (Task Scheduler, systemd).
 	if err := os.Chdir(filepath.Dir(cfgPath)); err != nil {
 		relayFatal(err)
 	}
@@ -163,8 +163,8 @@ func relayCrashed(err error) bool {
 // minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
 // A relay stopped by another program is not restarted, nor one that can't start (a quarantined exe): bringing
 // back what security software stopped looks like malware fighting it. The supervisor then exits with code 0,
-// which systemd (Restart=on-failure) and launchd (KeepAlive SuccessfulExit=false) leave alone.
-// Linux and macOS: `ringbearer update` replaces the exe, then restarts the service. Windows: it prints the commands
+// which systemd (Restart=on-failure) leaves alone.
+// Linux: `ringbearer update` replaces the exe, then restarts the service. Windows: it prints the commands
 // that end the task, move the new exe in place and start the task again (a running exe can't replace itself).
 func watchRelay(args []string, logDir string) {
 	exe, err := os.Executable()
@@ -188,7 +188,7 @@ func watchRelay(args []string, logDir string) {
 			return
 		}
 		j := attachJob(cmd.Process) // Windows: the Job kills the relay and its servers with the supervisor. Unix: the relay stays in the supervisor's
-		// process group (Ctrl+C / launchd reach it); Linux Pdeathsig kills it; on macOS a kill -9 of the supervisor alone orphans it. Servers: Pdeathsig (Linux) or stdin EOF (macOS).
+		// process group (Ctrl+C reaches it); Linux Pdeathsig kills it. Servers: Pdeathsig (Linux).
 		log.Printf("relay started, pid %d", cmd.Process.Pid)
 		err := cmd.Wait()
 		j.kill()

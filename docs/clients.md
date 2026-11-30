@@ -39,7 +39,7 @@ ringbearer connect desktop   # point Desktop's entries at the relay
 ringbearer connect claude    # and/or: ringbearer connect codex
 ```
 
-Then start Claude Desktop again. The config file is `%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/Library/Application Support/Claude/` on macOS and `~/.config/Claude/` on Linux.
+Then start Claude Desktop again. The config file is `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/.config/Claude/` on Linux.
 
 - `import desktop` adds each stdio entry of the Desktop file whose name `relay.json` does not have yet (same checks, `.bak` and atomic write as the dashboard). It skips `url` entries, entries that are already bridges, and names already in the relay, and says why for each. It never changes the Desktop file. `env` values are copied as they are: move secrets to `${VAR}` afterwards if you prefer. It is refused when the relay runs with `-read-only-config`.
 - `connect desktop` sets `mcpServers.<name>` to `{"command": "<path of ringbearer>", "args": ["bridge", ..., "<name>"]}` for each enabled server, with the relay's `-addr`, `-tls-cert` and `-token-file` when they are not the defaults. The path is that of the installed relay. Other keys and servers are kept, in their order. The file as it was before the first run is kept as `claude_desktop_config.json.bak` (later runs do not replace it). When it replaces a different entry with the same name, it prints that entry's command and its number of arguments (arguments, `env` values and URLs may hold secrets: see the `.bak`).

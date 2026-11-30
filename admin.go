@@ -85,7 +85,7 @@ type serverStatus struct {
 
 // status must never expose serverDef: env may contain secrets.
 func (s *server) status() serverStatus {
-	// usage() may exec ps (macOS): keep it outside s.mu so request routing is not blocked.
+	// usage() may walk /proc (Linux): keep it outside s.mu so request routing is not blocked.
 	s.mu.Lock()
 	j := s.job
 	s.mu.Unlock()

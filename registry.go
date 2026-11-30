@@ -85,7 +85,7 @@ func readConfig(path string) (defs map[string]serverDef, invalid, disabled map[s
 
 // checkDef holds the rules shared by the config file and the dashboard's config API.
 func checkDef(name string, def serverDef) error {
-	// EqualFold: on Windows and macOS, Relay.log is relay.log.
+	// EqualFold: on Windows, Relay.log is relay.log.
 	if strings.EqualFold(name, "relay") {
 		return fmt.Errorf("the name is reserved (/admin/logs/relay is the relay's own log)")
 	}
