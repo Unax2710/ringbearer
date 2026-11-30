@@ -514,3 +514,39 @@ func TestBridgeServerGone(t *testing.T) {
 		t.Fatalf("server back: %v", m)
 	}
 }
+
+// A disabled server: the bridge connects with no tools, stops its GET stream on the stub's 405, and finds the
+// real server once it is enabled again (404 on the stub's session, transparent re-initialize).
+func TestBridgeServerDisabled(t *testing.T) {
+	s, reg, url, _ := serveRelay(t, "127.0.0.1:0")
+	reg.mu.Lock()
+	delete(reg.servers, "fake")
+	reg.disabled = map[string]bool{"fake": true}
+	reg.mu.Unlock()
+	r := startBridge(t, url)
+	r.send(strings.ReplaceAll(initBody, "\n", ""))
+	if m := r.reply(t); string(m["id"]) != "0" || !strings.Contains(string(m["result"]), `"protocolVersion":"2025-06-18"`) {
+		t.Fatalf("initialize: %v", m)
+	}
+	r.send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	r.send(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	if m := r.reply(t); string(m["id"]) != "1" || string(m["result"]) != `{"tools":[]}` {
+		t.Fatalf("tools/list: %v", m)
+	}
+	listening := func() bool {
+		r.b.mu.Lock()
+		defer r.b.mu.Unlock()
+		return r.b.listening
+	}
+	waitFor(t, "the GET loop stops on 405", func() bool { return !listening() })
+
+	reg.mu.Lock()
+	reg.servers["fake"] = s
+	reg.disabled = nil
+	reg.mu.Unlock()
+	r.send(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	if m := r.reply(t); string(m["id"]) != "2" || !strings.Contains(string(m["result"]), `"sleep"`) {
+		t.Fatalf("enabled again: %v", m)
+	}
+	waitFor(t, "the GET loop starts again", listening)
+}

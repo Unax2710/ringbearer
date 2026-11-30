@@ -229,7 +229,7 @@ func saveConfig(reg *registry, edited string, old []byte, top, servers map[strin
 	}
 	// The relay refuses to start on a config it can't read: never put one in place.
 	return replaceFile(reg.cfgPath, old, true, data, func(tmp string) error {
-		if _, invalid, e := readConfig(tmp); e != nil {
+		if _, invalid, _, e := readConfig(tmp); e != nil {
 			return &rejectedErr{e}
 		} else if invalid[edited] {
 			return &rejectedErr{fmt.Errorf("server %s is invalid", edited)}

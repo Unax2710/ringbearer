@@ -36,14 +36,7 @@ var listenable = map[string]string{
 // shortcut: results carry no _meta serverInfo (a SHOULD); add it if a client displays it per result.
 func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method string, params, meta msg) {
 	if str(meta[metaVersion]) != modernVersion {
-		e := msg{"jsonrpc": v2, "error": mustJSON(map[string]any{"code": -32022, "message": "Unsupported protocol version",
-			"data": map[string]any{"supported": supportedVersions, "requested": meta[metaVersion]}})}
-		if m["id"] != nil {
-			e["id"] = m["id"] // a refused notification gets the error without id (spec: Streamable HTTP, Sending Messages)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write(mustJSON(e))
+		refuseVersion(w, m, meta)
 		return
 	}
 	if _, hasID := m["id"]; !hasID || method == "" {
@@ -85,6 +78,18 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 		m["params"] = mustJSON(params)
 		s.request(w, r, sess, m, method, true)
 	}
+}
+
+// refuseVersion answers a request whose _meta asks for a version other than 2026-07-28 (and has no legacy session).
+func refuseVersion(w http.ResponseWriter, m, meta msg) {
+	e := msg{"jsonrpc": v2, "error": mustJSON(map[string]any{"code": -32022, "message": "Unsupported protocol version",
+		"data": map[string]any{"supported": supportedVersions, "requested": meta[metaVersion]}})}
+	if m["id"] != nil {
+		e["id"] = m["id"] // a refused notification gets the error without id (spec: Streamable HTTP, Sending Messages)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	w.Write(mustJSON(e))
 }
 
 // discover answers server/discover from the child's cached initialize result.
@@ -138,7 +143,7 @@ func (s *server) listen(w http.ResponseWriter, r *http.Request, m msg, params ms
 	}()
 	// Registered before the acknowledgement so nothing is lost; what arrives meanwhile waits in the
 	// stream's buffer, behind the acknowledgement written first.
-	s.stream(w, r, sess.stream, "message", mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/subscriptions/acknowledged"),
+	stream(w, r, sess.stream, "message", mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/subscriptions/acknowledged"),
 		"params": mustJSON(msg{"_meta": subMeta(sess.subID), "notifications": mustJSON(acked)})}))
 }
 

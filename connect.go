@@ -57,7 +57,7 @@ func loadRelayInfo() (relayInfo, error) {
 	if err != nil {
 		return relayInfo{}, err
 	}
-	defs, _, err := readConfig(cfg)
+	defs, _, _, err := readConfig(cfg)
 	if err != nil {
 		return relayInfo{}, err
 	}
