@@ -26,6 +26,6 @@ The workflow is [.github/workflows/ci.yml](../.github/workflows/ci.yml); it runs
 1. Add the version's section to [CHANGELOG.md](../CHANGELOG.md), with its link at the bottom.
 2. Push a `vX.Y.Z` tag. The [release workflow](../.github/workflows/release.yml) runs the tests and builds every archive with [GoReleaser](https://goreleaser.com) ([.goreleaser.yaml](../.goreleaser.yaml)) from the tagged commit, without manual steps. A tag such as `v1.2.3-rc1` is published as a pre-release.
 3. Every archive is listed with its SHA-256 in the release's `checksums.txt`, and every archive and `checksums.txt` gets a GitHub artifact attestation (Sigstore build provenance).
-4. Scoop: in a follow-up commit, update [bucket/ringbearer.json](../bucket/ringbearer.json) with the new `version`, the two archive URLs (windows amd64 and arm64) and their SHA-256 hashes, taken from that release's `checksums.txt`.
+4. Scoop: `release.yml` opens a PR that points [bucket/ringbearer.json](../bucket/ringbearer.json) at the new version (archive URLs and SHA-256 hashes from that release's `checksums.txt`, script `.github/scoop-bump.sh`) and starts CI on it; merge it once green. Pre-releases are skipped. The release notes are also posted in Discussions (Announcements).
 
 Who can approve releases and signing: [code signing policy](../CODE_SIGNING_POLICY.md).

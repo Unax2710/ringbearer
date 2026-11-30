@@ -15,7 +15,7 @@ Only an approver can approve a signing request. Every signing request is for a r
 - The program has no third-party Go dependencies. The Windows version information (product name and version) is generated at build time by a pinned build tool; it is not part of the program.
 - Every archive is listed with its SHA-256 in the release's `checksums.txt`.
 - From v0.1.0 on, every archive and `checksums.txt` has a GitHub artifact attestation (Sigstore build provenance) created by the release workflow; check it with `gh attestation verify <file> --repo Unax2710/ringbearer`.
-- Packaging after a release: the Scoop manifest [bucket/ringbearer.json](bucket/ringbearer.json) gets the new version, archive URLs and SHA-256 hashes (from that release's `checksums.txt`) in a follow-up commit.
+- Packaging after a release: the Scoop manifest [bucket/ringbearer.json](bucket/ringbearer.json) gets the new version, archive URLs and SHA-256 hashes (from that release's `checksums.txt`) in a PR that `release.yml` opens (`.github/scoop-bump.sh`).
 
 ## Privacy
 

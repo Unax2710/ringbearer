@@ -4,6 +4,7 @@
 [![release](https://img.shields.io/github/v/release/Unax2710/ringbearer)](https://github.com/Unax2710/ringbearer/releases/latest)
 [![license](https://img.shields.io/github/license/Unax2710/ringbearer)](LICENSE)
 [![go version](https://img.shields.io/github/go-mod/go-version/Unax2710/ringbearer)](https://github.com/Unax2710/ringbearer/blob/main/go.mod)
+[![go reference](https://pkg.go.dev/badge/github.com/Unax2710/ringbearer.svg)](https://pkg.go.dev/github.com/Unax2710/ringbearer)
 
 **One MCP to rule them all.** A small relay that runs one shared copy of each of your stdio MCP servers and serves it to every client session over Streamable HTTP.
 
