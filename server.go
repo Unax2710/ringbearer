@@ -68,6 +68,10 @@ type server struct {
 	def  serverDef
 	log  io.Writer
 
+	// Cap of the restart backoff, set before supervise starts. A field, not a constant: a test reaches the cap
+	// without a minute of crashes, and without racing the supervisors other tests left behind (a package variable).
+	maxBackoff time.Duration
+
 	wmu sync.Mutex // serializes writes to the child's stdin
 
 	mu         sync.Mutex
@@ -109,7 +113,7 @@ type server struct {
 
 func newServer(name string, def serverDef, logw io.Writer) *server {
 	s := &server{
-		name: name, def: def, log: logw,
+		name: name, def: def, log: logw, maxBackoff: time.Minute,
 		ready: make(chan struct{}), paramsSet: make(chan struct{}), wake: make(chan struct{}, 1), gone: make(chan struct{}),
 		pending: map[int64]*pending{}, sessions: map[string]*session{}, listeners: map[*session]bool{}, calls: map[string]int64{}, clients: map[string]clientCount{},
 		listCache: map[string]json.RawMessage{}, state: "starting",
