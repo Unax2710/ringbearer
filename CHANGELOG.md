@@ -6,7 +6,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ### Changed
 
-- A server disabled in `relay.json` (`"enabled": false`) now answers on `/servers/<name>/mcp` as an MCP server with no tools, instead of 404. Codex, VS Code, Cursor and Claude Desktop (through `ringbearer bridge`) show it connected and empty instead of failed, and nothing of it reaches the model. A name not in `relay.json` still answers 404; the legacy `/sse` endpoint of a disabled server too. Part of #27.
+- A server disabled in `relay.json` (`"enabled": false`) now answers on `/servers/<name>/mcp` as an MCP server with no tools, instead of 404. Codex, VS Code, Cursor and Claude Desktop (through `ringbearer bridge`) show it connected and empty instead of failed, and nothing of it reaches the model. Disabling a running server sends its clients a list_changed, so they re-list and get nothing. After enabling it again, reconnect the server in the client (`/mcp` in Claude Code) or restart the client to get its tools back. A name not in `relay.json` still answers 404; the legacy `/sse` endpoint of a disabled server too. Part of #27.
 
 ## [0.2.0] - 2026-11-30
 

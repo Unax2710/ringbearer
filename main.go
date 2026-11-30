@@ -340,6 +340,13 @@ func (g *registry) apply() error {
 			continue
 		}
 		if _, ok := defs[name]; !ok {
+			if disabled[name] {
+				// Its sessions now reach the stub: they re-list and get empty lists, instead of calling tools that are gone.
+				s.mu.Lock()
+				init := s.initResult
+				s.mu.Unlock()
+				s.broadcastListChanged(init)
+			}
 			s.event("removed from config")
 			s.stop()
 			delete(g.servers, name)

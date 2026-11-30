@@ -997,8 +997,47 @@ func TestDisabledStub(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(map[string]any{"command": "x", "enabled": false})
 	ctx := context.Background()
+
+	// A session on the running server, with its GET stream: disabling the server tells it to re-list.
+	live := newSession(t, base)
+	sctx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	events := make(chan string, 8)
+	req, _ := http.NewRequestWithContext(sctx, "GET", base+"/servers/fake/mcp", nil)
+	req.Header.Set("Mcp-Session-Id", live)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET: %v %v", err, resp)
+	}
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if d, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				events <- d
+			}
+		}
+	}()
+	write(map[string]any{"command": "x", "enabled": false})
+	select {
+	case e := <-events:
+		if !strings.Contains(e, "notifications/tools/list_changed") {
+			t.Fatalf("unexpected event: %s", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("list_changed not received when the server was disabled")
+	}
+	if msgs, _ := post(t, base, live, `{"jsonrpc":"2.0","id":"re","method":"tools/list"}`); len(msgs) != 1 || string(msgs[0]["result"]) != `{"tools":[]}` {
+		t.Fatalf("tools/list after disable: %v", msgs)
+	}
+
+	// Known legacy versions are echoed, anything else gets 2025-11-25.
+	for asked, want := range map[string]string{"2024-11-05": "2024-11-05", "2099-01-01": "2025-11-25", "2026-07-28": "2025-11-25"} {
+		msgs, _ := post(t, base, "", strings.Replace(initBody, "2025-06-18", asked, 1))
+		if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), `"protocolVersion":"`+want+`"`) {
+			t.Fatalf("initialize %s: %s expected, got %v", asked, want, msgs)
+		}
+	}
 
 	// Legacy 2025-06-18 client: its version echoed, tools only, no instructions, a session id.
 	msgs, sess := post(t, base, "", initBody)
@@ -1012,7 +1051,7 @@ func TestDisabledStub(t *testing.T) {
 		len(got.Capabilities) != 1 || got.Capabilities["tools"] == nil || got.ServerInfo.Name != "fake" || got.Instructions != nil {
 		t.Fatalf("initialize: session %q, %v", sess, msgs)
 	}
-	req := newPost(ctx, base, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	req = newPost(ctx, base, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	req.Header.Set("Mcp-Session-Id", sess)
 	if _, resp := send(t, req); resp == nil || resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("notification: %v", resp)
