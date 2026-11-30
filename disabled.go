@@ -28,7 +28,7 @@ func serveDisabled(w http.ResponseWriter, r *http.Request, name string) {
 	var params, meta msg
 	json.Unmarshal(m["params"], &params)
 	json.Unmarshal(params["_meta"], &meta)
-	info := mustJSON(map[string]string{"name": name, "version": version})
+	info := json.RawMessage(mustJSON(map[string]string{"name": name, "version": version})) // RawMessage: a []byte in a map[string]any would be base64
 	if method == "initialize" {
 		// A server with no tools is the same in every legacy version: the client's own is echoed.
 		ver := str(params["protocolVersion"])
