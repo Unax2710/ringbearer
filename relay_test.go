@@ -851,7 +851,7 @@ func TestReadConfigRejects(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "relay.json")
 	os.WriteFile(cfg, []byte(`{"mcpServers":{"relay":{"command":"x"},"bad":{"command":"x","idleTimeout":"15 minutes"},
 		"neg":{"command":"x","idleTimeout":"-1m"},"tiny":{"command":"x","idleTimeout":"1ns"},"ok":{"command":"x","idleTimeout":"15m"},"off":{"command":"x","idleTimeout":"0"}}}`), 0o644)
-	defs, invalid, err := readConfig(cfg)
+	defs, invalid, _, err := readConfig(cfg)
 	var names []string
 	for n := range defs {
 		names = append(names, n)
@@ -981,5 +981,90 @@ func TestRelayRestartBackoff(t *testing.T) {
 		if d := r.delay(0); i >= 10 && d != time.Minute {
 			t.Fatalf("delay %s after many exits", d)
 		}
+	}
+}
+
+// A server disabled in relay.json answers as an MCP server with no tools, to legacy and modern clients alike;
+// a name not in relay.json stays a 404; enabled again, the real server takes over.
+func TestDisabledStub(t *testing.T) {
+	base, cfg, reg := configRelay(t, false)
+	write := func(fake any) {
+		t.Helper()
+		if err := os.WriteFile(cfg, mustJSON(map[string]any{"mcpServers": map[string]any{"fake": fake}}), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(map[string]any{"command": "x", "enabled": false})
+	ctx := context.Background()
+
+	// Legacy 2025-06-18 client: its version echoed, tools only, no instructions, a session id.
+	msgs, sess := post(t, base, "", initBody)
+	var got struct {
+		ProtocolVersion string
+		Capabilities    map[string]json.RawMessage
+		ServerInfo      struct{ Name string }
+		Instructions    *string
+	}
+	if len(msgs) != 1 || json.Unmarshal(msgs[0]["result"], &got) != nil || sess == "" || got.ProtocolVersion != "2025-06-18" ||
+		len(got.Capabilities) != 1 || got.Capabilities["tools"] == nil || got.ServerInfo.Name != "fake" || got.Instructions != nil {
+		t.Fatalf("initialize: session %q, %v", sess, msgs)
+	}
+	req := newPost(ctx, base, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	req.Header.Set("Mcp-Session-Id", sess)
+	if _, resp := send(t, req); resp == nil || resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("notification: %v", resp)
+	}
+	if msgs, _ := post(t, base, sess, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); len(msgs) != 1 || string(msgs[0]["result"]) != `{"tools":[]}` {
+		t.Fatalf("tools/list: %v", msgs)
+	}
+	if msgs, _ := post(t, base, sess, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":0}}}`); len(msgs) != 1 ||
+		!strings.Contains(string(msgs[0]["error"]), "-32601") || !strings.Contains(string(msgs[0]["error"]), "disabled") {
+		t.Fatalf("tools/call: %v", msgs)
+	}
+	for method, want := range map[string]int{"GET": http.StatusMethodNotAllowed, "DELETE": http.StatusOK} {
+		req, _ := http.NewRequest(method, base+"/servers/fake/mcp", nil)
+		req.Header.Set("Mcp-Session-Id", sess)
+		if _, resp := send(t, req); resp == nil || resp.StatusCode != want {
+			t.Fatalf("%s: %d expected, got %v", method, want, resp)
+		}
+	}
+
+	// Modern 2026-07-28 client: discover, then an empty tools/list with the 2026-07-28 result fields.
+	msgs, _ = send(t, newModernPost(ctx, base, modernBody(`"d"`, "server/discover", "")))
+	var d struct {
+		SupportedVersions []string
+		Capabilities      map[string]json.RawMessage
+		Meta              map[string]struct{ Name string } `json:"_meta"`
+		Instructions      *string
+	}
+	if len(msgs) != 1 || json.Unmarshal(msgs[0]["result"], &d) != nil || !slices.Equal(d.SupportedVersions, []string{"2026-07-28"}) ||
+		len(d.Capabilities) != 1 || d.Meta["io.modelcontextprotocol/serverInfo"].Name != "fake" || d.Instructions != nil {
+		t.Fatalf("discover: %v", msgs)
+	}
+	msgs, _ = send(t, newModernPost(ctx, base, modernBody("3", "tools/list", "")))
+	for _, want := range []string{`"tools":[]`, `"resultType":"complete"`, `"ttlMs":0`} {
+		if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), want) {
+			t.Fatalf("modern tools/list without %s: %v", want, msgs)
+		}
+	}
+
+	req, _ = http.NewRequest("POST", base+"/servers/nope/mcp", strings.NewReader(initBody))
+	req.Header.Set("Content-Type", "application/json")
+	if _, resp := send(t, req); resp == nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown server: 404 expected, got %v", resp)
+	}
+
+	// Enabled again: the stub's session is unknown to the real server (404, the client re-initializes).
+	write(fakeDef(t))
+	req = newPost(ctx, base, `{"jsonrpc":"2.0","id":4,"method":"tools/list"}`)
+	req.Header.Set("Mcp-Session-Id", sess)
+	if _, resp := send(t, req); resp == nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("stub session after enable: 404 expected, got %v", resp)
+	}
+	if msgs, _ := post(t, base, newSession(t, base), `{"jsonrpc":"2.0","id":5,"method":"tools/list"}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), `"sleep"`) {
+		t.Fatalf("real tools/list: %v", msgs)
 	}
 }

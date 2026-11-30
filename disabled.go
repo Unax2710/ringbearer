@@ -1,0 +1,81 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+// serveDisabled answers /servers/<name>/mcp for a server that relay.json keeps with "enabled": false: a valid MCP
+// server with no tools, so a client shows it connected and empty instead of failed, and nothing of it reaches the
+// model. No child and no session table: any Mcp-Session-Id is accepted, so a client connected before the server
+// was disabled keeps going. Once enabled again, the real server answers 404 to the stub's session id and the
+// client opens a new session, as after a relay restart.
+func serveDisabled(w http.ResponseWriter, r *http.Request, name string) {
+	switch r.Method {
+	case http.MethodPost:
+	case http.MethodDelete:
+		w.WriteHeader(http.StatusOK)
+		return
+	default: // GET included: no stream to offer, which the spec answers with 405
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	m := readMsg(w, r)
+	if m == nil {
+		return
+	}
+	method := str(m["method"])
+	var params, meta msg
+	json.Unmarshal(m["params"], &params)
+	json.Unmarshal(params["_meta"], &meta)
+	info := mustJSON(map[string]string{"name": name, "version": version})
+	if method == "initialize" {
+		// A server with no tools is the same in every legacy version: the client's own is echoed.
+		ver := str(params["protocolVersion"])
+		if ver == "" || ver == modernVersion {
+			ver = "2025-11-25"
+		}
+		// The session id is what makes a client re-initialize once the server is enabled again (404 on it).
+		w.Header().Set("Mcp-Session-Id", newSessionID())
+		writeJSON(w, msg{"jsonrpc": v2, "id": m["id"], "result": mustJSON(map[string]any{"protocolVersion": ver,
+			"capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": info})})
+		return
+	}
+	// Same split as post: 2026-07-28 in _meta, or another version there without a session.
+	modern := meta[metaVersion] != nil && (str(meta[metaVersion]) == modernVersion || r.Header.Get("Mcp-Session-Id") == "")
+	if modern && str(meta[metaVersion]) != modernVersion {
+		refuseVersion(w, m, meta)
+		return
+	}
+	if _, hasID := m["id"]; !hasID || method == "" {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	var result json.RawMessage
+	switch method {
+	case "server/discover":
+		result = mustJSON(msg{"resultType": json.RawMessage(`"complete"`), "supportedVersions": mustJSON([]string{modernVersion}),
+			"capabilities": json.RawMessage(`{"tools":{}}`), "_meta": mustJSON(msg{"io.modelcontextprotocol/serverInfo": info}),
+			"ttlMs": json.RawMessage("0"), "cacheScope": json.RawMessage(`"private"`)})
+	case "subscriptions/listen":
+		// Acknowledged with nothing honored (a disabled server never changes), then held open until the client leaves.
+		// shortcut: being enabled again is not signalled on this stream; the client sees the tools on its next
+		// tools/list (ttlMs 0). Send a tools list_changed on reload if a modern client keeps an empty list.
+		stream(w, r, nil, "message", mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/subscriptions/acknowledged"),
+			"params": mustJSON(msg{"_meta": subMeta(m["id"]), "notifications": json.RawMessage("{}")})}))
+		return
+	case "ping":
+		result = json.RawMessage("{}")
+	case "tools/list":
+		result = json.RawMessage(`{"tools":[]}`)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(errorMsg(m["id"], -32601, "server "+name+" is disabled in ringbearer"))
+		return
+	}
+	resp := msg{"jsonrpc": v2, "id": m["id"], "result": result}
+	if modern {
+		modernResult(resp, method)
+	}
+	writeJSON(w, resp)
+}

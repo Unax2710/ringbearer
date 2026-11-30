@@ -62,7 +62,7 @@ type bridge struct {
 	init      []byte                        // the client's initialize, replayed when the relay lost the session
 	inflight  map[string]context.CancelFunc // by JSON-RPC id
 	listening bool                          // the GET stream loop runs
-	gone      bool                          // the relay answered 404 to initialize: server removed or disabled
+	gone      bool                          // the relay answered 404 to initialize: server removed
 
 	reinitMu sync.Mutex
 }
@@ -277,7 +277,7 @@ func (b *bridge) post(ctx context.Context, body []byte, sid string) (*http.Respo
 	return b.client.Do(req)
 }
 
-var errGone = errors.New("this server is not in the relay's config (removed or disabled)")
+var errGone = errors.New("this server is not in the relay's config (removed)")
 
 // roundTrip posts a message. Only when it provably did not reach the server (connection refused, or 404 on a
 // session the relay forgot after a restart) is it sent again: after a transparent re-initialize, or with a
@@ -456,6 +456,8 @@ func (b *bridge) listenLoop() {
 				messages(resp, b.write)
 			case http.StatusNotFound:
 				gone = b.reinit(sid) == errGone // otherwise the relay restarted while Desktop was idle
+			case http.StatusMethodNotAllowed:
+				gone = true // no stream offered (a disabled server): the re-initialize after it is enabled starts it again
 			}
 			resp.Body.Close()
 			if gone {
