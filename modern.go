@@ -144,7 +144,7 @@ func (s *server) listen(w http.ResponseWriter, r *http.Request, m msg, params ms
 	// Registered before the acknowledgement so nothing is lost; what arrives meanwhile waits in the
 	// stream's buffer, behind the acknowledgement written first.
 	stream(w, r, sess.stream, "message", mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/subscriptions/acknowledged"),
-		"params": mustJSON(msg{"_meta": subMeta(sess.subID), "notifications": mustJSON(acked)})}))
+		"params": mustJSON(msg{"_meta": subMeta(sess.subID), "notifications": mustJSON(acked)})}), s.flusher(sess))
 }
 
 func subMeta(id json.RawMessage) json.RawMessage {

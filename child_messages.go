@@ -176,9 +176,32 @@ func (s *server) toStreamLocked(sess *session, data []byte) {
 		n["params"] = mustJSON(msg{"_meta": subMeta(sess.subID)})
 		data = mustJSON(n)
 	}
+	s.flushHeldLocked(sess) // before data: a held list_changed must not lose the free slot to a newer message
 	select {
 	case sess.stream <- data:
 	default:
+		var n struct{ Method string }
+		json.Unmarshal(data, &n)
+		if strings.HasSuffix(n.Method, "/list_changed") {
+			// Dropped, it would leave the client with a stale list until its next reconnect.
+			if sess.held == nil {
+				sess.held = map[string][]byte{}
+			}
+			sess.held[n.Method] = data
+			return
+		}
 		s.logf("a session's stream is full, notification dropped")
+	}
+}
+
+// flushHeldLocked sends the held list_changed notifications the session's stream has room for.
+func (s *server) flushHeldLocked(sess *session) {
+	for method, data := range sess.held {
+		select {
+		case sess.stream <- data:
+			delete(sess.held, method)
+		default:
+			return
+		}
 	}
 }

@@ -400,6 +400,7 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 	ch := make(chan []byte, 64)
 	s.mu.Lock()
 	sess.stream = ch
+	s.flushHeldLocked(sess)
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -409,11 +410,21 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 		sess.lastSeen = time.Now()
 		s.mu.Unlock()
 	}()
-	stream(w, r, ch, "", nil)
+	stream(w, r, ch, "", nil, s.flusher(sess))
+}
+
+// flusher returns stream's freed callback for sess: its held list_changed notifications go first.
+func (s *server) flusher(sess *session) func() {
+	return func() {
+		s.mu.Lock()
+		s.flushHeldLocked(sess)
+		s.mu.Unlock()
+	}
 }
 
 // stream writes an SSE stream: first as a firstEvent event (if any), then what arrives on ch, until the client leaves.
-func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte) {
+// freed, if not nil, is called each time an event leaves ch.
+func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte, freed func()) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -427,6 +438,9 @@ func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent s
 		select {
 		case d := <-ch:
 			writeEvent(w, d)
+			if freed != nil {
+				freed()
+			}
 		case <-keep.C:
 			io.WriteString(w, ": keepalive\n\n")
 			flush(w)
