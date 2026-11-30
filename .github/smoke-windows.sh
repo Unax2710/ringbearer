@@ -18,6 +18,9 @@ BIN=$DIR/ringbearer.exe
 LOGS=$DIR/logs
 CFG=$DIR/relay.json
 RUNKEY='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+# -sync-claude writes Claude Code's user settings: on this disposable runner, the real ~/.claude of the task's user.
+CLAUDE_DIR=$(cygpath -m "$USERPROFILE")/.claude
+mkdir -p "$CLAUDE_DIR"
 
 debug() {
   echo "::group::debug"
@@ -28,7 +31,7 @@ debug() {
   tasklist /FI "IMAGENAME eq ringbearer.exe" 2>&1 || true
   echo "::endgroup::"
 }
-trap 'rc=$?; [ $rc -eq 0 ] || debug; "$BIN" uninstall >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || debug; [ -z "${SMOKE_ARTIFACTS:-}" ] || cp -R "$LOGS" "$CLAUDE_DIR/settings.json" "$SMOKE_ARTIFACTS/" 2>/dev/null || true; "$BIN" uninstall >/dev/null 2>&1 || true; exit $rc' EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # wait_for <seconds> <command...>: retries the command once a second.
@@ -50,7 +53,7 @@ JSON
 # Migration: the Run value of an older version must go away.
 reg add "$RUNKEY" /v ringbearer /t REG_SZ /d '"C:\nowhere\ringbearer.exe" run --supervise' /f >/dev/null
 
-"$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS"
+"$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS" -sync-claude
 wait_for 30 up || fail "/admin/status does not answer after install"
 ! reg query "$RUNKEY" /v ringbearer >/dev/null 2>&1 || fail "the old Run value is still there"
 schtasks /Query /TN ringbearer >/dev/null || fail "no scheduled task"
@@ -64,12 +67,34 @@ code=$(curl -sS -m 20 -o "$TMP/init.json" -w '%{http_code}' -X POST "$URL/server
 [ "$code" = 200 ] || fail "initialize returned HTTP $code: $(cat "$TMP/init.json")"
 grep -q '"smoke"' "$TMP/init.json" || fail "unexpected initialize reply: $(cat "$TMP/init.json")"
 
-# The internal supervisor restarts a killed relay.
+# Dashboard Disable/Enable is mirrored into Claude Code's deniedMcpServers (-sync-claude).
+put_smoke() {
+  curl -fsS -m 20 -o /dev/null -X PUT "$URL/admin/config/servers/smoke" -H 'Content-Type: application/json' -H 'X-Ringbearer: 1' \
+    -d "{\"command\":\"$PY\",\"args\":[\"$SERVER\"],\"enabled\":$1}"
+}
+denied() { grep -qF "$URL/servers/smoke/mcp" "$CLAUDE_DIR/settings.json" 2>/dev/null; }
+allowed() { ! denied; }
+put_smoke false || fail "dashboard: disable failed"
+wait_for 10 denied || fail "disabling did not add the deny entry: $(cat "$CLAUDE_DIR/settings.json" 2>&1)"
+put_smoke true || fail "dashboard: enable failed"
+wait_for 10 allowed || fail "enabling did not remove the deny entry: $(cat "$CLAUDE_DIR/settings.json")"
+
+# A relay killed by another program is not restarted (an EDR's kill must not be fought): its supervisor exits.
+# A crash is restarted: covered by TestRelayCrashed.
 relay=$(relay_pid)
 [ -n "$relay" ] || fail "relay pid not found in watch.log"
 taskkill /F /PID "$relay" >/dev/null
-restarted() { local n; n=$(relay_pid); [ -n "$n" ] && [ "$n" != "$relay" ] && up; }
-wait_for 15 restarted || fail "relay not restarted by the supervisor within 15 s"
+wait_for 15 down || fail "the relay still answers after being killed"
+wait_for 15 noprocs || fail "the supervisor did not exit after its relay was killed: $(procs) process(es)"
+grep -q 'stopped by another program' "$LOGS/watch.log" || fail "watch.log does not say why the relay stopped"
+[ ! -e "$LOGS/supervisor.pid" ] || fail "supervisor.pid left behind"
+sleep 10
+down || fail "a killed relay came back"
+
+# Back with install, as README says.
+"$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS"
+wait_for 30 up || fail "/admin/status does not answer after re-install"
+sup=$(sup_pid)
 
 "$BIN" status | tee "$TMP/status.txt"
 grep -q 'registered: true (scheduled task ringbearer)' "$TMP/status.txt" || fail "status does not report the task"

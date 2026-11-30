@@ -78,21 +78,23 @@ The install scripts only copy the binary: the next steps are separate commands.
 ringbearer install
 ```
 
-This registers ringbearer for the **current user** and starts it right away. On every OS, the service runs a built-in supervisor (`run --supervise`), which starts the relay and restarts it within about 1 s if it exits:
+This registers ringbearer for the **current user** and starts it right away. On every OS, the service runs a built-in supervisor (`run --supervise`), which starts the relay and restarts it within about 1 s if it crashes:
 
 | OS | Mechanism | Restart if the supervisor itself exits |
 |---|---|---|
 | Linux | systemd user unit `~/.config/systemd/user/ringbearer.service` | `Restart=on-failure` after 5 s, at most 5 times in 5 min |
-| macOS | LaunchAgent `~/Library/LaunchAgents/io.github.ringbearer.plist` | `KeepAlive` (launchd waits at least 10 s between starts) |
+| macOS | LaunchAgent `~/Library/LaunchAgents/io.github.ringbearer.plist` | `KeepAlive` on a failed exit (launchd waits at least 10 s between starts) |
 | Windows | Scheduled task `ringbearer` (Task Scheduler, current user, at logon) | not before the next logon or `ringbearer install` |
 
 `install` prints the dashboard URL and the config and log paths, then checks that the relay answers.
 
 On Windows, the supervisor is started by Task Scheduler, not by the terminal that ran `install`, so closing that terminal does not stop it. If the supervisor itself is killed, nothing restarts it: it comes back at the next logon, or right away with `ringbearer install`. `ringbearer status` says when the task is disabled.
 
-On every OS, a relay that keeps exiting (three times or more in a row, whatever the reason, including a kill by security software) is restarted after a growing delay, up to 1 min, instead of every second; `watch.log` says so ("relay exited N times in a row, next attempt in X"). Five minutes up starts the count over.
+**Crash or stop:** the supervisor restarts the relay only when it stopped by itself: a crash, or its own error such as a port already taken (exit codes 2 and 3). When another program stops it (Task Manager, `taskkill`, `kill`, security software), the relay is not restarted: fighting a kill by security software is what gets a program quarantined. The supervisor then writes "relay stopped by another program: not restarted" in `watch.log` and exits with code 0, which systemd and launchd leave alone. It is the same when the relay can no longer start (exe deleted or quarantined). To bring it back: sign out and in, or run `ringbearer install` again with the same flags.
 
-**Corporate machines:** security software (EDR, antivirus) may flag or quarantine a program that starts at logon, unsigned ones more so. Ask your IT team to allow `ringbearer.exe` before installing it, and prefer the manual install from the release archive (see step 1); signed builds are planned.
+A relay that keeps crashing (three times or more in a row, for example a config error at startup) is restarted after a growing delay, up to 1 min, instead of every second; `watch.log` says so ("relay exited N times in a row, next attempt in X"). Five minutes up starts the count over.
+
+**Corporate machines:** security software (EDR, antivirus) may flag or quarantine a program that starts at logon, unsigned ones more so. Prefer the manual install from the release archive (see step 1) to building it on that machine, and check its attestation; ringbearer never restarts a relay that another program stopped. If you can, ask your IT team to allow `ringbearer.exe`.
 
 - Re-running `install` replaces the registered flags: pass the full set each time (a flag left out goes back to its default).
 - Headless Linux: `loginctl enable-linger $USER` so it starts without a login session. No systemd (some WSL setups, containers): run `ringbearer run --supervise` from your session startup.
@@ -275,7 +277,7 @@ Flags of `run`, `install` and `status`:
 | `-tls-cert`, `-tls-key` | none | Serve HTTPS with this certificate and key (both or neither). The certificate is loaded once at startup. |
 | `-read-only-config` | off | Forbid adding, editing and removing servers from the dashboard. Start, stop, restart and reload still work, and the file can still be edited on disk. |
 | `-sync-claude` | off | Mirror the dashboard's Enable/Disable into Claude Code: a server disabled in the relay gets a `{"serverUrl": "<relay URL>/servers/<name>/mcp"}` entry in `deniedMcpServers` of Claude Code's user `settings.json` (`$CLAUDE_CONFIG_DIR` or `~/.claude`), and enabling it again removes that entry. Claude Code then hides it in every project, as `/mcp` Disable does in one, instead of showing it as failed. Only entries for the servers of `relay.json` are touched; the first change keeps the original as `settings.json.bak`. A server denied this way can only be re-enabled from the dashboard. Removing a disabled server, or dropping the flag, leaves its entry: delete it by hand. A failed write (Claude Code saving the file at the same moment, a file held open) is retried every 2 s. Uses the URL built from `-addr`, as `connect claude` registers it. |
-| `-supervise` (alias `-watch`) | off | Run a supervisor that restarts the relay within about 1 s if it exits. This is what the autostart runs, on every OS. |
+| `-supervise` (alias `-watch`) | off | Run a supervisor that restarts the relay within about 1 s if it crashes, not if another program stops it. This is what the autostart runs, on every OS. |
 
 ## Dashboard
 
@@ -418,6 +420,8 @@ go vet ./... && go test ./...
 ```
 
 On Windows, add `-ldflags "-H windowsgui"` to get the release behavior (no console window at logon; command output still goes to the terminal you run it from). Release builds also set the version with `-X main.version=<version>`; other builds report `dev`.
+
+**Testing rule for contributors:** never build or run test binaries on a managed work machine (with an EDR): the tests start, kill and restart processes, which security software reads as malware. Push a branch instead: CI runs everything on disposable GitHub runners (unit tests on three OSes, a real install with the scheduled task, systemd unit and launchd agent, kill and Disable/Enable scenarios, the official MCP SDKs, a release dry run), and uploads the logs as artifacts (`gh run download`). `gh workflow run ci --ref <branch>` runs it again on demand. A work machine only gets published releases.
 
 ## License
 

@@ -23,7 +23,7 @@ debug() {
   fi
   echo "::endgroup::"
 }
-trap 'rc=$?; [ $rc -eq 0 ] || debug; "$BIN" uninstall >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || debug; [ -z "${SMOKE_ARTIFACTS:-}" ] || cp -R "$LOGS" "$SMOKE_ARTIFACTS/" 2>/dev/null || true; "$BIN" uninstall >/dev/null 2>&1 || true; exit $rc' EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # wait_for <seconds> <command...>: retries the command once a second.
@@ -57,15 +57,25 @@ code=$(curl -sS -m 20 -o "$TMP/init.json" -w '%{http_code}' -X POST "$URL/server
 [ "$code" = 200 ] || fail "initialize returned HTTP $code: $(cat "$TMP/init.json")"
 grep -q '"smoke"' "$TMP/init.json" || fail "unexpected initialize reply: $(cat "$TMP/init.json")"
 
-# The service runs the supervisor, which restarts a killed relay itself (same backoff as on Windows).
+# A relay killed by another program is not restarted (an EDR's kill must not be fought): the supervisor exits
+# with code 0, which the service manager leaves alone. A crash is restarted: covered by TestRelayCrashed.
 sup=$(sup_pid)
 [ -n "$sup" ] || fail "no supervisor.pid in $LOGS"
 relay=$(relay_pid)
 [ -n "$relay" ] || fail "relay pid not found in watch.log"
 kill -9 "$relay"
-restarted() { local n; n=$(relay_pid); [ -n "$n" ] && [ "$n" != "$relay" ] && up; }
-wait_for 15 restarted || fail "relay not restarted by the supervisor within 15 s"
-[ "$(sup_pid)" = "$sup" ] && kill -0 "$sup" || fail "supervisor $sup replaced by $(sup_pid): the service manager restarted it, not the supervisor the relay"
+wait_for 15 down || fail "the relay still answers after being killed"
+sup_gone() { ! kill -0 "$sup" 2>/dev/null; }
+wait_for 15 sup_gone || fail "supervisor $sup did not exit after its relay was killed"
+grep -q 'stopped by another program' "$LOGS/watch.log" || fail "watch.log does not say why the relay stopped"
+sleep 15
+down || fail "a killed relay came back: the service manager restarted a supervisor that exited with code 0"
+[ -z "$(procs)" ] || fail "processes left after the relay was killed: $(procs)"
+
+# Back with install, as README says.
+"$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS"
+wait_for 30 up || fail "/admin/status does not answer after re-install"
+sup=$(sup_pid)
 
 # A killed supervisor is the service manager's job: systemd after RestartSec=5, launchd throttled to once per 10 s.
 # The old relay must go with it, else it keeps the port and /admin/status answers from an orphan.

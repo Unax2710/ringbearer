@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +23,15 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("RELAY_FAKE_CHILD") == "1" {
 		fakeChild()
+		return
+	}
+	switch os.Getenv("RINGBEARER_TEST_EXIT") { // how a relay can end, for TestRelayCrashed
+	case "panic":
+		panic("test crash")
+	case "fatal":
+		relayFatal("test fatal")
+	case "sleep":
+		time.Sleep(time.Minute)
 		return
 	}
 	if os.Getenv("RINGBEARER_TEST_MAIN") == "1" {
@@ -919,6 +929,34 @@ func TestIdleNewSessionsStayAsleep(t *testing.T) {
 	asleep("modern tools/list", msgs, `"sleep"`)
 	msgs, _ = send(t, newModernPost(context.Background(), base, modernBody("4", "ping", "")))
 	asleep("modern ping", msgs, `"resultType":"complete"`)
+}
+
+// The supervisor restarts a relay that crashed or stopped on its own error, never one another program killed.
+func TestRelayCrashed(t *testing.T) {
+	run := func(mode string, kill bool) error {
+		cmd := exec.Command(os.Args[0])
+		cmd.Env = append(os.Environ(), "RINGBEARER_TEST_EXIT="+mode)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if kill {
+			time.Sleep(200 * time.Millisecond)
+			cmd.Process.Kill() // TerminateProcess (code 1) on Windows, SIGKILL on Unix
+		}
+		return cmd.Wait()
+	}
+	for _, c := range []struct {
+		mode string
+		kill bool
+		want bool
+	}{{"panic", false, true}, {"fatal", false, true}, {"sleep", true, false}} {
+		if err := run(c.mode, c.kill); relayCrashed(err) != c.want {
+			t.Errorf("%s (killed %v): %s, restart %v, want %v", c.mode, c.kill, exitText(err), !c.want, c.want)
+		}
+	}
+	if relayCrashed(nil) {
+		t.Error("exit code 0 restarted")
+	}
 }
 
 func TestRelayRestartBackoff(t *testing.T) {
