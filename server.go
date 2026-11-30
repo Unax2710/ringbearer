@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -812,6 +813,16 @@ func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte,
 	result := s.initResult
 	s.calls["initialize"]++
 	s.mu.Unlock()
+	// The child is pinned to one version (sharedParams): a client of another known revision gets its own back, or it
+	// may disconnect. Their messages are a subset of the child's, and old clients ignore the fields they don't know.
+	if slices.Contains(legacyVersions, asked.ProtocolVersion) {
+		var res msg
+		json.Unmarshal(result, &res)
+		if res != nil { // initialize refuses a non-object result, but a nil map here would panic the whole relay
+			res["protocolVersion"] = mustJSON(asked.ProtocolVersion)
+			result = mustJSON(res)
+		}
+	}
 	s.logf("new session, requested protocol %s", asked.ProtocolVersion)
 	s.record(sess, r, m, "initialize", start, "ok", 0)
 	return mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": result}), true
