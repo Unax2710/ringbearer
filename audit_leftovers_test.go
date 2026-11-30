@@ -68,9 +68,10 @@ func TestRemoveClosesStreams(t *testing.T) {
 	}
 }
 
-// Lot 1 review leftover (c): a second GET on the same Streamable HTTP session must not take the first one's
-// notifications away: it is refused with 409, and the first stream keeps receiving.
-func TestSecondGetStreamRefused(t *testing.T) {
+// A second GET on the same Streamable HTTP session replaces the first one: the first stream ends instead of
+// staying open with nothing to receive, and the session's notifications go to the second one. Refusing it
+// would lock out a client back from a connection that died without a FIN.
+func TestNewerGetStreamReplacesOlder(t *testing.T) {
 	_, base := newTestServer(t)
 	a := newSession(t, base)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -89,19 +90,28 @@ func TestSecondGetStreamRefused(t *testing.T) {
 	if first.StatusCode != http.StatusOK {
 		t.Fatalf("first GET: %d", first.StatusCode)
 	}
+	firstEnded := make(chan struct{})
+	go func() {
+		io.Copy(io.Discard, first.Body)
+		close(firstEnded)
+	}()
+	second := get()
+	if second.StatusCode != http.StatusOK {
+		t.Fatalf("second GET on the same session: 200 expected, got %d", second.StatusCode)
+	}
 	events := make(chan string, 8)
 	go func() {
-		sc := bufio.NewScanner(first.Body)
+		sc := bufio.NewScanner(second.Body)
 		for sc.Scan() {
 			if d, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
 				events <- d
 			}
 		}
 	}()
-	second := get()
-	second.Body.Close()
-	if second.StatusCode != http.StatusConflict {
-		t.Fatalf("second GET on the same session: 409 expected, got %d", second.StatusCode)
+	select {
+	case <-firstEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the replaced GET stream is still open 5 s later")
 	}
 
 	post(t, base, a, `{"jsonrpc":"2.0","id":1,"method":"notify"}`)
@@ -112,7 +122,7 @@ func TestSecondGetStreamRefused(t *testing.T) {
 				return
 			}
 		case <-timeout:
-			t.Fatal("the first GET stream no longer receives the session's notifications")
+			t.Fatal("the newer GET stream does not receive the session's notifications")
 		}
 	}
 }

@@ -15,7 +15,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 - A slow client whose notification stream is full no longer loses a `tools/list_changed` (or `prompts`, `resources`) that comes after a burst of log messages: it is kept and sent as soon as the stream has room, so the client does not keep a stale list. Other notifications are still dropped in that case.
 - The relay's answer to a request from a server (a `ping`) can no longer reach a restarted instance of that server, which could take it for the answer to one of its own requests.
 - Removing a server from the config now closes its open notification streams (Streamable HTTP GET, legacy SSE, 2026-07-28 `subscriptions/listen`): their clients reconnect and learn the server is gone, instead of staying attached to it until they disconnect.
-- Streamable HTTP: a second GET stream on a session that already has one is refused with 409 Conflict. It used to take over the first one's notifications, and once it ended, the first stream still open received nothing.
+- Streamable HTTP: a second GET stream on a session now replaces the first one, which ends. The first stream used to stay open but receive nothing once the second one had ended.
 
 ## [0.4.0] - 2026-11-30
 

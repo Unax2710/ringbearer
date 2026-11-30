@@ -54,6 +54,9 @@ type session struct {
 	running           int             // requests being served, under server.mu
 	// Streamable HTTP session: last request or GET stream end, under server.mu; see expireSessions.
 	lastSeen time.Time
+
+	// Closed when a newer GET stream replaces the open one, which then ends. Under server.mu.
+	streamEnd chan struct{}
 }
 
 // sessionTTL is how long an unused Streamable HTTP session is kept. Generous: a purged client only

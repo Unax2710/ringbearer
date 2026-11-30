@@ -397,19 +397,16 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown session", http.StatusNotFound)
 		return
 	}
-	ch := make(chan []byte, 64)
+	ch, end := make(chan []byte, 64), make(chan struct{})
 	s.mu.Lock()
-	busy := sess.stream != nil
-	if !busy {
-		sess.stream = ch
-		s.flushHeldLocked(sess)
+	// The newest GET wins and the older one ends: refusing it would lock out a client back from a
+	// connection that died without a FIN (sleep, Wi-Fi change) until TCP notices.
+	if sess.stream != nil {
+		close(sess.streamEnd)
 	}
+	sess.stream, sess.streamEnd = ch, end
+	s.flushHeldLocked(sess)
 	s.mu.Unlock()
-	if busy {
-		// One stream per session, as the TypeScript SDK: a second one would take the first one's notifications away.
-		http.Error(w, "a GET stream is already open for this session", http.StatusConflict)
-		return
-	}
 	defer func() {
 		s.mu.Lock()
 		if sess.stream == ch {
@@ -418,7 +415,17 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 		sess.lastSeen = time.Now()
 		s.mu.Unlock()
 	}()
-	stream(w, r, ch, "", nil, s.flusher(sess), s.gone)
+	stop := make(chan struct{})
+	go func() {
+		select {
+		case <-s.gone:
+		case <-end:
+		case <-r.Context().Done():
+			return
+		}
+		close(stop)
+	}()
+	stream(w, r, ch, "", nil, s.flusher(sess), stop)
 }
 
 // flusher returns stream's freed callback for sess: its held list_changed notifications go first.
@@ -456,6 +463,9 @@ func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent s
 			return
 		case <-gone:
 			// Queued first: a server disabled in the config has just told its sessions that its lists changed.
+			if freed != nil {
+				freed() // a list_changed held back by a full stream goes too
+			}
 			for {
 				select {
 				case d := <-ch:
