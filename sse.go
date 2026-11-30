@@ -94,9 +94,11 @@ func (s *server) sseInitialize(out http.ResponseWriter, r *http.Request, m msg, 
 		var resp, result msg
 		json.Unmarshal(reply, &resp)
 		json.Unmarshal(resp["result"], &result)
-		result["protocolVersion"] = mustJSON(asked.ProtocolVersion)
-		resp["result"] = mustJSON(result)
-		reply = mustJSON(resp)
+		if result != nil { // not an object: writing into the nil map would panic the whole relay
+			result["protocolVersion"] = mustJSON(asked.ProtocolVersion)
+			resp["result"] = mustJSON(result)
+			reply = mustJSON(resp)
+		}
 	}
 	out.Write(reply)
 }
