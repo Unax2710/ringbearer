@@ -742,6 +742,7 @@ func (s *server) expireSessions() {
 	for id, sess := range s.sessions {
 		if sess.sse == nil && sess.stream == nil && sess.running == 0 && time.Since(sess.lastSeen) > sessionTTL {
 			delete(s.sessions, id)
+			s.logf("Streamable HTTP session expired after %s unused: its client gets 404 and initializes again", sessionTTL)
 		}
 	}
 }
