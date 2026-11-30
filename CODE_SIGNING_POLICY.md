@@ -1,6 +1,6 @@
 # Code signing policy
 
-Windows code signing through [SignPath Foundation](https://signpath.org) (free code signing for open source projects) is **pending**: the application has not been accepted yet, so no release is signed today. Until then, see [Verifying downloads and code signing](README.md#verifying-downloads-and-code-signing) for how to check a download.
+Windows code signing through [SignPath Foundation](https://signpath.org) (free code signing for open source projects) is **pending**: the application has not been accepted yet, so no release is signed today. Until then, see [Verifying downloads and code signing](docs/security-model.md#verifying-downloads-and-code-signing) for how to check a download.
 
 ## Team roles
 

@@ -1,0 +1,149 @@
+# Configuration
+
+`relay.json`, the commands and flags, the dashboard, and how to save RAM. Back to the [README](../README.md).
+
+## Where the files are
+
+| | Config | Logs |
+|---|---|---|
+| Portable layout: a `relay.json` exists next to the executable | that file | `logs/` next to the executable |
+| Otherwise, Linux | `~/.config/ringbearer/relay.json` | `~/.cache/ringbearer/logs` |
+| Otherwise, macOS | `~/Library/Application Support/ringbearer/relay.json` | `~/Library/Caches/ringbearer/logs` |
+| Otherwise, Windows | `%APPDATA%\ringbearer\relay.json` | `%LOCALAPPDATA%\ringbearer\logs` |
+
+On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are honored. `-config` and `-logs` override both. If the default config does not exist, it is created empty (`{"mcpServers":{}}`). An explicit `-config` that does not exist is an error.
+
+In the logs folder: `relay.log` (the relay), `<name>.log` (each server's stderr), `watch.log` (the supervisor, `run --supervise`, on any OS) and `supervisor.pid`. Log files roll over at 5 MB, and one previous file is kept as `.1`.
+
+## Format
+
+The `mcpServers` format of Claude Desktop and mcp-proxy. Only command-based (stdio) servers are supported: an entry with only a `url` has nothing to run.
+
+You can also add and edit servers from the [dashboard](#dashboard) (**Add server**). The relay picks up changes within a few seconds.
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/projects"],
+      "env": { "NODE_OPTIONS": "--max-old-space-size=128" },
+      "idleTimeout": "15m"
+    },
+    "fetch": {
+      "command": "uvx",
+      "args": ["mcp-server-fetch"]
+    },
+    "old-experiment": {
+      "command": "node",
+      "args": ["./tools/experiment.js"],
+      "enabled": false
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `command` | Program to run. Relative paths are resolved against the folder of `relay.json`. |
+| `args` | Arguments, as a list. |
+| `env` | Variables added to the relay's own environment for this server. |
+| `enabled` | `false` keeps the entry without running it. Its URL `/servers/<name>/mcp` then answers as an MCP server with no tools and no instructions, so clients show it connected and empty instead of failed, and nothing of it reaches the model. A name that is not in `relay.json` at all answers 404. Default `true`. |
+| `idleTimeout` | A Go duration such as `"15m"` or `"1h30m"` (at least `1s`): start on first use, stop after that long without requests. Absent or `"0"`: always running. See [Saving RAM](#saving-ram). |
+
+**`${VAR}` substitution.** `${NAME}` in `command`, `args` and `env` values is replaced with the variable from the relay's environment, so secrets can stay out of the file. If a variable is missing, that server does not start: the error appears as its last exit in the dashboard and in `relay.log`, and it is retried with a backoff. The other servers are not affected.
+
+When installed as a service on Linux or macOS, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
+
+**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (an `idleTimeout` that is not a duration of at least `1s`, or the reserved name `relay` in any case) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+
+## Commands and flags
+
+```
+ringbearer [run|install|uninstall|status] [flags]
+ringbearer connect claude|codex|desktop [-only a,b] [-remove] [-dry-run]
+ringbearer import desktop
+ringbearer bridge [-addr host:port] [-tls-cert file] [-token-file file | -token-env VAR] <server>
+ringbearer update [-tag vX.Y.Z]
+ringbearer version
+```
+
+| Command | What it does |
+|---|---|
+| `run` (or no command) | Run the relay in the foreground. |
+| `install` | Register the autostart for the current user with the given flags, start it, and wait until it answers. |
+| `uninstall` | Stop the relay and remove the autostart. Config, logs and the binary stay. |
+| `status` | Show whether the autostart is registered, the registered command line, whether the relay answers, and the config and log paths. Exits non-zero if not registered or not running. |
+| `connect claude\|codex` | Register the servers in Claude Code or Codex (see [Claude Code and Codex](clients.md#claude-code-and-codex)). |
+| `connect desktop`, `import desktop` | Point Claude Desktop at the relay, and copy its own servers into the relay (see [Claude Desktop](clients.md#claude-desktop)). |
+| `bridge <server>` | stdio to Streamable HTTP bridge to one relay server; what `connect desktop` registers. |
+| `update` | Download the latest stable release from GitHub (or the release `-tag vX.Y.Z`, pre-releases included), check it against the release's `checksums.txt`. Without `-tag`, only a release newer than this binary is installed; before the first stable release, use `-tag` (for example `-tag v0.1.0-rc2`). The downloaded binary is never run before it is in place. Linux and macOS: replace this binary, keeping the previous one as `ringbearer.old`, restart the autostart if it runs this binary, and wait up to 10 s for it to answer; if it does not, it points at `watch.log` and prints how to put `ringbearer.old` back. Windows: a running program cannot replace itself, so it leaves the checked `ringbearer.new.exe` next to `ringbearer.exe` and prints the commands (`cmd /c ...`, for cmd.exe or PowerShell) that finish (end the task, copy the current exe to `ringbearer.old.exe`, move the file, run the task). |
+| `version` | Print the version (`-version` and `--version` work too). |
+
+Run `install`, `uninstall` and, on Linux and macOS, `update` from an ordinary terminal, not from a process the relay started (for example a shell MCP server): they stop the relay, and that process with it, halfway through. The same goes for the commands `update` prints on Windows.
+
+Flags of `run`, `install` and `status`:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-addr` | `127.0.0.1:8802` | Listen address. Anything other than loopback requires a token. |
+| `-config` | see [Where the files are](#where-the-files-are) | Config file. |
+| `-logs` | see [Where the files are](#where-the-files-are) | Log folder. |
+| `-token-file` | none | File holding the access token (must be `chmod 600` on Unix). Every request except the dashboard page then needs `Authorization: Bearer <token>`. Required by `install` when the relay is reachable beyond this machine. |
+| `-token-env` | `RINGBEARER_TOKEN` | Environment variable holding the token, for ad-hoc runs. Without `-token-file`, the relay always reads this variable, so a set `RINGBEARER_TOKEN` turns the token on. The variable is removed from the servers' environment. Exclusive with `-token-file`. |
+| `-allow-host` | none | Extra host name accepted in `Host` and `Origin`, for example the public name behind a reverse proxy. Repeatable. Requires a token. |
+| `-tls-cert`, `-tls-key` | none | Serve HTTPS with this certificate and key (both or neither). The certificate is loaded once at startup. |
+| `-read-only-config` | off | Forbid adding, editing and removing servers from the dashboard. Start, stop, restart and reload still work, and the file can still be edited on disk. |
+| `-sync-claude` | off | Mirror the dashboard's Enable/Disable into Claude Code: a server disabled in the relay gets a `{"serverUrl": "<relay URL>/servers/<name>/mcp"}` entry in `deniedMcpServers` of Claude Code's user `settings.json` (`$CLAUDE_CONFIG_DIR` or `~/.claude`), and enabling it again removes that entry. Claude Code then hides it in every project, as `/mcp` Disable does in one, instead of listing it as connected with no tools. Only entries for the servers of `relay.json` are touched; the first change keeps the original as `settings.json.bak`. A server denied this way can only be re-enabled from the dashboard. Removing a disabled server, or dropping the flag, leaves its entry: delete it by hand. A failed write (Claude Code saving the file at the same moment, a file held open) is retried every 2 s. Uses the URL built from `-addr`, as `connect claude` registers it. |
+| `-supervise` (alias `-watch`) | off | Run a supervisor that restarts the relay within about 1 s if it crashes, not if another program stops it. This is what the autostart runs, on every OS. |
+
+## Dashboard
+
+Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
+
+- **Header**: health, relay uptime, relay RAM, total RAM (the relay plus every running MCP server; memory pages shared between processes are counted once per process, so it is slightly overestimated), total sessions, and buttons for **Connect a client**, **Relay log**, **Reload config** and **Add server**.
+- **One card per server**: state (running, idle, starting, crashed, stopped), sessions, requests in flight, calls, restarts, uptime, and RAM and CPU of the server's whole process tree with a 5-minute history. Buttons: **Restart**, **Stop**, **Start**.
+- **Details panel** (click a server name): its MCP endpoint URL with a copy button, the last exit, calls per method, and a live tail of its log.
+- **Activity**: who calls what, live. Each request shows its time, client (Claude Code, Codex, ... with a stable color), server, tool, prompt or resource, duration and status (`ok`, `error <code>`, `tool error`, `cancelled`). Filter by client and by server; a summary gives calls, errors and share per client since the relay started. The client is the `clientInfo` name the client sends (through the bridge too, which passes on the real client's `initialize`), else its `User-Agent`. Arguments and results are never recorded, and a resource URI loses its user info and query. The relay keeps the last 500 calls in memory only (`GET /admin/calls?since=<seq>`), and per-client counters per server in `/admin/status`.
+- **Connect a client**: the configuration snippet or command for each client, with this relay's real URLs (see [Works with](clients.md#works-with)).
+- **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Names added from the dashboard are 1 to 64 characters among `A-Z a-z 0-9 . _ -` (starting with a letter or digit) and unique regardless of case; `relay` is reserved.
+- **Saving** rewrites `relay.json` atomically, keeps the previous version as `relay.json.bak`, and refuses a file the relay could not load. Keys come out sorted, and keys the dashboard does not know are kept. On Unix, both files are `0600` after an edit. A `relay.json` that is a symlink stays one: the target is replaced, and the `.bak` goes next to the target.
+- **Secrets in the form**: `command` and `args` are returned in clear, so put secrets in `env` as `${VAR}` references. An environment value is shown only if it is exactly one `${VAR}`; any other value is never sent back by the API: it shows as `•••• (unchanged)` and is kept if you leave it empty. This hides values from casual viewing, but it is not a barrier against someone who can edit the config (they can change the command). The real barrier is the access checks: a token when the relay is exposed, and `-read-only-config` if you want the dashboard to stay read-only.
+
+**With a token**, the page loads without it (it contains no data) and asks for it: press **Enter token** and paste it. It is kept in that browser tab only (`sessionStorage`). A link ending in `#token=<token>` also works and is removed from the address bar right away, but the token may still end up in your browser or shell history, so pasting it is the better habit.
+
+## Saving RAM
+
+### Idle servers
+
+Set `idleTimeout` on a server (for example `"15m"`):
+
+- It does not start with the relay. The first request that needs it starts it.
+- It stops once no request has arrived for that long and none is in flight. Open client sessions and streams do not keep it alive: the relay keeps them, and the next request starts a fresh child initialized with the same parameters.
+- While it sleeps, the relay answers from memory without waking it:
+  - new sessions (`initialize`, and `server/discover` for 2026-07-28 clients), from the cached `initialize` result;
+  - un-paginated `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list` and `skills/list`, from the child's last answer;
+  - pings.
+
+  So opening a new Claude Code or Codex session does not wake every sleeping server.
+- **What wakes it**: any other request (a tool call, a resource read, a prompt, a paginated list or a list it has never answered), and **Start** in the dashboard. These caches live in memory only: right after the relay starts, the first session still starts each server once. A list cache is dropped when the server sends a `list_changed` notification, when it crashes or is restarted, and when its definition changes.
+- When a server wakes up (or restarts), connected clients get `list_changed` notifications for its tools, prompts and resources, so they re-list in case anything changed.
+
+**Stateful servers:** a server that keeps state in memory between calls (an open browser, a "plan then apply" workflow, an in-memory cache) loses it at each idle stop. Leave `idleTimeout` off for those.
+
+### Per-server runtime limits
+
+Many servers run on Node.js, Python or .NET, whose default heap sizes are generous. You can cap them per server through `env`. These are tips, not guarantees: how much a server really needs depends on the server, and too low a cap makes it crash (it is then restarted, see the dashboard's restart count).
+
+```json
+"filesystem": {
+  "command": "npx",
+  "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/projects"],
+  "env": { "NODE_OPTIONS": "--max-old-space-size=128" }
+}
+```
+
+- Node.js: `NODE_OPTIONS=--max-old-space-size=<MB>`.
+- .NET: `DOTNET_GCHeapHardLimit=<bytes, in hexadecimal>` (for example `0x10000000` for 256 MB).
+
+The dashboard's RAM column (whole process tree) tells you which servers are worth tuning.

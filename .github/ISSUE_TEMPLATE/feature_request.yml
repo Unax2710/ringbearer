@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a change or a new capability.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open-ended ideas and questions fit better in Discussions. Please check the FAQ (docs/faq.md) first: some limits are by design.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: "What you are trying to do, and what gets in the way today."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: "The behaviour you have in mind. Flags, config fields or dashboard changes are welcome as a sketch."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      placeholder: "OS, ringbearer version, MCP clients"

@@ -91,7 +91,7 @@ grep -q 'stopped by another program' "$LOGS/watch.log" || fail "watch.log does n
 sleep 10
 down || fail "a killed relay came back"
 
-# Back with install, as README says.
+# Back with install, as docs/install.md says.
 "$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS"
 wait_for 30 up || fail "/admin/status does not answer after re-install"
 sup=$(sup_pid)
@@ -104,7 +104,7 @@ grep -qF "ring bearer é & x" "$TMP/status.txt" || fail "status lost the folder 
 taskkill /F /PID "$sup" >/dev/null
 wait_for 15 down || fail "the relay still answers after its supervisor was killed"
 sleep 20
-down || fail "a killed supervisor came back: README says it does not"
+down || fail "a killed supervisor came back: docs/install.md says it does not"
 
 # install twice: exactly one supervisor and one relay afterwards.
 "$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS"
