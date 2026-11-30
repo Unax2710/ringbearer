@@ -7,18 +7,22 @@ import (
 )
 
 // Protocol revision 2026-07-28 ("modern": no initialize, no session, the version travels in each request's _meta).
-// Children stay legacy (initialized once in 2025-11-25): a child's era is fixed by its first message, and a modern
+// Children stay legacy (initialized once in pinnedVersion): a child's era is fixed by its first message, and a modern
 // child would lose the legacy clients. The relay translates up for modern clients instead.
 const (
 	modernVersion = "2026-07-28"
+	pinnedVersion = "2025-11-25" // the one legacy version every child is initialized in (sharedParams)
 	metaVersion   = "io.modelcontextprotocol/protocolVersion"
 	metaCaps      = "io.modelcontextprotocol/clientCapabilities"
 	metaInfo      = "io.modelcontextprotocol/clientInfo"
 )
 
+// legacyVersions are the revisions a client can initialize in: a known one is echoed back to it.
+var legacyVersions = []string{"2024-11-05", "2025-03-26", "2025-06-18", pinnedVersion}
+
 // supportedVersions is the UnsupportedProtocolVersionError list. The legacy versions are only reachable
 // through initialize, not by sending them in _meta.
-var supportedVersions = []string{modernVersion, "2025-11-25", "2025-06-18"}
+var supportedVersions = []string{modernVersion, pinnedVersion, "2025-06-18"}
 
 // listenable maps the subscriptions/listen filter fields the relay honors to their notification.
 var listenable = map[string]string{
@@ -55,7 +59,7 @@ func (s *server) modern(w http.ResponseWriter, r *http.Request, m msg, method st
 	if info == nil {
 		info = json.RawMessage(`{"name":"ringbearer","version":"0"}`) // required by a legacy initialize
 	}
-	s.setInitParams(mustJSON(msg{"capabilities": caps, "clientInfo": info}), "2026-07-28 request "+method)
+	s.setInitParams(mustJSON(msg{"capabilities": caps, "clientInfo": info}), modernVersion+" request "+method)
 	switch method {
 	case "server/discover":
 		s.discover(w, r, m, sess)

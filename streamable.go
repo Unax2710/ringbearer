@@ -211,7 +211,7 @@ func sharedParams(raw json.RawMessage) json.RawMessage {
 	// accept, instead of the first client's version.
 	// 2026-07-28 clients are translated up by the relay (see modern): the child stays in legacy mode.
 	// shortcut: pinned version; make it configurable if a child requires a newer legacy version.
-	params["protocolVersion"] = json.RawMessage(`"2025-11-25"`)
+	params["protocolVersion"] = mustJSON(pinnedVersion)
 	return mustJSON(params)
 }
 
@@ -262,12 +262,10 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 	}
 	sse := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	if sse {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.WriteHeader(http.StatusOK)
+		startSSE(w)
 		flush(w)
 	}
-	keep := time.NewTicker(20 * time.Second) // keeps long requests alive (run_select up to 300 s)
+	keep := time.NewTicker(keepaliveEvery) // keeps long requests alive (run_select up to 300 s)
 	defer keep.Stop()
 	for {
 		select {
@@ -296,8 +294,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			}
 		case <-keep.C:
 			if sse {
-				io.WriteString(w, ": keepalive\n\n")
-				flush(w)
+				keepalive(w)
 			}
 		case <-r.Context().Done():
 			s.record(sess, r, m, method, start, "cancelled", 0)
@@ -440,14 +437,12 @@ func (s *server) flusher(sess *session) func() {
 // stream writes an SSE stream: first as a firstEvent event (if any), then what arrives on ch, until the client leaves.
 // freed, if not nil, is called each time an event leaves ch. Once gone is closed, it sends what ch holds and ends.
 func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent string, first []byte, freed func(), gone <-chan struct{}) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.WriteHeader(http.StatusOK)
+	startSSE(w)
 	if first != nil {
 		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", firstEvent, first)
 	}
 	flush(w)
-	keep := time.NewTicker(20 * time.Second)
+	keep := time.NewTicker(keepaliveEvery)
 	defer keep.Stop()
 	for {
 		select {
@@ -457,8 +452,7 @@ func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent s
 				freed()
 			}
 		case <-keep.C:
-			io.WriteString(w, ": keepalive\n\n")
-			flush(w)
+			keepalive(w)
 		case <-r.Context().Done():
 			return
 		case <-gone:

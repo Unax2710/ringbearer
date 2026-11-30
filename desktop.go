@@ -56,7 +56,7 @@ func editDesktop(w io.Writer, ri relayInfo, remove, dry bool) error {
 		return err
 	}
 	// Claude Desktop passes only a few of its own environment variables to its servers: a token must come from a file.
-	if !remove && ri.tokenEnv != "" && !contains(ri.bridge, "-token-file") {
+	if !remove && ri.tokenEnv != "" && !slices.Contains(ri.bridge, "-token-file") {
 		return errors.New("the relay takes its token from an environment variable, which Claude Desktop does not pass on to its servers.\n" +
 			"Install the relay with -token-file <path> (the bridge then reads the same file), then run connect desktop again")
 	}
@@ -240,16 +240,6 @@ func importCmd(args []string) int {
 	return 0
 }
 
-// taken: names must differ by more than case (log files would collide on Windows), as in the config API.
-func taken(servers map[string]json.RawMessage, name string) bool {
-	for n := range servers {
-		if strings.EqualFold(n, name) {
-			return true
-		}
-	}
-	return false
-}
-
 // importDesktop adds to the relay config each stdio server of the Desktop file whose name it does not have.
 // The Desktop file is not modified. Same checks, .bak and atomic write as the dashboard's config API.
 func importDesktop(w io.Writer, deskPath, cfgPath string) error {
@@ -273,7 +263,7 @@ func importDesktop(w io.Writer, deskPath, cfgPath string) error {
 		switch {
 		case json.Unmarshal(desk[n], &e) != nil:
 			reason = "not a server definition"
-		case taken(servers, n):
+		case caseTwin(servers, n) != "":
 			reason = "already in the relay config"
 		case isBridge(e.Command, e.Args):
 			reason = "already a ringbearer bridge"

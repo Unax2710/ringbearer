@@ -181,6 +181,21 @@ func writeEvent(w http.ResponseWriter, data []byte) {
 	flush(w)
 }
 
+// startSSE sends the headers of an event stream.
+func startSSE(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+}
+
+// keepaliveEvery spaces the comments that keep an idle event stream from timing out.
+const keepaliveEvery = 20 * time.Second
+
+func keepalive(w http.ResponseWriter) {
+	io.WriteString(w, ": keepalive\n\n")
+	flush(w)
+}
+
 func flush(w http.ResponseWriter) {
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()

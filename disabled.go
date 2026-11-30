@@ -6,8 +6,6 @@ import (
 	"slices"
 )
 
-var legacyVersions = []string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
-
 // emptyLists: a server that was running when it got disabled told its sessions that its lists changed (apply);
 // they re-list whatever it had, and get nothing.
 var emptyLists = map[string]json.RawMessage{"tools/list": json.RawMessage(`{"tools":[]}`), "prompts/list": json.RawMessage(`{"prompts":[]}`),
@@ -43,7 +41,7 @@ func serveDisabled(w http.ResponseWriter, r *http.Request, name string) {
 		// the version the shared children are pinned to (sharedParams).
 		ver := str(params["protocolVersion"])
 		if !slices.Contains(legacyVersions, ver) {
-			ver = "2025-11-25"
+			ver = pinnedVersion
 		}
 		// The session id is what makes a client re-initialize once the server is enabled again (404 on it).
 		w.Header().Set("Mcp-Session-Id", newSessionID())
