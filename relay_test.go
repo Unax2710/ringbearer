@@ -126,19 +126,19 @@ func fakeChild() {
 			os.Exit(3)
 		case "hang": // never replies, as a child that honors notifications/cancelled
 
-		// r1 stops reading stdin until the RELAY_FAKE_GATE file exists, then pings the relay (unless params.ping
+		// gated stops reading stdin until the RELAY_FAKE_GATE file exists, then pings the relay (unless params.ping
 		// is false) and replies 1 MB.
-		case "r1":
+		case "gated":
 			for gate := os.Getenv("RELAY_FAKE_GATE"); ; time.Sleep(10 * time.Millisecond) {
 				if _, err := os.Stat(gate); err == nil {
 					break
 				}
 			}
 			if string(m.Params["ping"]) != "false" {
-				send(map[string]any{"jsonrpc": "2.0", "id": "r1-ping", "method": "ping"})
+				send(map[string]any{"jsonrpc": "2.0", "id": "gated-ping", "method": "ping"})
 			}
 			reply(m.ID, map[string]any{"pad": strings.Repeat("x", 1<<20)})
-		case "": // the relay's reply to r1's ping
+		case "": // the relay's reply to gated's ping
 		case "notifications/cancelled":
 			cancelled++
 		case "notifications/initialized":
