@@ -144,10 +144,10 @@ func ensureConfig(path string, isDefault bool) error {
 	if !isDefault {
 		return fmt.Errorf("config %s does not exist", path)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte("{\"mcpServers\":{}}\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("{\"mcpServers\":{}}\n"), 0o600); err != nil {
 		return err
 	}
 	log.Printf("created empty config %s", path)
@@ -158,7 +158,7 @@ func ensureConfig(path string, isDefault bool) error {
 func pidFile(logs string) string { return filepath.Join(logs, "supervisor.pid") }
 
 func writePID(logs string) error {
-	return os.WriteFile(pidFile(logs), []byte(strconv.Itoa(os.Getpid())), 0o644)
+	return os.WriteFile(pidFile(logs), []byte(strconv.Itoa(os.Getpid())), 0o600)
 }
 
 // logsFromArgs returns the logs dir of a registered command, which is where its supervisor.pid is.
@@ -208,7 +208,7 @@ func installCmd(o options, cfg, logs string, isDefaultCfg bool) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(logs, 0o755); err != nil {
+	if err := os.MkdirAll(logs, 0o700); err != nil {
 		return err
 	}
 	if err := ensureConfig(cfg, isDefaultCfg); err != nil {

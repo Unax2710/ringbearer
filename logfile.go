@@ -31,7 +31,7 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 		os.Rename(r.path, r.path+".1")
 	}
 	if r.f == nil {
-		f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
 			return 0, err
 		}

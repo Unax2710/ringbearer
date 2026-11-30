@@ -88,7 +88,7 @@ func main() {
 	case "status":
 		os.Exit(statusCmd(o))
 	}
-	if err := os.MkdirAll(logDir, 0o755); err != nil {
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		relayFatal(err)
 	}
 	if o.supervise {
