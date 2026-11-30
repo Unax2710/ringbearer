@@ -127,6 +127,9 @@ func main() {
 		log.Fatal(noTokenErr(o.addr))
 	}
 	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now(), readOnlyConfig: o.readOnlyConfig}
+	if o.syncClaude {
+		reg.claude = &claudeSync{base: baseURL(o), cfgPath: cfgPath}
+	}
 	if err := reg.reload(); err != nil {
 		log.Fatal(err)
 	}
@@ -200,8 +203,9 @@ func (r *relayRestart) delay(up time.Duration) time.Duration {
 type registry struct {
 	cfgPath, logDir string
 	started         time.Time
-	readOnlyConfig  bool       // -read-only-config: the dashboard can't add, edit or remove servers
-	cfgMu           sync.Mutex // serializes the dashboard's writes to the config file
+	readOnlyConfig  bool        // -read-only-config: the dashboard can't add, edit or remove servers
+	claude          *claudeSync // -sync-claude; nil when off
+	cfgMu           sync.Mutex  // serializes the dashboard's writes to the config file
 
 	mu      sync.RWMutex
 	servers map[string]*server
@@ -269,9 +273,19 @@ func checkDef(name string, def serverDef) error {
 	return nil
 }
 
-// reload applies the config: only added, removed or modified servers are touched.
-// An unreadable config (e.g. file being saved) changes nothing.
+// reload applies the config, then mirrors its disabled servers into Claude Code (-sync-claude),
+// outside the registry lock: every MCP request takes it, and the sync writes a file.
 func (g *registry) reload() error {
+	err := g.apply()
+	if err == nil && g.claude != nil {
+		g.claude.set()
+	}
+	return err
+}
+
+// apply: only added, removed or modified servers are touched.
+// An unreadable config (e.g. file being saved) changes nothing.
+func (g *registry) apply() error {
 	st, statErr := os.Stat(g.cfgPath)
 	defs, invalid, err := readConfig(g.cfgPath)
 	g.mu.Lock()
@@ -320,6 +334,8 @@ func (g *registry) watch() {
 		if changed {
 			log.Printf("config changed on disk, reloading")
 			g.reload()
+		} else if g.claude != nil {
+			g.claude.run() // retries a failed sync
 		}
 	}
 }
