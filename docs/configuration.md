@@ -55,7 +55,7 @@ You can also add and edit servers from the [dashboard](#dashboard) (**Add server
 
 When installed as a service on Linux or macOS, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
 
-**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, or the reserved name `relay` in any case) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
 
 ## Commands and flags
 

@@ -7,6 +7,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 ### Fixed
 
 - An enabled entry without a `command` in `relay.json` (for example a Claude Desktop entry with only a `url`) was restarted forever, with a line in `relay.log` at every try. It is now skipped at load with one clear line, like the other invalid entries.
+- A server name in `relay.json` that contains `/` or `\`, or is `.` or `..`, put its log outside the logs folder or in a folder that does not exist, and the server's error output was lost without a trace. Such an entry is now skipped at load with a clear line in `relay.log`: rename it.
 
 ## [0.4.0] - 2026-11-30
 
