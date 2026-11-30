@@ -2,6 +2,12 @@
 
 All notable changes to ringbearer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Documentation: the README is now a short landing page; the details moved to `docs/` (install, clients, configuration, security model, FAQ, development). New `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
@@ -72,7 +78,7 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.1.0

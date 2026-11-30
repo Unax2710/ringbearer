@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in ringbearer does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Security problems go to the private form instead (see SECURITY.md), never in a public issue.
+        Before pasting logs, remove tokens, `env` values and personal paths.
+  - type: input
+    id: version
+    attributes:
+      label: ringbearer version
+      description: "The output of `ringbearer version`."
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-details
+    attributes:
+      label: OS version and architecture
+      placeholder: "Windows 11 arm64, macOS 15 amd64, Ubuntu 24.04..."
+  - type: input
+    id: client
+    attributes:
+      label: MCP client and version
+      description: "The client that shows the problem, if any."
+      placeholder: "Claude Code 2.1.x, Codex 0.17x, Claude Desktop (bridge), Cursor..."
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: "Include the flags the relay runs with (`ringbearer status` shows them) and the relevant part of `relay.json`."
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: relay-log
+    attributes:
+      label: relay.log excerpt
+      description: "From the logs folder (`ringbearer status` prints its path). Remove tokens, env values and personal paths."
+      render: text
+  - type: textarea
+    id: watch-log
+    attributes:
+      label: watch.log excerpt
+      description: "The supervisor's log, same folder. Useful when the relay stops or restarts."
+      render: text

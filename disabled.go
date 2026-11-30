@@ -18,7 +18,7 @@ var emptyLists = map[string]json.RawMessage{"tools/list": json.RawMessage(`{"too
 // model. No child and no session table: any Mcp-Session-Id is accepted, so a client connected before the server
 // was disabled keeps going. Once enabled again, the real server answers 404 to the stub's session id and the
 // client opens a new session, as after a relay restart; but nothing tells the client to send that request
-// (README, Limitations): it needs a reconnect or a restart.
+// (docs/faq.md, Limitations): it needs a reconnect or a restart.
 func serveDisabled(w http.ResponseWriter, r *http.Request, name string) {
 	switch r.Method {
 	case http.MethodPost:

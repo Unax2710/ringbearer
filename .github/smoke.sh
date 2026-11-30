@@ -72,7 +72,7 @@ sleep 15
 down || fail "a killed relay came back: the service manager restarted a supervisor that exited with code 0"
 [ -z "$(procs)" ] || fail "processes left after the relay was killed: $(procs)"
 
-# Back with install, as README says.
+# Back with install, as docs/install.md says.
 "$BIN" install -addr "$ADDR" -config "$CFG" -logs "$LOGS"
 wait_for 30 up || fail "/admin/status does not answer after re-install"
 sup=$(sup_pid)

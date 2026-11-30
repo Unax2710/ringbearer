@@ -1,0 +1,30 @@
+# FAQ
+
+Known limits, and how ringbearer compares with similar projects. Back to the [README](../README.md).
+
+## Limitations and FAQ
+
+- **Roots, sampling, elicitation** are not forwarded to shared servers (see [Security model](security-model.md#security-model)). A filesystem server that relies on the client's roots should be configured with explicit paths in `args`, or run directly.
+- **A request in flight when its server crashes fails** with an error. It is never replayed, since it may already have had an effect.
+- **Codex per-tool settings:** when `connect codex` replaces an existing entry with the same name but a different URL or token variable, Codex drops its per-tool settings (`[mcp_servers.<name>.tools.*]`). `connect` says so, and skips entries that are already identical.
+- **macOS:** if the relay itself is killed with `SIGKILL`, its servers are not killed with it; most MCP servers exit on their own when their stdin closes. On Linux, the kernel kills the direct child; a process it started (for example the `node` started by `npx`) also exits when its stdin closes.
+- **Windows:** a supervisor killed by hand (Task Manager, `taskkill`) is not restarted before the next logon; run `ringbearer install` again to start it now.
+- **Linux and macOS services only get your `PATH`** (see [Configuration](configuration.md#format)).
+- **JSON-RPC batches** (removed from MCP in 2025-06-18) are refused.
+- **Disabled servers** answer with no tools on `/servers/<name>/mcp` only; the legacy HTTP+SSE endpoint `/servers/<name>/sse` of a disabled server answers 404. Disabling a running server tells its connected clients that its lists changed, so they re-list and get nothing. Enabling it again tells them nothing: a client attached to a disabled server has no stream to hear it on and no reason to re-list, so Claude Code, Codex, VS Code, Cursor and Claude Desktop keep showing it empty until you reconnect it (`/mcp` in Claude Code) or restart the client.
+- **Updating:** see [Updating](install.md#updating).
+- **Uninstalling:** see [Uninstalling](install.md#uninstalling).
+
+## Why not X?
+
+Other projects solve related problems. As of 2026-11:
+
+| Project | What it is | Difference from ringbearer |
+|---|---|---|
+| [mcp-proxy](https://github.com/sparfenyuk/mcp-proxy) (Python) | Exposes stdio servers over HTTP | In our tests with v0.15.0 (Windows): the whole proxy stopped when one child died, and MCP `extensions` capabilities were not passed through (`skills/list` rejected with -32602) |
+| [mcpmu](https://github.com/bigsy/mcpmu) (Go) | Shares one child per server by default | From reading its code: aggregates servers behind one endpoint; unknown JSON-RPC methods return method-not-found; no automatic restart of crashed children found; no OS service install |
+| [mcp-mux](https://github.com/thebtf/mcp-mux) (Go) | Shares children, with an idle timeout, through a stdio shim and a daemon | Clients go through its stdio shim; ringbearer clients connect over Streamable HTTP |
+| [MetaMCP](https://github.com/metatool-ai/metamcp) (TypeScript) | Aggregator with an admin UI | Archived on 2026-11-12; lists 2-4 GB of RAM as a requirement |
+| [IBM ContextForge](https://github.com/IBM/mcp-context-forge) (Python) | Enterprise MCP gateway | A larger system aimed at organizations; ringbearer is a single binary for one user's machine |
+
+If one of them fits your setup better, use it.
