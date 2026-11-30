@@ -19,6 +19,11 @@ func plistPath() (string, error) {
 func domain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
 func registerAutostart(exe string, flags []string, logs string) error {
+	return loadAgent(exe, append([]string{"run", "--supervise"}, flags...))
+}
+
+// loadAgent writes the plist for this command line and (re)loads it, which starts it (RunAtLoad).
+func loadAgent(exe string, args []string) error {
 	p, err := plistPath()
 	if err != nil {
 		return err
@@ -26,7 +31,7 @@ func registerAutostart(exe string, flags []string, logs string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p, []byte(plistFile(exe, append([]string{"run", "--supervise"}, flags...), os.Getenv("PATH"))), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(plistFile(exe, args, os.Getenv("PATH"))), 0o644); err != nil {
 		return err
 	}
 	exec.Command("launchctl", "bootout", domain()+"/"+agentLabel).Run() // not loaded yet is fine
@@ -66,10 +71,9 @@ func autostartStatus() (args []string, where string, ok bool) {
 	return plistArgs(string(raw)), p, true
 }
 
-// restartAutostart restarts the agent (-k kills the running one first), so the relay runs the new binary.
-func restartAutostart([]string) error {
-	if out, err := exec.Command("launchctl", "kickstart", "-k", domain()+"/"+agentLabel).CombinedOutput(); err != nil {
-		return fmt.Errorf("launchctl kickstart: %v: %s", err, out)
-	}
-	return nil
+// restartAutostart rewrites the agent with its registered command line, then reloads it, so the relay runs the
+// new binary under the current launchd settings (a plist from 0.1 kept KeepAlive true, which restarts a relay
+// that another program stopped).
+func restartAutostart(reg []string) error {
+	return loadAgent(reg[0], reg[1:])
 }

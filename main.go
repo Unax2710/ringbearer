@@ -66,7 +66,7 @@ func main() {
 	}
 	cfgPath, logDir, isDefaultCfg, err := resolvePaths(o.config, o.logs, exeDir())
 	if err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	// Absolute before the Chdir below and before being baked into the registered command line.
 	for _, p := range []*string{&o.tlsCert, &o.tlsKey, &o.tokenFile} {
@@ -91,7 +91,7 @@ func main() {
 		os.Exit(statusCmd(o))
 	}
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	if o.supervise {
 		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))

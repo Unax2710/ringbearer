@@ -7,7 +7,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 ### Changed
 
 - The supervisor restarts the relay only after a crash or the relay's own error (exit codes 2 and 3). A relay stopped by another program (Task Manager, `taskkill`, `kill`, security software) or that can no longer start is not restarted: the supervisor logs why and exits with code 0. Bringing back what security software stopped is what gets a program quarantined. To start it again: sign out and in, or `ringbearer install`.
-- macOS: the launch agent restarts the supervisor only after a failed exit (`KeepAlive` `SuccessfulExit` false).
+- macOS: the launch agent restarts the supervisor only after a failed exit (`KeepAlive` `SuccessfulExit` false). `ringbearer update` now rewrites the agent with its registered command, so an upgraded install gets this setting too.
+- Linux: a relay killed by the kernel's out-of-memory killer (SIGKILL) counts as stopped by another program and is not restarted.
 
 ### Added
 
@@ -17,6 +18,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 ### Upgrading
 
 - Windows: end the task, replace the exe, run `ringbearer install` again with your flags (add `-sync-claude` if you want it).
+- Linux and macOS: `ringbearer update`, or `ringbearer install` again with your flags.
 
 ## [0.1.0] - 2026-11-29
 

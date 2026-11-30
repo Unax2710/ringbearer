@@ -69,14 +69,14 @@ grep -q '"smoke"' "$TMP/init.json" || fail "unexpected initialize reply: $(cat "
 
 # Dashboard Disable/Enable is mirrored into Claude Code's deniedMcpServers (-sync-claude).
 put_smoke() {
-  curl -fsS -m 20 -o /dev/null -X PUT "$URL/admin/config/servers/smoke" -H 'Content-Type: application/json' -H 'X-Ringbearer: 1' \
+  curl -fsS -m 20 -o "$TMP/put.json" -X PUT "$URL/admin/config/servers/smoke" -H 'Content-Type: application/json' -H 'X-Ringbearer: 1' \
     -d "{\"command\":\"$PY\",\"args\":[\"$SERVER\"],\"enabled\":$1}"
 }
 denied() { grep -qF "$URL/servers/smoke/mcp" "$CLAUDE_DIR/settings.json" 2>/dev/null; }
 allowed() { ! denied; }
-put_smoke false || fail "dashboard: disable failed"
+put_smoke false || fail "dashboard: disable failed (curl $?): $(cat "$TMP/put.json" 2>&1)"
 wait_for 10 denied || fail "disabling did not add the deny entry: $(cat "$CLAUDE_DIR/settings.json" 2>&1)"
-put_smoke true || fail "dashboard: enable failed"
+put_smoke true || fail "dashboard: enable failed (curl $?): $(cat "$TMP/put.json" 2>&1)"
 wait_for 10 allowed || fail "enabling did not remove the deny entry: $(cat "$CLAUDE_DIR/settings.json")"
 
 # A relay killed by another program is not restarted (an EDR's kill must not be fought): its supervisor exits.
