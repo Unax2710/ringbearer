@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// B7 (2026-11-30 audit): two reloads at once (watch tick and dashboard PUT) must leave the registry on the newest file.
+// Two reloads at once (watch tick and dashboard PUT) must leave the registry on the newest file.
 // The config is a FIFO so the first reload stays inside its read, after its os.Stat, while the file
 // is saved again and a second reload runs: the slow one must not apply its older snapshot last.
 func TestConcurrentReloadsKeepNewestConfig(t *testing.T) {

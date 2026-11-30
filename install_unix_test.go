@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// S1 (audit 2026-11-30): relay.json may hold secrets in env, and the logs hold the servers' stderr. What ringbearer
+// relay.json may hold secrets in env, and the logs hold the servers' stderr. What ringbearer
 // creates must be readable by its user only: files 0600, folders 0700.
 func TestCreatedFilesArePrivate(t *testing.T) {
 	dir := t.TempDir()

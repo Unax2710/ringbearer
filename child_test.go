@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// B12 (2026-11-30 audit): a server whose env sets PATH (an entry imported from Claude Desktop) must find its command
+// A server whose env sets PATH (an entry imported from Claude Desktop) must find its command
 // in that PATH, not only in the relay's. On Windows the key may be spelled Path and the command lacks its .exe.
 func TestCommandFoundInEnvPath(t *testing.T) {
 	exe, err := os.Executable()
@@ -20,7 +20,7 @@ func TestCommandFoundInEnvPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	name, file, key := "rb-b12-child", "rb-b12-child", "PATH"
+	name, file, key := "rb-envpath-child", "rb-envpath-child", "PATH"
 	if runtime.GOOS == "windows" {
 		file, key = name+".exe", "Path"
 	}
