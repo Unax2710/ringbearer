@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -120,7 +121,7 @@ func connectCmd(args []string) int {
 		}
 		for _, n := range names {
 			// -remove accepts names no longer in the config: that is the point of removing them.
-			if !*remove && !contains(ri.names, n) {
+			if !*remove && !slices.Contains(ri.names, n) {
 				fmt.Fprintf(os.Stderr, "ringbearer: unknown or disabled server %q (have: %s)\n", n, strings.Join(ri.names, ", "))
 				return 1
 			}
@@ -131,15 +132,6 @@ func connectCmd(args []string) int {
 		return connectDesktop(os.Stdout, ri, *remove, *dry)
 	}
 	return connectCLI(target, ri, *remove, *dry)
-}
-
-func contains(l []string, s string) bool {
-	for _, x := range l {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func claudeRemoveArgs(name string) []string { return []string{"mcp", "remove", "-s", "user", name} }

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -191,7 +192,9 @@ func watchRelay(args []string, logDir string) {
 		// process group (Ctrl+C reaches it); Linux Pdeathsig kills it. Servers: Pdeathsig (Linux).
 		log.Printf("relay started, pid %d", cmd.Process.Pid)
 		err := cmd.Wait()
-		j.kill()
+		if runtime.GOOS == "windows" {
+			j.kill() // ends what is left in the relay's Job; on Unix the relay leads no process group, so there is nothing to kill
+		}
 		log.Printf("relay stopped: %s", exitText(err))
 		if !relayCrashed(err) {
 			stop("relay stopped by another program")

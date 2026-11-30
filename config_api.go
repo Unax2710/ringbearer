@@ -107,12 +107,9 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 			http.Error(w, fmt.Sprintf("%s already exists", name), http.StatusPreconditionFailed)
 			return
 		}
-		for n := range servers {
-			// Log files would collide on Windows, and the names confuse people anyway.
-			if !existed && strings.EqualFold(n, name) {
-				http.Error(w, fmt.Sprintf("%s already exists: names must differ by more than case", n), http.StatusBadRequest)
-				return
-			}
+		if n := caseTwin(servers, name); !existed && n != "" {
+			http.Error(w, fmt.Sprintf("%s already exists: names must differ by more than case", n), http.StatusBadRequest)
+			return
 		}
 		cur := map[string]json.RawMessage{}
 		var curEnv map[string]string
@@ -193,6 +190,17 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// caseTwin returns the name in servers that equals name ignoring case, or "". Names must differ by more than case:
+// log files would collide on Windows, and the names confuse people anyway.
+func caseTwin(servers map[string]json.RawMessage, name string) string {
+	for n := range servers {
+		if strings.EqualFold(n, name) {
+			return n
+		}
+	}
+	return ""
 }
 
 // readConfigDoc reads relay.json as raw JSON, so the keys the dashboard doesn't know survive a write.
