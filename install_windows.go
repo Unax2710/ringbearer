@@ -174,18 +174,36 @@ func stopRegistered(cmds ...[]string) {
 }
 
 // stopSupervisor kills the supervisor recorded in <logs>/supervisor.pid, with its tree (relay, MCP servers).
-// The image filter guards against the pid having been reused by another program.
+// The image filter guards against the pid having been reused by another program, the start time by another
+// ringbearer process (a bridge started by Claude Desktop has the same image).
 func stopSupervisor(logs string) {
 	p := pidFile(logs)
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		return
 	}
-	if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+	st, statErr := os.Stat(p)
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && statErr == nil && startedBy(pid, st.ModTime()) {
 		exe, _ := os.Executable()
 		exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid), "/FI", "IMAGENAME eq "+filepath.Base(exe)).Run()
 	}
 	os.Remove(p)
+}
+
+// startedBy reports whether process pid was already running at t. The supervisor writes its pid file after it
+// starts: a process created later got the pid of a supervisor that died without removing the file.
+func startedBy(pid int, t time.Time) bool {
+	const processQueryLimitedInformation = 0x1000
+	h, err := syscall.OpenProcess(processQueryLimitedInformation, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(h)
+	var created, exited, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return false
+	}
+	return created.Nanoseconds() <= t.UnixNano()
 }
 
 func unregisterAutostart() error {
