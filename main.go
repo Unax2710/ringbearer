@@ -6,6 +6,7 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -65,7 +66,7 @@ func main() {
 	}
 	cfgPath, logDir, isDefaultCfg, err := resolvePaths(o.config, o.logs, exeDir())
 	if err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	// Absolute before the Chdir below and before being baked into the registered command line.
 	for _, p := range []*string{&o.tlsCert, &o.tlsKey, &o.tokenFile} {
@@ -90,7 +91,7 @@ func main() {
 		os.Exit(statusCmd(o))
 	}
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	if o.supervise {
 		log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "watch.log")), os.Stderr))
@@ -103,35 +104,35 @@ func main() {
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
 	if secErr != nil {
-		log.Fatal(secErr)
+		relayFatal(secErr)
 	}
 	// Every MCP server inherits this environment (buildCmd): remove the token variable so none of them sees it.
 	// Only here: the supervisor must keep it to pass it on to the relay.
 	os.Unsetenv(tokenEnvName(o))
 
 	if err := ensureConfig(cfgPath, isDefaultCfg); err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	// Servers in relay.json may use relative paths: resolve them against the config folder,
 	// whatever the working directory of the launcher (Task Scheduler, systemd, launchd).
 	if err := os.Chdir(filepath.Dir(cfgPath)); err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	// Listen before starting the children: a port already in use must not leave orphan processes.
 	ln, err := net.Listen("tcp", o.addr)
 	if err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	// checkListen resolved the name; this is the address we actually got.
 	if token == "" && !ln.Addr().(*net.TCPAddr).IP.IsLoopback() {
-		log.Fatal(noTokenErr(o.addr))
+		relayFatal(noTokenErr(o.addr))
 	}
 	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now(), readOnlyConfig: o.readOnlyConfig}
 	if o.syncClaude {
 		reg.claude = &claudeSync{base: baseURL(o), cfgPath: cfgPath}
 	}
 	if err := reg.reload(); err != nil {
-		log.Fatal(err)
+		relayFatal(err)
 	}
 	go reg.watch()
 	log.Printf("ringbearer listening on %s (%d servers)", o.addr, len(reg.list()))
@@ -139,13 +140,32 @@ func main() {
 	if o.tlsCert != "" {
 		// The alternative to -tls-*: a reverse proxy that terminates TLS, with -allow-host <its public name> and -token-file.
 		// shortcut: the certificate is loaded once, so a renewed one needs a restart; reload it per handshake (GetCertificate) if that hurts.
-		log.Fatal(srv.ServeTLS(ln, o.tlsCert, o.tlsKey))
+		relayFatal(srv.ServeTLS(ln, o.tlsCert, o.tlsKey))
 	}
-	log.Fatal(srv.Serve(ln))
+	relayFatal(srv.Serve(ln))
 }
 
-// watchRelay restarts the relay within ~1 s if it exits: a scheduled task only restarts once per
+// exitRelayError is the relay's exit code when it stops on its own error (port taken, unreadable config...).
+// With a Go panic or runtime fatal error (2), the only exits the supervisor restarts.
+const exitRelayError = 3
+
+func relayFatal(v any) {
+	log.Print(v)
+	os.Exit(exitRelayError)
+}
+
+// relayCrashed: the relay stopped by itself. Anything else (TerminateProcess from taskkill, Task Manager or
+// security software, which gives code 1 on Windows; a signal on Unix; Ctrl+C) is another program stopping it.
+func relayCrashed(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && (ee.ExitCode() == 2 || ee.ExitCode() == exitRelayError)
+}
+
+// watchRelay restarts the relay within ~1 s if it crashes: a scheduled task only restarts once per
 // minute, beyond Claude Code's reconnection window (~30 s), and sessions would lose their MCPs.
+// A relay stopped by another program is not restarted, nor one that can't start (a quarantined exe): bringing
+// back what security software stopped looks like malware fighting it. The supervisor then exits with code 0,
+// which systemd (Restart=on-failure) and launchd (KeepAlive SuccessfulExit=false) leave alone.
 // Linux and macOS: `ringbearer update` replaces the exe, then restarts the service. Windows: it prints the commands
 // that end the task, move the new exe in place and start the task again (a running exe can't replace itself).
 func watchRelay(args []string, logDir string) {
@@ -156,20 +176,28 @@ func watchRelay(args []string, logDir string) {
 	if err := writePID(logDir); err != nil {
 		log.Printf("cannot write pid file: %v", err)
 	}
+	stop := func(why string) {
+		log.Printf("%s: not restarted. To start it again: sign out and in, or `ringbearer install` with the same flags", why)
+		os.Remove(pidFile(logDir))
+	}
 	var restart relayRestart
 	for {
 		started := time.Now()
 		cmd := exec.Command(exe, args...)
 		superviseAttr(cmd)
 		if err := cmd.Start(); err != nil {
-			log.Printf("cannot start relay: %v", err)
-		} else {
-			j := attachJob(cmd.Process) // Windows: the Job kills the relay and its servers with the supervisor. Unix: the relay stays in the supervisor's
-			// process group (Ctrl+C / launchd reach it); Linux Pdeathsig kills it; on macOS a kill -9 of the supervisor alone orphans it. Servers: Pdeathsig (Linux) or stdin EOF (macOS).
-			log.Printf("relay started, pid %d", cmd.Process.Pid)
-			err := cmd.Wait()
-			j.kill()
-			log.Printf("relay stopped: %s", exitText(err))
+			stop(fmt.Sprintf("cannot start relay (%v)", err))
+			return
+		}
+		j := attachJob(cmd.Process) // Windows: the Job kills the relay and its servers with the supervisor. Unix: the relay stays in the supervisor's
+		// process group (Ctrl+C / launchd reach it); Linux Pdeathsig kills it; on macOS a kill -9 of the supervisor alone orphans it. Servers: Pdeathsig (Linux) or stdin EOF (macOS).
+		log.Printf("relay started, pid %d", cmd.Process.Pid)
+		err := cmd.Wait()
+		j.kill()
+		log.Printf("relay stopped: %s", exitText(err))
+		if !relayCrashed(err) {
+			stop("relay stopped by another program")
+			return
 		}
 		d := restart.delay(time.Since(started))
 		if restart.exits >= 3 {
@@ -179,9 +207,8 @@ func watchRelay(args []string, logDir string) {
 	}
 }
 
-// relayRestart is the supervisor's wait before restarting the relay: about 1 s for an isolated exit, then
-// doubling up to 1 min while it keeps exiting, whatever the exit code (a kill by security software looks like
-// a crash): never fight an external kill in a tight loop. Five minutes up makes the next exit an isolated one.
+// relayRestart is the supervisor's wait before restarting a crashed relay: about 1 s for an isolated crash, then
+// doubling up to 1 min while it keeps crashing (a config error at startup). Five minutes up makes the next one isolated.
 type relayRestart struct{ exits int }
 
 func (r *relayRestart) delay(up time.Duration) time.Duration {

@@ -2,11 +2,23 @@
 
 All notable changes to ringbearer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-11-30
+
+### Changed
+
+- The supervisor restarts the relay only after a crash or the relay's own error (exit codes 2 and 3). A relay stopped by another program (Task Manager, `taskkill`, `kill`, security software) or that can no longer start is not restarted: the supervisor logs why and exits with code 0. Bringing back what security software stopped is what gets a program quarantined. To start it again: sign out and in, or `ringbearer install`.
+- macOS: the launch agent restarts the supervisor only after a failed exit (`KeepAlive` `SuccessfulExit` false). `ringbearer update` now rewrites the agent with its registered command, so an upgraded install gets this setting too.
+- Linux: a relay killed by the kernel's out-of-memory killer (SIGKILL) counts as stopped by another program and is not restarted.
 
 ### Added
 
 - `-sync-claude`: disabling a server in the dashboard (or in `relay.json`) adds its relay URL to Claude Code's `deniedMcpServers`, so it is hidden in every project instead of showing as failed; enabling it removes the entry. Off by default.
+- CI: the install smoke tests cover the kill scenario and Disable/Enable with `-sync-claude`, upload their logs as artifacts, and can be run on demand (`workflow_dispatch`). README: testing rule for contributors (CI only, never on a managed work machine).
+
+### Upgrading
+
+- Windows: end the task, replace the exe, run `ringbearer install` again with your flags (add `-sync-claude` if you want it).
+- Linux and macOS: `ringbearer update`, or `ringbearer install` again with your flags.
 
 ## [0.1.0] - 2026-11-29
 
@@ -49,5 +61,6 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
+[0.2.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.1.0
 [0.1.0-rc2]: https://github.com/Unax2710/ringbearer/releases/tag/v0.1.0-rc2

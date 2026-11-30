@@ -53,7 +53,7 @@ func parseArgs(args []string) (cmd string, o options, err error) {
 	fs.StringVar(&o.addr, "addr", defaultAddr, "listen address")
 	fs.StringVar(&o.config, "config", "", "configuration, mcpServers format (default: relay.json next to the executable if it exists, else <user config dir>/ringbearer/relay.json)")
 	fs.StringVar(&o.logs, "logs", "", "log directory (default: logs next to the executable in that layout, else <user cache dir>/ringbearer/logs)")
-	fs.BoolVar(&o.supervise, "supervise", false, "supervise the relay and restart it within ~1 s if it exits")
+	fs.BoolVar(&o.supervise, "supervise", false, "supervise the relay and restart it within ~1 s if it crashes (not if another program stops it)")
 	fs.BoolVar(&o.supervise, "watch", false, "alias of -supervise")
 	fs.Func("allow-host", "extra host name accepted in Host/Origin headers, e.g. the public name behind a reverse proxy (repeatable; requires a token)", func(v string) error {
 		// An empty entry would match a missing Host (HTTP/1.0) and Origin "null" or file://.
@@ -353,8 +353,9 @@ func statusCmd(o options) int {
 	return 0
 }
 
-// unitFile renders the systemd user unit. It runs the supervisor (run --supervise), which restarts the relay
-// with its own backoff; systemd only restarts a supervisor that died, at most 5 times in 5 min, then gives up
+// unitFile renders the systemd user unit. It runs the supervisor (run --supervise), which restarts a crashed relay
+// with its own backoff; systemd only restarts a supervisor that died (not one that exited with code 0 because
+// another program stopped the relay), at most 5 times in 5 min, then gives up
 // (an exe that security software keeps killing must not be retried forever).
 // shortcut: only PATH is captured (here and in the plist); variables set in .bashrc/.zshrc don't reach the servers;
 // put them in the server's "env" in relay.json, or capture the login shell environment if this hurts.
@@ -403,8 +404,9 @@ func xmlEscape(s string) string {
 	return e.String()
 }
 
-// plistFile renders the launchd agent. It runs the supervisor (run --supervise), which restarts the relay with its
-// own backoff; KeepAlive only restarts a supervisor that died, throttled by launchd to once per 10 s.
+// plistFile renders the launchd agent. It runs the supervisor (run --supervise), which restarts a crashed relay with
+// its own backoff; KeepAlive only restarts a supervisor that died, throttled by launchd to once per 10 s, not one that
+// exited with code 0 because another program stopped the relay.
 func plistFile(exe string, args []string, path string) string {
 	esc := xmlEscape
 	var b strings.Builder
@@ -419,7 +421,7 @@ func plistFile(exe string, args []string, path string) string {
 	for _, a := range append([]string{exe}, args...) {
 		b.WriteString("\t\t<string>" + esc(a) + "</string>\n")
 	}
-	b.WriteString("\t</array>\n\t<key>RunAtLoad</key><true/>\n\t<key>KeepAlive</key><true/>\n")
+	b.WriteString("\t</array>\n\t<key>RunAtLoad</key><true/>\n\t<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n")
 	b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict><key>PATH</key><string>" + esc(path) + "</string></dict>\n")
 	// No StandardOut/ErrorPath: the relay writes its own rotated relay.log; a launchd copy would grow forever.
 	b.WriteString("</dict>\n</plist>\n")

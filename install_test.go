@@ -38,7 +38,7 @@ func TestPlistFile(t *testing.T) {
 		"<string>/opt/my apps/ring bearer</string>",
 		"<string>/home/u/my dir/a&amp;b.json</string>",
 		"<key>PATH</key><string>/usr/bin:/opt/a&amp;b</string>",
-		"<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><true/>",
+		"<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>",
 		"io.github.ringbearer",
 	} {
 		if !strings.Contains(p, want) {
