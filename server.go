@@ -54,6 +54,9 @@ type session struct {
 	running           int             // requests being served, under server.mu
 	// Streamable HTTP session: last request or GET stream end, under server.mu; see expireSessions.
 	lastSeen time.Time
+
+	// Closed when a newer GET stream replaces the open one, which then ends. Under server.mu.
+	streamEnd chan struct{}
 }
 
 // sessionTTL is how long an unused Streamable HTTP session is kept. Generous: a purged client only
@@ -86,6 +89,7 @@ type server struct {
 	asleep     bool                       // idleTimeout set and no child until the next request
 	lastUsed   time.Time                  // last client request (or ready, admin start), for the idle stop
 	wake       chan struct{}              // nudges supervise; the flags it re-checks decide, so a stale token is harmless
+	gone       chan struct{}              // closed by remove: ends the open streams, whose clients then reconnect and get 404
 
 	state      string
 	pid        int
@@ -106,7 +110,7 @@ type server struct {
 func newServer(name string, def serverDef, logw io.Writer) *server {
 	s := &server{
 		name: name, def: def, log: logw,
-		ready: make(chan struct{}), paramsSet: make(chan struct{}), wake: make(chan struct{}, 1),
+		ready: make(chan struct{}), paramsSet: make(chan struct{}), wake: make(chan struct{}, 1), gone: make(chan struct{}),
 		pending: map[int64]*pending{}, sessions: map[string]*session{}, listeners: map[*session]bool{}, calls: map[string]int64{}, clients: map[string]clientCount{},
 		listCache: map[string]json.RawMessage{}, state: "starting",
 	}
