@@ -463,15 +463,17 @@ func stream(w http.ResponseWriter, r *http.Request, ch chan []byte, firstEvent s
 			return
 		case <-gone:
 			// Queued first: a server disabled in the config has just told its sessions that its lists changed.
-			if freed != nil {
-				freed() // a list_changed held back by a full stream goes too
-			}
-			for {
+			// Then, once there is room, a list_changed that was held back by a full stream.
+			for held := freed == nil; ; {
 				select {
 				case d := <-ch:
 					writeEvent(w, d)
 				default:
-					return
+					if held {
+						return
+					}
+					freed()
+					held = true
 				}
 			}
 		}
