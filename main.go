@@ -375,6 +375,9 @@ func (g *registry) apply() error {
 
 func (g *registry) watch() {
 	for range time.Tick(2 * time.Second) {
+		for _, s := range g.list() {
+			s.expireSessions()
+		}
 		st, err := os.Stat(g.cfgPath)
 		g.mu.RLock()
 		changed := err == nil && !st.ModTime().Equal(g.modTime)

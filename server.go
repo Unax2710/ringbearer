@@ -60,8 +60,14 @@ type session struct {
 	// From clientInfo (initialize, or 2026-07-28 _meta), for the activity log. Under server.mu.
 	client, clientVer string
 	sse               context.Context // legacy HTTP+SSE session: lives as long as its GET stream; nil otherwise
-	running           int             // legacy SSE session: requests being served, under server.mu
+	running           int             // requests being served, under server.mu
+	// Streamable HTTP session: last request or GET stream end, under server.mu; see expireSessions.
+	lastSeen time.Time
 }
+
+// sessionTTL is how long an unused Streamable HTTP session is kept. Generous: a purged client only
+// re-initializes once (404), but a short value would do that to every client idle over a coffee break.
+var sessionTTL = 30 * time.Minute
 
 type server struct {
 	name string
@@ -721,9 +727,23 @@ func (s *server) session(r *http.Request) *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sess := s.sessions[r.Header.Get("Mcp-Session-Id")]; sess != nil && sess.sse == nil {
+		sess.lastSeen = time.Now()
 		return sess
 	}
 	return nil
+}
+
+// expireSessions forgets the Streamable HTTP sessions unused for sessionTTL, with no GET stream open and no
+// request in flight: a client that never sends DELETE would keep them forever. Its next request gets 404 and
+// opens a new session (MCP spec). Legacy SSE sessions end with their GET stream.
+func (s *server) expireSessions() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, sess := range s.sessions {
+		if sess.sse == nil && sess.stream == nil && sess.running == 0 && time.Since(sess.lastSeen) > sessionTTL {
+			delete(s.sessions, id)
+		}
+	}
 }
 
 // readMsg reads the JSON-RPC message of a POST; on failure it has answered 400 and returns nil.
@@ -775,6 +795,15 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown session", http.StatusNotFound)
 		return
 	}
+	s.mu.Lock()
+	sess.running++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		sess.running--
+		sess.lastSeen = time.Now() // a long request counts as use until it ends
+		s.mu.Unlock()
+	}()
 	switch {
 	case !hasID || method == "":
 		s.clientNotification(sess, m, method)
@@ -787,7 +816,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) initializeSession(w http.ResponseWriter, r *http.Request, m msg) {
-	sess := &session{byOrig: map[string]int64{}}
+	sess := &session{byOrig: map[string]int64{}, lastSeen: time.Now()}
 	reply, ok := s.handshake(r, m, sess)
 	if ok {
 		id := newSessionID()
@@ -1082,6 +1111,7 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 		if sess.stream == ch {
 			sess.stream = nil
 		}
+		sess.lastSeen = time.Now()
 		s.mu.Unlock()
 	}()
 	stream(w, r, ch, "", nil)
