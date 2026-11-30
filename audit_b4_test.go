@@ -1,0 +1,102 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// B4 (2026-11-30 audit): a server disabled in the config must release its log file, and run and log again once re-enabled.
+func TestDisabledServerReleasesLog(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("open file check: /proc/self/fd on Linux, rename on Windows; none on " + runtime.GOOS)
+	}
+	cfg := filepath.Join(t.TempDir(), "relay.json")
+	exe, _ := os.Executable()
+	write := func(s string) {
+		if err := os.WriteFile(cfg, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enabled := fmt.Sprintf(`{"mcpServers":{"gone":{"command":%q,"env":{"RELAY_FAKE_CHILD":"1"}}}}`, exe)
+	write(enabled)
+	// Outside t.TempDir: the re-enabled server still holds its log at the end, and Windows refuses to delete it.
+	logDir, _ := os.MkdirTemp("", "relay-test-logs")
+	reg := &registry{cfgPath: cfg, logDir: logDir, servers: map[string]*server{}}
+	if err := reg.reload(); err != nil {
+		t.Fatal(err)
+	}
+	old := reg.get("gone")
+	t.Cleanup(old.stop)
+	waitPid(t, old, 0) // its "started" event has opened the log
+	path := old.logPath
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+
+	write(`{"mcpServers":{"gone":{"command":"x","enabled":false}}}`)
+	if err := reg.reload(); err != nil || reg.get("gone") != nil {
+		t.Fatalf("gone should have been removed: %v", err)
+	}
+	waitStatus(t, old, "child stopped", func(st serverStatus) bool { return st.Pid == 0 })
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		open, how := logOpen(t, path)
+		if !open {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("log of the disabled server still open 3 s later: %s", how)
+		}
+	}
+
+	// Re-enabled: a new server starts and logs again (on Windows, logOpen has moved the old file away).
+	write(enabled)
+	if err := reg.reload(); err != nil {
+		t.Fatal(err)
+	}
+	again := reg.get("gone")
+	if again == nil || again == old {
+		t.Fatalf("gone should have been re-created: %p (old %p)", again, old)
+	}
+	t.Cleanup(again.stop)
+	want := fmt.Sprintf("started, pid %d", waitPid(t, again, 0))
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		b, _ := os.ReadFile(path)
+		if strings.Contains(string(b), want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("re-enabled server: %q not in its log:\n%s", want, b)
+		}
+	}
+}
+
+// logOpen reports whether this process still holds path open.
+func logOpen(t *testing.T, path string) (bool, string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		// Go opens files without FILE_SHARE_DELETE: renaming a file it holds open fails.
+		if err := os.Rename(path, path+".moved"); err != nil {
+			return true, "rename: " + err.Error()
+		}
+		return false, ""
+	}
+	want, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fd := range fds {
+		if target, err := os.Readlink("/proc/self/fd/" + fd.Name()); err == nil && target == want {
+			return true, "/proc/self/fd/" + fd.Name() + " -> " + target
+		}
+	}
+	return false, ""
+}

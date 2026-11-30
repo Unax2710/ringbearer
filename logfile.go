@@ -13,6 +13,7 @@ type rotatingFile struct {
 	path string
 	f    *os.File
 	size int64
+	done bool // closed: a late write (event of a removed server) must not reopen the file
 }
 
 func newRotatingFile(path string) *rotatingFile { return &rotatingFile{path: path} }
@@ -20,6 +21,9 @@ func newRotatingFile(path string) *rotatingFile { return &rotatingFile{path: pat
 func (r *rotatingFile) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.done {
+		return 0, os.ErrClosed
+	}
 	if r.f != nil && r.size+int64(len(p)) > maxLogSize {
 		r.f.Close()
 		r.f = nil
@@ -39,4 +43,16 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 	n, err := r.f.Write(p)
 	r.size += int64(n)
 	return n, err
+}
+
+func (r *rotatingFile) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.done = true
+	if r.f == nil {
+		return nil
+	}
+	err := r.f.Close()
+	r.f = nil
+	return err
 }
