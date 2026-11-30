@@ -163,3 +163,29 @@ func (s *server) cancelDropped(sess *session, p *pending) {
 		s.write(mustJSON(msg{"jsonrpc": v2, "method": mustJSON("notifications/cancelled"), "params": mustJSON(msg{"requestId": rawInt(id)})}))
 	}
 }
+
+// cacheable lists the methods whose 2026-07-28 results must carry ttlMs and cacheScope
+// (spec server/utilities/caching; skills extension: skills/list, skills/get, resources/directory/read).
+var cacheable = map[string]bool{"tools/list": true, "prompts/list": true, "resources/list": true, "resources/templates/list": true,
+	"resources/read": true, "skills/list": true, "skills/get": true, "resources/directory/read": true}
+
+// modernResult adds the result fields a legacy child does not send; fields the child did send are kept.
+func modernResult(m msg, method string) {
+	var r msg
+	if json.Unmarshal(m["result"], &r) != nil || r == nil {
+		return // error response
+	}
+	if r["resultType"] == nil {
+		r["resultType"] = json.RawMessage(`"complete"`)
+	}
+	if str(r["resultType"]) == "complete" && cacheable[method] {
+		// The relay cannot know how long the child's answer stays valid: immediately stale, not shared.
+		if r["ttlMs"] == nil {
+			r["ttlMs"] = json.RawMessage("0")
+		}
+		if r["cacheScope"] == nil {
+			r["cacheScope"] = json.RawMessage(`"private"`)
+		}
+	}
+	m["result"] = mustJSON(r)
+}
