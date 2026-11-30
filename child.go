@@ -9,8 +9,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -176,11 +178,30 @@ func buildCmd(def serverDef) (*exec.Cmd, error) {
 	for i, a := range def.Args {
 		args[i] = expand(a)
 	}
-	cmd := exec.Command(expand(def.Command), args...)
-	cmd.Env = os.Environ()
+	name, env := expand(def.Command), os.Environ()
+	path, hasPath := "", false
 	for k, v := range def.Env {
-		cmd.Env = append(cmd.Env, k+"="+expand(v))
+		v = expand(v)
+		env = append(env, k+"="+v)
+		if k == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(k, "PATH") {
+			path, hasPath = v, true
+		}
 	}
+	// exec.Command searches the relay's PATH: a server's own PATH (e.g. imported from Claude Desktop) is searched first.
+	if hasPath && filepath.Base(name) == name {
+		for _, dir := range filepath.SplitList(path) {
+			if !filepath.IsAbs(dir) {
+				continue // as exec.LookPath, which refuses a match in a relative directory (ErrDot)
+			}
+			// On a full path, LookPath only checks the file is executable, adding a PATHEXT extension on Windows.
+			if p, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+				name = p
+				break
+			}
+		}
+	}
+	cmd := exec.Command(name, args...)
+	cmd.Env = env
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing environment variable(s): %s", strings.Join(missing, ", "))
 	}
