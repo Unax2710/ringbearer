@@ -144,7 +144,7 @@ func TestReloadSyncsClaude(t *testing.T) {
 
 	cfg := filepath.Join(dir, "relay.json")
 	os.WriteFile(cfg, []byte(`{"mcpServers":{"t":{"command":"x","enabled":false}}}`), 0o644)
-	reg := &registry{cfgPath: cfg, logDir: dir, servers: map[string]*server{}, claude: &claudeSync{base: syncBase}}
+	reg := &registry{cfgPath: cfg, logDir: dir, servers: map[string]*server{}, claude: &claudeSync{base: syncBase, cfgPath: cfg}}
 	if err := reg.reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -153,6 +153,19 @@ func TestReloadSyncsClaude(t *testing.T) {
 	}
 	if reg.claude.pending {
 		t.Error("still pending after a successful sync")
+	}
+
+	// A failed sync stays pending and is applied by a later run (the watch tick), from the current relay.json.
+	os.WriteFile(settings, []byte(`{"model": `), 0o644)
+	os.WriteFile(cfg, []byte(`{"mcpServers":{"t":{"command":"x","enabled":false},"u":{"command":"x","enabled":false}}}`), 0o644)
+	reg.reload()
+	if !reg.claude.pending {
+		t.Fatal("a failed sync must stay pending")
+	}
+	os.WriteFile(settings, []byte(`{}`), 0o644)
+	reg.claude.run()
+	if got, _ := os.ReadFile(settings); reg.claude.pending || !strings.Contains(string(got), "/servers/u/mcp") {
+		t.Fatalf("retry: pending %v\n%s", reg.claude.pending, got)
 	}
 
 	// Without -sync-claude, nothing touches the settings.

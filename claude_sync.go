@@ -32,42 +32,49 @@ var claudeSettingsFile = func() (string, error) {
 // gets a deniedMcpServers entry with its relay URL in Claude Code's user settings, which hides it in every project
 // (/mcp's Disable only covers one), so a disabled server no longer shows as failed. Re-enabling removes the entry.
 type claudeSync struct {
-	base string // scheme://host:port of this relay, as `connect claude` registers it
+	base    string // scheme://host:port of this relay, as `connect claude` registers it
+	cfgPath string // relay.json
 
 	mu      sync.Mutex
-	want    map[string]bool // every server of relay.json: true when disabled
-	pending bool            // want is not in settings.json yet
+	pending bool   // relay.json changed since the last successful sync
+	lastErr string // logged once, not on every retry
 }
 
-// set records the state of the last reload and applies it. Called without the registry lock: it writes a file.
-func (c *claudeSync) set(want map[string]bool) {
+// set marks a reload and syncs. Called without the registry lock: it writes a file.
+func (c *claudeSync) set() {
 	c.mu.Lock()
-	c.want, c.pending = want, true
+	c.pending = true
 	c.mu.Unlock()
 	c.run()
 }
 
-// run applies the recorded state if it is not applied yet. The registry's watch tick calls it too: Claude Code
-// rewrites settings.json while it runs (/model, /config), and a write that crossed one is retried there.
+// run syncs if a reload is not applied yet. relay.json is read here, under c.mu, so that two concurrent reloads
+// can't apply an older state last. The registry's watch tick calls it too, to retry a failed sync: Claude Code
+// rewrites settings.json while it runs (/model, /config), and on Windows a file held open fails the rename.
 func (c *claudeSync) run() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.pending {
 		return
 	}
-	path, err := claudeSettingsFile()
+	want, err := disabledServers(c.cfgPath)
+	path := ""
+	if err == nil {
+		path, err = claudeSettingsFile()
+	}
 	var denied []string
 	if err == nil {
-		denied, err = syncDenied(path, c.base, c.want)
+		denied, err = syncDenied(path, c.base, want)
 	}
-	if errors.Is(err, errChanged) {
-		return // still pending: next tick
+	if err != nil {
+		if !errors.Is(err, errChanged) && err.Error() != c.lastErr {
+			log.Printf("claude sync (retried every 2 s): %v", err)
+		}
+		c.lastErr = err.Error()
+		return
 	}
-	c.pending = false
-	switch {
-	case err != nil:
-		log.Printf("claude sync: %v", err)
-	case denied != nil:
+	c.pending, c.lastErr = false, ""
+	if denied != nil {
 		list := strings.Join(denied, ", ")
 		if list == "" {
 			list = "none"
@@ -81,6 +88,10 @@ func (c *claudeSync) run() {
 // entries, other keys and key order stay. Nothing is written when nothing changes, when the file is not
 // valid JSON, or when Claude Code's folder does not exist. denied is nil when nothing was written.
 func syncDenied(path, base string, want map[string]bool) (denied []string, err error) {
+	// A settings.json symlinked from a dotfiles repo: the .bak check below must look next to the target, where replaceFile writes it.
+	if p, e := filepath.EvalSymlinks(path); e == nil {
+		path = p
+	}
 	old, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, e := os.Stat(filepath.Dir(path)); e != nil {

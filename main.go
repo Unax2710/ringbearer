@@ -128,7 +128,7 @@ func main() {
 	}
 	reg := &registry{cfgPath: cfgPath, logDir: logDir, servers: map[string]*server{}, started: time.Now(), readOnlyConfig: o.readOnlyConfig}
 	if o.syncClaude {
-		reg.claude = &claudeSync{base: baseURL(o)}
+		reg.claude = &claudeSync{base: baseURL(o), cfgPath: cfgPath}
 	}
 	if err := reg.reload(); err != nil {
 		log.Fatal(err)
@@ -278,9 +278,7 @@ func checkDef(name string, def serverDef) error {
 func (g *registry) reload() error {
 	err := g.apply()
 	if err == nil && g.claude != nil {
-		if want, e := disabledServers(g.cfgPath); e == nil {
-			g.claude.set(want)
-		}
+		g.claude.set()
 	}
 	return err
 }
@@ -337,7 +335,7 @@ func (g *registry) watch() {
 			log.Printf("config changed on disk, reloading")
 			g.reload()
 		} else if g.claude != nil {
-			g.claude.run() // retries a sync that crossed a write by Claude Code
+			g.claude.run() // retries a failed sync
 		}
 	}
 }
