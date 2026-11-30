@@ -70,6 +70,14 @@ func fakeChild() {
 				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "rejected"}})
 				continue
 			}
+			// A buggy server: "result": null to its first initialize; the marker file makes the restarted child sane.
+			if marker := os.Getenv("RELAY_FAKE_INIT_NULL"); marker != "" {
+				if f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
+					f.Close()
+					reply(m.ID, nil)
+					continue
+				}
+			}
 			inits++
 			var caps map[string]any
 			json.Unmarshal(m.Params["capabilities"], &caps)

@@ -11,6 +11,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 ### Fixed
 
 - Windows: when a server could not be put in its Job Object, Stop, Restart and the idle stop left it running and the server stuck until the relay restarted. The relay now kills the process directly in that case (its own children are not reached, as when Job Objects are unavailable).
+- A server that answers `initialize` with a result that is not an object (`"result": null`, a string...) no longer crashes the whole relay when a legacy SSE client (2024-11-05, 2025-03-26) initializes: the reply is refused like a failed start, and the server is restarted.
 
 ## [0.3.0] - 2026-11-30
 

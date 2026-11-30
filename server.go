@@ -406,8 +406,10 @@ func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 		Error  json.RawMessage `json:"error"`
 	}
 	json.Unmarshal(resp, &r)
-	if r.Result == nil {
-		s.event("initialize rejected: %s", r.Error)
+	// A result that is not an object (null, a string...) is a broken server: sessions would get it as their own.
+	var result msg
+	if json.Unmarshal(r.Result, &result) != nil || result == nil {
+		s.event("initialize rejected: error %s, result %s", r.Error, r.Result)
 		s.killChild()
 		return
 	}
