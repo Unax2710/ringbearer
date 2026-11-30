@@ -2,7 +2,12 @@
 
 All notable changes to ringbearer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-11-30
+
+### Added
+
+- Scoop bucket in this repository (`scoop bucket add ringbearer https://github.com/Unax2710/ringbearer`). Part of #23.
+- README: a measured RAM example and a dashboard screenshot.
 
 ### Changed
 
@@ -68,6 +73,7 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
 [Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.2.0...HEAD
+[0.3.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.1.0
 [0.1.0-rc2]: https://github.com/Unax2710/ringbearer/releases/tag/v0.1.0-rc2
