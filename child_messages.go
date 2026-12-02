@@ -68,6 +68,9 @@ func (s *server) childResponse(m msg) {
 	json.Unmarshal(m["error"], &rpcErr)
 	if _, isErr := m["error"]; !isErr && p.cacheAs != "" {
 		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
+		if p.cacheAs == "tools/list" {
+			s.readOnly = readOnlyTools(m["result"])
+		}
 	}
 	if p.sess != nil { // client requests only: the relay's own initialize is not a client error
 		if _, isErr := m["error"]; isErr || result.IsError {
@@ -98,6 +101,25 @@ func listKey(m msg, method string) string {
 	return method
 }
 
+// readOnlyTools returns the tools a tools/list result marks readOnlyHint: the only calls the relay replays.
+// shortcut: only the first page of a paginated list is read (later tools are never replayed); read every page if a server needs it.
+func readOnlyTools(result json.RawMessage) map[string]bool {
+	var r struct {
+		Tools []struct {
+			Name        string
+			Annotations struct{ ReadOnlyHint bool }
+		}
+	}
+	json.Unmarshal(result, &r)
+	ro := map[string]bool{}
+	for _, t := range r.Tools {
+		if t.Annotations.ReadOnlyHint {
+			ro[t.Name] = true
+		}
+	}
+	return ro
+}
+
 // dropListCache forgets a list the child said changed: the next request goes to the child.
 func (s *server) dropListCache(notification string) {
 	kind, ok := strings.CutSuffix(strings.TrimPrefix(notification, "notifications/"), "/list_changed")
@@ -107,6 +129,9 @@ func (s *server) dropListCache(notification string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.listCache, kind+"/list")
+	if kind == "tools" {
+		s.readOnly = nil // nothing is replayed until the next list says what is read-only
+	}
 	if kind == "resources" {
 		delete(s.listCache, "resources/templates/list")
 	}

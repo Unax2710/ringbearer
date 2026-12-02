@@ -26,6 +26,7 @@ type delivery struct {
 	toolErr bool // final only: a result with isError
 	// final only: the client cancelled it, nothing to send back (MCP: no response to a cancelled request)
 	cancelled bool
+	stopped   bool // final only: the child died before answering, the request may have run
 }
 
 // pending is a request forwarded to the child and not yet answered.
@@ -87,6 +88,7 @@ type server struct {
 	sessions   map[string]*session
 	listeners  map[*session]bool          // open 2026-07-28 subscriptions/listen streams
 	listCache  map[string]json.RawMessage // method -> last un-paginated list result, served while asleep
+	readOnly   map[string]bool            // tools marked readOnlyHint in the last un-paginated tools/list; kept across crashes
 	stopped    bool                       // stopped via the admin API
 	removed    bool                       // gone from the config: supervise exits and closes the log
 	manual     bool                       // restart requested via the admin API, or idle stop: not a crash

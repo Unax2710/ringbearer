@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -214,5 +215,48 @@ func TestNewerGetStreamReplacesOlder(t *testing.T) {
 		case <-timeout:
 			t.Fatal("the newer GET stream does not receive the session's notifications")
 		}
+	}
+}
+
+// A read-only tool whose server dies during the call is replayed once on the restarted server, and the
+// activity shows it. A tool without readOnlyHint is never replayed: it may have run (a database write).
+func TestReplayReadOnlyCall(t *testing.T) {
+	def := fakeDef(t)
+	def.Env["RELAY_FAKE_CRASH_DIR"] = t.TempDir()
+	_, base := newTestServerDef(t, def)
+	_, sess := post(t, base, "", strings.Replace(initBody, `"name":"test"`, `"name":"replayT"`, 1))
+	if sess == "" {
+		t.Fatal("initialize failed")
+	}
+	if msgs, _ := post(t, base, sess, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), "lookcrash") {
+		t.Fatalf("tools/list: %v", msgs)
+	}
+	seq0 := lastSeq()
+	call := func(id int, tool string) rpcMsg {
+		t.Helper()
+		msgs, _ := post(t, base, sess, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, id, tool))
+		if len(msgs) != 1 || string(msgs[0]["id"]) != fmt.Sprint(id) {
+			t.Fatalf("%s: one reply with id %d expected, got %v", tool, id, msgs)
+		}
+		return msgs[0]
+	}
+	if m := call(2, "look"); !strings.Contains(string(m["result"]), "finished") {
+		t.Fatalf("look: the replay's result expected, got %v", m)
+	}
+	if m := call(3, "write"); !strings.Contains(string(m["error"]), "not replayed") {
+		t.Fatalf("write: not replayed expected, got %v", m)
+	}
+	if m := call(4, "lookcrash"); !strings.Contains(string(m["error"]), "again after one replay") {
+		t.Fatalf("lookcrash: one replay then an error expected, got %v", m)
+	}
+	want := strings.Join([]string{
+		"replayT|1|fake|tools/call|look|replayed|-32000",
+		"replayT|1|fake|tools/call|look|ok|0",
+		"replayT|1|fake|tools/call|write|error|-32000",
+		"replayT|1|fake|tools/call|lookcrash|replayed|-32000",
+		"replayT|1|fake|tools/call|lookcrash|error|-32000",
+	}, "\n")
+	if got := brief(callsOf(t, base, seq0, "replayT", 5)); got != want {
+		t.Fatalf("activity:\n%s\nwant\n%s", got, want)
 	}
 }

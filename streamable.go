@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -253,6 +254,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		s.record(sess, r, m, method, start, "ok", 0)
 		return
 	}
+	orig := maps.Clone(m) // forward rewrites the id and progress token: a replay starts again from the client's message
 	p, err := s.forward(r.Context(), sess, m, method, modern)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -260,6 +262,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		s.record(sess, r, m, method, start, "error", -32000)
 		return
 	}
+	replayed := false
 	sse := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	if sse {
 		startSSE(w)
@@ -270,6 +273,18 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 	for {
 		select {
 		case d := <-p.ch:
+			if d.stopped && replayed {
+				d.data = errorMsg(orig["id"], -32000, fmt.Sprintf("server %s stopped during the request, again after one replay", s.name))
+			} else if d.stopped && s.replayable(method, orig) {
+				// One replay on the restarted child, shown in the activity: the client gets the answer without a new turn.
+				replayed = true
+				s.record(sess, r, orig, method, start, "replayed", d.code)
+				s.event("stopped during the read-only call %s: replayed once", toolName(orig))
+				if p, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern); err == nil {
+					continue
+				}
+				d = delivery{data: errorMsg(orig["id"], -32000, err.Error()), final: true, code: -32000}
+			}
 			switch {
 			case d.cancelled:
 				if !sse {
@@ -305,6 +320,25 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			return
 		}
 	}
+}
+
+// replayable: a call of a tool that says it changes nothing (readOnlyHint), on a server still configured and not stopped.
+func (s *server) replayable(method string, m msg) bool {
+	if method != "tools/call" {
+		return false
+	}
+	name := toolName(m)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readOnly[name] && !s.stopped && !s.removed
+}
+
+func toolName(m msg) string {
+	var p struct {
+		Name string `json:"name"`
+	}
+	json.Unmarshal(m["params"], &p)
+	return clip(p.Name, 128)
 }
 
 func (s *server) forward(ctx context.Context, sess *session, m msg, method string, modern bool) (*pending, error) {
