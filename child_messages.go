@@ -74,6 +74,7 @@ func (s *server) childResponse(m msg) {
 		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
 		if p.cacheAs == "tools/list" {
 			s.readOnly = readOnlyTools(m["result"])
+			activity.toolList(s.name, m["result"]) // the reference only: the writer reads the names, not this read loop
 		}
 	}
 	if p.sess != nil { // client requests only: the relay's own initialize is not a client error

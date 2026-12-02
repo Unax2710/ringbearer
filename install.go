@@ -35,6 +35,7 @@ type options struct {
 	tlsCert, tlsKey    string
 	readOnlyConfig     bool
 	syncClaude         bool
+	historyDays        int
 }
 
 // parseArgs splits "<subcommand> [flags]". Bare "[flags]" means run (backward compat).
@@ -69,9 +70,14 @@ func parseArgs(args []string) (cmd string, o options, err error) {
 	fs.StringVar(&o.tlsKey, "tls-key", "", "TLS private key file (with -tls-cert)")
 	fs.BoolVar(&o.readOnlyConfig, "read-only-config", false, "forbid adding, editing and removing servers from the dashboard")
 	fs.BoolVar(&o.syncClaude, "sync-claude", false, "mirror disabled servers into Claude Code's deniedMcpServers (user settings.json), so they are hidden in every project")
+	fs.IntVar(&o.historyDays, "history-days", defaultHistoryDays, "days of calls history kept in the logs folder, one calls-YYYY-MM-DD.jsonl file per day")
 	err = fs.Parse(args)
 	if err == nil && fs.NArg() > 0 {
 		fmt.Fprintf(&buf, "unexpected argument %q\n", fs.Arg(0))
+		err = errors.New("bad arguments")
+	}
+	if err == nil && o.historyDays < 1 {
+		buf.WriteString("-history-days must be at least 1\n")
 		err = errors.New("bad arguments")
 	}
 	if err == nil && o.tokenFile != "" && o.tokenEnv != "" {
@@ -195,6 +201,10 @@ func flagArgs(o options, cfg, logs string) []string {
 	}
 	if o.syncClaude {
 		a = append(a, "-sync-claude")
+	}
+	// 0: options not built by parseArgs, as the default.
+	if o.historyDays != 0 && o.historyDays != defaultHistoryDays {
+		a = append(a, "-history-days", strconv.Itoa(o.historyDays))
 	}
 	return a
 }

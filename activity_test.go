@@ -42,13 +42,13 @@ func TestActivityRing(t *testing.T) {
 	}
 }
 
-// The history file brings back the calls of the previous runs, the numbering goes on,
+// The day files bring back the calls of the previous runs, the numbering goes on,
 // and a line cut short by a crash loses only itself.
 func TestActivityPersist(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "calls.jsonl")
+	dir := t.TempDir()
 	run := func() *activityLog {
 		a := &activityLog{}
-		a.persist(path)
+		a.persist(dir, defaultHistoryDays)
 		return a
 	}
 	a := run()
@@ -56,7 +56,11 @@ func TestActivityPersist(t *testing.T) {
 		a.add(callRecord{Method: m, Server: "s"}, nil)
 	}
 	stopWriting(a)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	files := dayFiles(dir)
+	if len(files) == 0 {
+		t.Fatal("no day file")
+	}
+	f, err := os.OpenFile(filepath.Join(dir, files[len(files)-1]), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,20 +88,6 @@ func TestActivityPersist(t *testing.T) {
 func stopWriting(a *activityLog) {
 	close(a.lines)
 	<-a.done
-}
-
-// The rotated file holds the older calls: both are reloaded, in order.
-func TestActivityPersistRotated(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "calls.jsonl")
-	line := func(seq int) string { return "\n" + string(mustJSON(callRecord{Seq: int64(seq), Method: "m"})) }
-	os.WriteFile(path+".1", []byte(line(1)+line(2)), 0o600)
-	os.WriteFile(path, []byte(line(3)), 0o600)
-	var a activityLog
-	a.persist(path)
-	defer stopWriting(&a)
-	if got, seq := a.since(0); len(got) != 3 || seq != 3 || got[0].Seq != 1 {
-		t.Fatalf("%+v, seq %d", got, seq)
-	}
 }
 
 // Method and tool names come from the clients: the per-method counters are clipped and capped.
@@ -249,11 +239,11 @@ func TestActivityCachedAndWake(t *testing.T) {
 	}
 }
 
-// persistActivity sends the global activity log to a history file, as the relay does. The returned func stops
-// it and returns the file; other tests' late calls may be in it too.
+// persistActivity sends the global activity log to day files, as the relay does. The returned func stops
+// it and returns the files' content; other tests' late calls may be in it too.
 func persistActivity(tb testing.TB) func() []byte {
-	path := filepath.Join(tb.TempDir(), "calls.jsonl")
-	activity.persist(path)
+	dir := tb.TempDir()
+	activity.persist(dir, defaultHistoryDays)
 	stop := sync.OnceValue(func() []byte {
 		activity.mu.Lock()
 		lines := activity.lines
@@ -261,8 +251,7 @@ func persistActivity(tb testing.TB) func() []byte {
 		activity.mu.Unlock()
 		close(lines)
 		<-activity.done
-		b, _ := os.ReadFile(path)
-		return b
+		return historyBytes(dir)
 	})
 	tb.Cleanup(func() { stop() }) // before TempDir's: Windows cannot remove an open file
 	return stop
@@ -310,13 +299,12 @@ func TestHistoryArgsHash(t *testing.T) {
 // The argsHash key survives a restart: the same arguments keep the same hash from one run to the next.
 func TestHistorySaltKept(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "calls.jsonl")
 	run := func() string {
 		a := &activityLog{}
-		a.persist(path)
+		a.persist(dir, defaultHistoryDays)
 		a.add(callRecord{Method: "tools/call"}, json.RawMessage(`{"name":"q","arguments":{"n":1}}`))
 		stopWriting(a)
-		b, _ := os.ReadFile(path)
+		b := historyBytes(dir)
 		var c callRecord
 		json.Unmarshal(b[strings.LastIndex(string(b), "\n")+1:], &c)
 		return c.ArgsHash

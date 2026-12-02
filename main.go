@@ -102,7 +102,8 @@ func main() {
 	}
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
-	activity.persist(filepath.Join(logDir, "calls.jsonl"))
+	activity.persist(logDir, o.historyDays)
+	activity.event("", "relay start", version)
 	if secErr != nil {
 		relayFatal(secErr)
 	}
@@ -258,6 +259,13 @@ func newMux(reg *registry, g *guard) http.Handler {
 		calls, seq := activity.since(since)
 		writeJSON(w, map[string]any{"seq": seq, "calls": calls})
 	})
+	mux.HandleFunc("POST /admin/history/clear", func(w http.ResponseWriter, r *http.Request) {
+		if err := activity.clearHistory(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
@@ -309,12 +317,15 @@ func newMux(reg *registry, g *guard) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// Here, not in stop and restart: a config removal or change calls them too.
 		switch r.PathValue("action") {
 		case "stop":
+			activity.event(s.name, "stop", "dashboard")
 			s.stop()
 		case "start":
 			s.start()
 		case "restart":
+			activity.event(s.name, "restart", "dashboard")
 			s.restart()
 		default:
 			http.NotFound(w, r)

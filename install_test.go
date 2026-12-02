@@ -117,6 +117,29 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+// -history-days reaches the registered command line only when it is not the default.
+func TestHistoryDaysFlag(t *testing.T) {
+	if _, o, err := parseArgs(nil); err != nil || o.historyDays != defaultHistoryDays {
+		t.Fatalf("default: %d %v", o.historyDays, err)
+	}
+	if _, o, _ := parseArgs(nil); slices.Contains(flagArgs(o, "/c.json", "/l"), "-history-days") {
+		t.Errorf("default written to the command line: %q", flagArgs(o, "/c.json", "/l"))
+	}
+	_, o, err := parseArgs([]string{"-history-days", "10"})
+	if err != nil || o.historyDays != 10 {
+		t.Fatalf("-history-days 10: %d %v", o.historyDays, err)
+	}
+	args := flagArgs(o, "/c.json", "/l")
+	if _, back, err := parseArgs(args); err != nil || back.historyDays != 10 || !slices.Contains(args, "-history-days") {
+		t.Errorf("round trip: %q -> %d %v", args, back.historyDays, err)
+	}
+	for _, bad := range []string{"0", "-1", "x"} {
+		if _, _, err := parseArgs([]string{"-history-days", bad}); err == nil {
+			t.Errorf("-history-days %s accepted", bad)
+		}
+	}
+}
+
 func TestResolvePaths(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())

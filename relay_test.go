@@ -1161,3 +1161,87 @@ func TestDisabledStub(t *testing.T) {
 		t.Fatalf("real tools/list: %v", msgs)
 	}
 }
+
+// historyTo sends the global activity log to day files in a temp dir, as the relay does. The returned func stops
+// it; Cleanup does too, so the next tests record nothing.
+func historyTo(tb testing.TB) (dir string, stop func()) {
+	dir = tb.TempDir()
+	activity.persist(dir, defaultHistoryDays)
+	stop = sync.OnceFunc(func() {
+		activity.mu.Lock()
+		lines := activity.lines
+		activity.lines = nil // a late event must not send on the closed channel: that panics even in a select
+		activity.mu.Unlock()
+		close(lines)
+		<-activity.done
+	})
+	tb.Cleanup(stop) // before TempDir's: Windows cannot remove an open file
+	return dir, stop
+}
+
+// historyEvents returns the event lines of server in the day files of dir, oldest first, and the files' content.
+func historyEvents(t *testing.T, dir, server string) (events []eventRecord, raw string) {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(dir, "calls-*.jsonl")) // sorted by name: day order
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw += string(b)
+		for _, l := range strings.Split(string(b), "\n") {
+			var e eventRecord
+			if json.Unmarshal([]byte(l), &e) == nil && e.Event != "" && e.Server == server {
+				events = append(events, e)
+			}
+		}
+	}
+	return events, raw
+}
+
+// A server's start, ready, crash, idle stop and wake land in the day file in order, and its tool list with the
+// names only.
+func TestHistoryEvents(t *testing.T) {
+	dir, stop := historyTo(t)
+	def := fakeDef(t)
+	def.IdleTimeout = "1s"
+	s, base := newTestServerDef(t, def)
+	a := newSession(t, base) // wakes the lazy server
+	if msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); len(msgs) != 1 || msgs[0]["result"] == nil {
+		t.Fatalf("tools/list: %v", msgs)
+	}
+	post(t, base, a, `{"jsonrpc":"2.0","id":2,"method":"crash"}`)
+	waitStatus(t, s, "restart after the crash", func(st serverStatus) bool { return st.Pid != 0 })
+	waitStatus(t, s, "idle stop after the restart", isIdle)
+	childState(t, base, a) // wakes it again
+	stop()
+
+	// ready is sent once the waiting requests are released: a tools line or the end of the test may come first.
+	events, raw := historyEvents(t, dir, "fake")
+	want := []string{"wake", "start", "ready", "crash", "start", "ready", "stop", "wake", "start"}
+	var kinds []string
+	i, tools := 0, 0
+	for _, e := range events {
+		kinds = append(kinds, e.Event)
+		if i < len(want) && e.Event == want[i] {
+			i++
+		}
+		switch {
+		case e.Event == "tools":
+			tools++
+			if !slices.Equal(e.Tools, []string{"sleep"}) || e.Bytes == 0 || e.Partial {
+				t.Errorf("tools line: %+v", e)
+			}
+		case e.Event == "crash" && e.Detail != "code 3":
+			t.Errorf("crash line: %+v", e)
+		case e.Event == "stop" && e.Detail != "idle":
+			t.Errorf("stop line: %+v", e)
+		}
+	}
+	if i < len(want) || tools == 0 {
+		t.Fatalf("events %q, want in this order %q and a tools line", kinds, want)
+	}
+	if strings.Contains(raw, "Waits N seconds") || strings.Contains(raw, "inputSchema") {
+		t.Fatalf("tool descriptions in the history: %s", raw)
+	}
+}

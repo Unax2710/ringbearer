@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
@@ -36,7 +35,7 @@ type callRecord struct {
 	Session   string  `json:"session,omitempty"`   // sessionHash of the session id; empty in 2026-07-28 (no session)
 	Cached    bool    `json:"cached,omitempty"`    // answered from listCache while the server was asleep
 	WakeMs    float64 `json:"wakeMs,omitempty"`    // wait for the child this call woke, µs precision like ms
-	ArgsHash  string  `json:"argsHash,omitempty"`  // calls.jsonl only (writeFile): same tool and arguments, same hash
+	ArgsHash  string  `json:"argsHash,omitempty"`  // day files only (writeFile): same tool and arguments, same hash
 }
 
 // callEnd is how a client request ended, for record.
@@ -48,11 +47,13 @@ type callEnd struct {
 	wake        time.Duration
 }
 
-// histLine is a call on its way to calls.jsonl.
-// The queue holds params only up to maxHashedParams: a slow disk pins at most 1024 of them.
+// histLine is a call, an event or a tool list on its way to the day file.
+// The queue holds call params only up to maxHashedParams: a slow disk pins at most 1024 of them.
+// A tool list's result is the one listCache keeps anyway.
 type histLine struct {
 	c      callRecord
-	params json.RawMessage // tools/call request params, for argsHash: never kept in the ring
+	params json.RawMessage // tools/call request params, for argsHash, or a tools/list result: never kept in the ring
+	ev     *eventRecord    // an event or a tool list, instead of a call
 }
 
 type clientCount struct {
@@ -63,14 +64,15 @@ type clientCount struct {
 const ringSize = 500
 
 // activityLog keeps the last ringSize calls of all servers in a fixed array: RAM stays flat.
-// Once persist is called, each call is also appended to a file, so the history survives a relay restart.
+// Once persist is called, each call is also appended to the day files, so the history survives a relay restart.
 type activityLog struct {
 	mu      sync.Mutex
 	seq     int64
 	ring    [ringSize]callRecord
-	lines   chan histLine // to writeFile, nil until persist: a slow disk (an antivirus scan) never holds up a request
-	done    chan struct{} // closed when writeFile has ended (tests close lines to flush the file)
-	dropped bool          // lines was full: said once in relay.log, not at every call
+	lines   chan histLine   // to writeFile, nil until persist: a slow disk (an antivirus scan) never holds up a request
+	clears  chan chan error // to writeFile: clearHistory's requests, nil until persist
+	done    chan struct{}   // closed when writeFile has ended (tests close lines to flush the file)
+	dropped bool            // lines was full: said once in relay.log, not at every call
 }
 
 var activity activityLog
@@ -81,46 +83,22 @@ func (a *activityLog) add(c callRecord, params json.RawMessage) {
 	a.seq++
 	c.Seq = a.seq
 	a.ring[a.seq%ringSize] = c
+	a.queue(histLine{c: c, params: params})
+}
+
+// queue hands l to writeFile without waiting; a.mu is held.
+func (a *activityLog) queue(l histLine) {
 	if a.lines == nil {
 		return
 	}
 	select {
-	case a.lines <- histLine{c, params}: // marshalled by writeFile, off the request path
+	case a.lines <- l: // marshalled by writeFile, off the request path
 	default:
 		if !a.dropped {
 			a.dropped = true
-			log.Printf("calls history: the disk is too slow, some calls are missing from calls.jsonl (the dashboard still shows them)")
+			log.Printf("calls history: the disk is too slow, some lines are missing from the day files (the dashboard still shows the calls)")
 		}
 	}
-}
-
-// writeFile gets lines and done as arguments: a test may reset a.lines (under a.mu) while it drains.
-func writeFile(lines <-chan histLine, done chan struct{}, w *rotatingFile, salt []byte) {
-	defer close(done)
-	defer w.Close()
-	failed := false
-	for l := range lines {
-		if l.params != nil {
-			l.c.ArgsHash = argsHash(salt, l.params)
-		}
-		// Newline first: a line cut short by a crash or a full disk ends there, and this call starts a clean one.
-		_, err := w.Write(append([]byte{'\n'}, mustJSON(l.c)...))
-		if err != nil && !failed {
-			log.Printf("calls history: %v (the dashboard still shows the calls)", err)
-		}
-		failed = err != nil // said once per failure, again after a recovery
-	}
-}
-
-// persist reloads the calls recorded in path by earlier runs, then appends each new call to it
-// (5 MB, then path.1 like the logs). The numbering goes on from the last recorded call.
-func (a *activityLog) persist(path string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.load(path + ".1") // older calls first
-	a.load(path)
-	a.lines, a.done = make(chan histLine, 1024), make(chan struct{})
-	go writeFile(a.lines, a.done, newRotatingFile(path), historySalt(strings.TrimSuffix(path, ".jsonl")+".salt"))
 }
 
 // historySalt reads the argsHash key next to the history, or creates it: hashes stay comparable across restarts.
@@ -176,25 +154,6 @@ func errorText(s string) string {
 		n++
 	}
 	return strings.Clone(s) // a slice would keep the whole message alive in the ring
-}
-
-func (a *activityLog) load(path string) {
-	f, err := os.Open(path)
-	if err != nil {
-		return // no history yet
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		var c callRecord
-		// Skipped: empty lines, a line cut short, anything out of order, and a number that would overflow seq.
-		if json.Unmarshal(sc.Bytes(), &c) != nil || c.Seq <= a.seq || c.Seq > 1<<53 {
-			continue
-		}
-		c.ArgsHash = "" // file only: the dashboard never gets it
-		a.seq = c.Seq
-		a.ring[c.Seq%ringSize] = c
-	}
 }
 
 // since returns the calls after seq (at most the ringSize last ones) and the last seq.

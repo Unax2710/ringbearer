@@ -426,6 +426,7 @@ func (s *server) waitReady(ctx context.Context) (time.Duration, error) {
 	}
 	if woken {
 		s.event("woken by a request")
+		activity.event(s.name, "wake", "")
 		s.nudge()
 	}
 	var err error
