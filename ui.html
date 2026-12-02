@@ -215,8 +215,10 @@
   .views { display:flex; flex-wrap:wrap; gap:4px; margin-left:auto; padding:3px; background:var(--sunken); border:1px solid var(--line); border-radius:12px; }
   .views .btn { border-color:transparent; background:none; }
   .views .btn:hover:not([aria-disabled=true]) { border-color:transparent; background:var(--surface); }
-  .an-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap:16px; margin:0 0 16px; }
-  .an-card { padding:16px 18px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); }
+  .views .btn[aria-current=true] { color:var(--text); font-weight:600; background:var(--surface); border-color:var(--line2); box-shadow:var(--shadow); }
+  .an-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap:0 16px; margin:0; }
+  /* subgrid: the label, value and sparkline rows line up across the cards of a row, whatever the label length. No row gap: it would also open inside each card; the margin spaces the rows. */
+  .an-card { display:grid; grid-row:span 3; grid-template-rows:subgrid; align-content:start; margin-bottom:16px; padding:16px 18px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); }
   .an-card dt { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
   .an-card dd { margin:4px 0 0; font-size:22px; font-weight:650; letter-spacing:-.02em; }
   .an-card dd small { display:block; font-size:12px; font-weight:400; letter-spacing:0; color:var(--muted); }
@@ -241,6 +243,7 @@
   .an-chart g:hover .hit { fill:var(--sunken); }
   .an-chart .ax { stroke:var(--line2); }
   .an-line { margin:8px 0 0; font-size:13px; color:var(--muted); }
+  #an-notes:not(:empty), #an-cnotes:not(:empty), #an-lnotes:not(:empty), #an-enotes:not(:empty), #an-ereps-h { margin-bottom:12px; }
   .an-title { margin:0; font-size:16px; font-weight:650; overflow-wrap:anywhere; }
   .an-box td .more { margin-left:8px; padding:2px 10px; font-size:12px; }
   .an-box td.call { min-width:220px; }
@@ -1229,6 +1232,8 @@ $('an-back').onclick = () => {
   anRefocus = toolKey(anTool); anTool = null; $('an-det').hidden = true; $('an-over').hidden = false;
   focusTool(anRefocus); anLoad();
 };
+// The open view's button is marked current in the views group.
+const viewOn = id => { for (const b of ['an-compare', 'an-cleanup', 'an-errors']) if (b === id) $(b).setAttribute('aria-current', 'true'); else $(b).removeAttribute('aria-current'); };
 // After a sort the header buttons are rebuilt: focus the active one again.
 const sortFocus = row => { const b = $(row).querySelector('th:not([aria-sort=none]) button'); if (b) b.focus(); };
 
@@ -1236,32 +1241,32 @@ const sortFocus = row => { const b = $(row).querySelector('th:not([aria-sort=non
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
 $('an-compare').onclick = () => {
-  anCmp = true; anTool = null; anCln = false; anErrs = false;
+  anCmp = true; anTool = null; anCln = false; anErrs = false; viewOn('an-compare');
   $('an-over').hidden = true; $('an-det').hidden = true; $('an-cln').hidden = true; $('an-errs').hidden = true; $('an-cmp').hidden = false;
   set($('an-notes'), '');
   if (!$('an-af').value) { $('an-bf').value = daysAgo(13); $('an-bt').value = daysAgo(7); $('an-af').value = daysAgo(6); $('an-at').value = daysAgo(0); }
   anLoad();
 };
-$('an-cback').onclick = () => { anCmp = false; $('an-cmp').hidden = true; $('an-over').hidden = false; $('an-compare').focus(); anLoad(); };
+$('an-cback').onclick = () => { anCmp = false; viewOn(''); $('an-cmp').hidden = true; $('an-over').hidden = false; $('an-compare').focus(); anLoad(); };
 $('an-cgo').onclick = anLoad;
 
 // ---- Cleanup ----
 $('an-cleanup').onclick = () => {
-  anCln = true; anCmp = false; anTool = null; anErrs = false;
+  anCln = true; anCmp = false; anTool = null; anErrs = false; viewOn('an-cleanup');
   $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = true; $('an-errs').hidden = true; $('an-cln').hidden = false;
   set($('an-notes'), '');
   anLoad();
 };
-$('an-lback').onclick = () => { anCln = false; $('an-cln').hidden = true; $('an-over').hidden = false; $('an-cleanup').focus(); anLoad(); };
+$('an-lback').onclick = () => { anCln = false; viewOn(''); $('an-cln').hidden = true; $('an-over').hidden = false; $('an-cleanup').focus(); anLoad(); };
 
 // ---- Errors: failed calls grouped by tool and normalized message, and repeated attempts. For reading only. ----
 $('an-errors').onclick = () => {
-  anErrs = true; anCmp = false; anCln = false; anTool = null;
+  anErrs = true; anCmp = false; anCln = false; anTool = null; viewOn('an-errors');
   $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = true; $('an-cln').hidden = true; $('an-errs').hidden = false;
   set($('an-notes'), '');
   anLoad();
 };
-$('an-eback').onclick = () => { anErrs = false; $('an-errs').hidden = true; $('an-over').hidden = false; $('an-errors').focus(); anLoad(); };
+$('an-eback').onclick = () => { anErrs = false; viewOn(''); $('an-errs').hidden = true; $('an-over').hidden = false; $('an-errors').focus(); anLoad(); };
 $('an-within').onchange = anLoad;
 // unknown: no message was kept for these calls (older history, or a message over 64 KB): a gap, never "no error".
 const KINDS = { invalid: 'invalid arguments', guard: 'guard refusal', timeout: 'timeout', cancelled: 'cancelled', crash: 'crash', other: 'other', unknown: 'no message kept' };

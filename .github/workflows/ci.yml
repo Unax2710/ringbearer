@@ -134,6 +134,16 @@ jobs:
       - name: Dashboard screenshots
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
+          # Two failing calls in one session (the smoke server has no prompts), so the Errors view has a group and a repeated attempt.
+          h=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
+          sid=$(curl -sS -D - -o /dev/null -X POST "$BASE/servers/smoke/mcp" "${h[@]}" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci-errors","version":"1"}}}' \
+            | tr -d '\r' | sed -n 's/^[Mm][Cc][Pp]-[Ss]ession-[Ii][Dd]: //p')
+          for i in 1 2; do
+            curl -sS -o /dev/null -X POST "$BASE/servers/smoke/mcp" "${h[@]}" -H "Mcp-Session-Id: $sid" -H 'MCP-Protocol-Version: 2025-06-18' \
+              -d '{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"missing","arguments":{"topic":"ci"}}}'
+          done
+          curl -sS "$BASE/admin/analysis/errors?period=24h"; echo
           chrome() { google-chrome --headless --disable-gpu --no-sandbox --window-size=1400,1000 --virtual-time-budget=5000 "$@"; }
           chrome --screenshot="$RUNNER_TEMP/shots/dashboard.png" "$BASE/"
           chrome --screenshot="$RUNNER_TEMP/shots/connect.png" "$BASE/#connect"
