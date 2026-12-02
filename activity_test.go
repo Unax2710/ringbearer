@@ -185,6 +185,10 @@ func TestActivity(t *testing.T) {
 	if strings.Contains(string(raw), "hunter2") || strings.Contains(string(raw), "pw") || strings.Contains(string(raw), "token") {
 		t.Fatalf("arguments or URI secrets in the activity log: %s", raw)
 	}
+	// A failed tool call keeps its argument names, a successful one none.
+	if strings.Join(a[4].ArgNames, ",") != "seconds" || a[1].ArgNames != nil {
+		t.Fatalf("argument names: fail %q, sleep %q", a[4].ArgNames, a[1].ArgNames)
+	}
 	if got := brief(callsOf(t, base, seq0, "actM", 1)); got != "actM|1|fake|tools/list||ok|0" {
 		t.Fatalf("2026-07-28 client: %s", got)
 	}
@@ -520,5 +524,18 @@ func TestLegacySSE(t *testing.T) {
 			t.Fatal("session still alive after its stream closed")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Only the names of a tool call's arguments are kept: [] when it has none, nil when they cannot be read.
+func TestArgNamesOf(t *testing.T) {
+	if got := argNamesOf(json.RawMessage(`{"name":"q","arguments":{"sql":"hunter2","db":"x"}}`)); strings.Join(got, ",") != "db,sql" {
+		t.Errorf("names %q, want db,sql", got)
+	}
+	if got := argNamesOf(json.RawMessage(`{"name":"q"}`)); got == nil || len(got) != 0 {
+		t.Errorf("no arguments: %#v, want []", got)
+	}
+	if got := argNamesOf(json.RawMessage(`{"name":"q","arguments":"x"}`)); got != nil {
+		t.Errorf("unreadable arguments: %#v, want nil", got)
 	}
 }

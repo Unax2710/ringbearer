@@ -270,6 +270,7 @@ func newMux(reg *registry, g *guard) http.Handler {
 	mux.HandleFunc("GET /admin/analysis", analysisHandler(reg.logDir))
 	mux.HandleFunc("GET /admin/analysis/tool", toolAnalysisHandler(reg.logDir))
 	mux.HandleFunc("GET /admin/analysis/cleanup", cleanupHandler(reg))
+	mux.HandleFunc("GET /admin/analysis/errors", errorsHandler(reg.logDir))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
