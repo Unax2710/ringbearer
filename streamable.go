@@ -260,7 +260,8 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		return
 	}
 	orig := maps.Clone(m) // forward rewrites the id and progress token: a replay starts again from the client's message
-	p, wake, err := s.forward(r.Context(), sess, m, method, modern, true) // wake: the first forward's, a replay does not wake the server again
+	// wake is the first forward's: a replay does not wake the server again.
+	p, wake, err := s.forward(r.Context(), sess, m, method, modern, true)
 	if err != nil {
 		reply := errorMsg(m["id"], -32000, err.Error())
 		w.Header().Set("Content-Type", "application/json")
