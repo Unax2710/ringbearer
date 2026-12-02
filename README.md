@@ -6,6 +6,7 @@
 [![go version](https://img.shields.io/github/go-mod/go-version/Unax2710/ringbearer)](https://github.com/Unax2710/ringbearer/blob/main/go.mod)
 [![go reference](https://pkg.go.dev/badge/github.com/Unax2710/ringbearer.svg)](https://pkg.go.dev/github.com/Unax2710/ringbearer)
 [![Unax2710/ringbearer MCP server](https://glama.ai/mcp/servers/Unax2710/ringbearer/badges/score.svg)](https://glama.ai/mcp/servers/Unax2710/ringbearer)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/unax2710/ringbearer)
 
 **One MCP to rule them all.** A small relay that runs one shared copy of each of your stdio MCP servers and serves it to every client session over Streamable HTTP.
 
