@@ -44,7 +44,7 @@ func (s *server) supervise() {
 		s.mu.Unlock()
 
 		started := time.Now()
-		s.runChild()
+		exit := s.runChild()
 
 		s.mu.Lock()
 		manual, stopped, giveUp := s.manual, s.stopped, false
@@ -64,6 +64,9 @@ func (s *server) supervise() {
 			}
 		}
 		s.mu.Unlock()
+		if !manual && !stopped {
+			activity.event(s.name, "crash", exit)
+		}
 		if manual || stopped || giveUp || time.Since(started) > time.Minute {
 			backoff = time.Second
 		}
@@ -82,7 +85,8 @@ func (s *server) supervise() {
 	}
 }
 
-func (s *server) runChild() {
+// runChild returns how the child ended, without a timestamp: the history's crash detail.
+func (s *server) runChild() string {
 	s.mu.Lock()
 	def := s.def
 	s.mu.Unlock()
@@ -100,7 +104,7 @@ func (s *server) runChild() {
 		s.mu.Lock()
 		s.lastExit = time.Now().Format(time.DateTime) + " cannot start: " + err.Error()
 		s.mu.Unlock()
-		return
+		return "cannot start: " + err.Error()
 	}
 	j := attachJob(cmd.Process)
 	kill := j.kill
@@ -121,6 +125,7 @@ func (s *server) runChild() {
 	}
 	s.mu.Unlock()
 	s.event("started, pid %d", cmd.Process.Pid)
+	activity.event(s.name, "start", "")
 	if abort {
 		kill()
 	}
@@ -157,6 +162,7 @@ func (s *server) runChild() {
 	}
 	s.mu.Unlock()
 	s.event("stopped: %s, %d in-flight request(s) failed", exitText(err), len(failed))
+	return exitText(err)
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
@@ -235,6 +241,7 @@ func (s *server) idleStop(idle time.Duration, dead chan struct{}) {
 		kill := s.kill
 		s.mu.Unlock()
 		s.event("idle, stopped")
+		activity.event(s.name, "stop", "idle")
 		kill()
 		return
 	}
@@ -334,6 +341,7 @@ func (s *server) initialize(ready, dead chan struct{}, respawn bool) {
 	close(ready)
 	s.mu.Unlock()
 	s.event("ready")
+	activity.event(s.name, "ready", "")
 	// Also after an idle stop: the server may have changed on disk meanwhile, and a re-list is cheap.
 	if respawn {
 		s.broadcastListChanged(r.Result)

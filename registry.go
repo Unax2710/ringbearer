@@ -25,6 +25,7 @@ type registry struct {
 	servers  map[string]*server
 	disabled map[string]bool // in the config with "enabled": false: served by serveDisabled
 	modTime  time.Time
+	applied  bool // the first apply adds every server: only later ones are "added" in the history
 }
 
 func (g *registry) get(name string) *server {
@@ -149,14 +150,18 @@ func (g *registry) apply() error {
 			}
 			s.event("removed from config")
 			s.remove()
+			activity.event(name, "config", "removed") // after remove: a later tools/list answer is not queued past it
 			delete(g.servers, name)
 		}
 	}
 	for name, def := range defs {
 		if s, ok := g.servers[name]; ok {
-			if s.setDef(def) && !s.isStopped() {
-				s.event("config changed")
-				s.restart()
+			if s.setDef(def) {
+				activity.event(name, "config", "changed")
+				if !s.isStopped() {
+					s.event("config changed")
+					s.restart()
+				}
 			}
 			continue
 		}
@@ -164,8 +169,12 @@ func (g *registry) apply() error {
 		s := newServer(name, def, newRotatingFile(path))
 		s.logPath = path
 		g.servers[name] = s
+		if g.applied {
+			activity.event(name, "config", "added")
+		}
 		go s.supervise()
 	}
+	g.applied = true
 	return nil
 }
 

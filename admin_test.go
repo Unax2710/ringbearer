@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -112,6 +116,57 @@ func TestRemoveClosesStreams(t *testing.T) {
 		case <-ended:
 		case <-timeout:
 			t.Fatalf("%s stream of a removed server still open 5 s later", what)
+		}
+	}
+}
+
+// Clearing the history needs X-Ringbearer like every admin POST, and removes the day files.
+func TestHistoryClearEndpoint(t *testing.T) {
+	dir, _ := historyTo(t)
+	ts := httptest.NewServer(newMux(&registry{}, newGuard(defaultAddr, nil, "")))
+	t.Cleanup(ts.Close)
+	activity.event("", "relay start", "test")
+	days := func() []string {
+		f, _ := filepath.Glob(filepath.Join(dir, "calls-*.jsonl"))
+		return f
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(days()) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no day file after an event")
+		}
+	}
+	wipe := func(withHeader bool) (int, map[string]any) {
+		req, _ := http.NewRequest("POST", ts.URL+"/admin/history/clear", nil)
+		if withHeader {
+			req.Header.Set("X-Ringbearer", "1")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body map[string]any
+		json.NewDecoder(resp.Body).Decode(&body)
+		return resp.StatusCode, body
+	}
+	if code, _ := wipe(false); code != http.StatusForbidden {
+		t.Fatalf("without X-Ringbearer: %d", code)
+	}
+	code, body := wipe(true)
+	if code != http.StatusOK {
+		t.Fatalf("with X-Ringbearer: %d", code)
+	}
+	if _, ok := body["seq"]; !ok {
+		t.Fatalf("no seq in the clear answer: %v", body)
+	}
+	// Only the known tool lists may be written again after a clear.
+	for _, f := range days() {
+		b, _ := os.ReadFile(f)
+		for _, l := range strings.Split(string(b), "\n") {
+			var e eventRecord
+			if json.Unmarshal([]byte(l), &e) == nil && e.Event != "" && e.Event != "tools" {
+				t.Fatalf("%s kept after a clear: %s", filepath.Base(f), l)
+			}
 		}
 	}
 }
