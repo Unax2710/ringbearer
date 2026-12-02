@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -30,11 +33,15 @@ type clientCount struct {
 
 const ringSize = 500
 
-// activityLog keeps the last ringSize calls of all servers in a fixed array: RAM stays flat, nothing goes to disk.
+// activityLog keeps the last ringSize calls of all servers in a fixed array: RAM stays flat.
+// Once persist is called, each call is also appended to a file, so the history survives a relay restart.
 type activityLog struct {
-	mu   sync.Mutex
-	seq  int64
-	ring [ringSize]callRecord
+	mu      sync.Mutex
+	seq     int64
+	ring    [ringSize]callRecord
+	lines   chan []byte   // to writeFile, nil until persist: a slow disk (an antivirus scan) never holds up a request
+	done    chan struct{} // closed when writeFile has ended (tests close lines to flush the file)
+	dropped bool          // lines was full: said once in relay.log, not at every call
 }
 
 var activity activityLog
@@ -45,6 +52,60 @@ func (a *activityLog) add(c callRecord) {
 	a.seq++
 	c.Seq = a.seq
 	a.ring[a.seq%ringSize] = c
+	if a.lines == nil {
+		return
+	}
+	// Newline first: a line cut short by a crash or a full disk ends there, and this call starts a clean one.
+	select {
+	case a.lines <- append([]byte{'\n'}, mustJSON(c)...):
+	default:
+		if !a.dropped {
+			a.dropped = true
+			log.Printf("calls history: the disk is too slow, some calls are missing from calls.jsonl (the dashboard still shows them)")
+		}
+	}
+}
+
+func (a *activityLog) writeFile(w *rotatingFile) {
+	defer close(a.done)
+	defer w.Close()
+	failed := false
+	for line := range a.lines {
+		_, err := w.Write(line)
+		if err != nil && !failed {
+			log.Printf("calls history: %v (the dashboard still shows the calls)", err)
+		}
+		failed = err != nil // said once per failure, again after a recovery
+	}
+}
+
+// persist reloads the calls recorded in path by earlier runs, then appends each new call to it
+// (5 MB, then path.1 like the logs). The numbering goes on from the last recorded call.
+func (a *activityLog) persist(path string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.load(path + ".1") // older calls first
+	a.load(path)
+	a.lines, a.done = make(chan []byte, 1024), make(chan struct{})
+	go a.writeFile(newRotatingFile(path))
+}
+
+func (a *activityLog) load(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return // no history yet
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		var c callRecord
+		// Skipped: empty lines, a line cut short, anything out of order, and a number that would overflow seq.
+		if json.Unmarshal(sc.Bytes(), &c) != nil || c.Seq <= a.seq || c.Seq > 1<<53 {
+			continue
+		}
+		a.seq = c.Seq
+		a.ring[c.Seq%ringSize] = c
+	}
 }
 
 // since returns the calls after seq (at most the ringSize last ones) and the last seq.
@@ -56,7 +117,9 @@ func (a *activityLog) since(seq int64) ([]callRecord, int64) {
 	}
 	out := []callRecord{}
 	for i := max(seq+1, a.seq-ringSize+1, 1); i <= a.seq; i++ {
-		out = append(out, a.ring[i%ringSize])
+		if c := a.ring[i%ringSize]; c.Seq == i { // a call the history file lost leaves a stale slot
+			out = append(out, c)
+		}
 	}
 	return out, a.seq
 }

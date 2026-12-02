@@ -4,6 +4,10 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- The calls history survives a relay restart: every call (time, client, server, tool, duration, status, never arguments or results) is also appended to `calls.jsonl` in the logs folder (5 MB, then `calls.jsonl.1`), and the relay reloads the last 500 at start, so the dashboard and `/admin/calls` show them again. Until now a restart (logon, update, crash) wiped it.
+
 ## [0.5.0] - 2026-11-30
 
 ### Removed
