@@ -160,7 +160,7 @@ func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte,
 	wake, err := s.waitInit(r.Context())
 	if err != nil {
 		reply = errorMsg(m["id"], -32000, err.Error())
-		s.record(sess, r, m, "initialize", start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error())})
+		s.record(sess, r, m, "initialize", start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error()), wake: wake})
 		return reply, false
 	}
 	s.mu.Lock()
@@ -260,15 +260,14 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		return
 	}
 	orig := maps.Clone(m) // forward rewrites the id and progress token: a replay starts again from the client's message
-	p, err := s.forward(r.Context(), sess, m, method, modern, true)
+	p, wake, err := s.forward(r.Context(), sess, m, method, modern, true) // wake: the first forward's, a replay does not wake the server again
 	if err != nil {
 		reply := errorMsg(m["id"], -32000, err.Error())
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(reply)
-		s.record(sess, r, m, method, start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error())})
+		s.record(sess, r, m, method, start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error()), wake: wake})
 		return
 	}
-	wake := p.wake // the first forward's: a replay does not wake the server again
 	replayed := false
 	sse := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	if sse {
@@ -281,14 +280,14 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		select {
 		case d := <-p.ch:
 			if d.stopped && replayed {
-				d.text = fmt.Sprintf("server %s stopped during the request, again after one replay", s.name)
-				d.data = errorMsg(orig["id"], -32000, d.text)
+				text := fmt.Sprintf("server %s stopped during the request, again after one replay", s.name)
+				d.data, d.text = errorMsg(orig["id"], -32000, text), errorText(text)
 			} else if d.stopped && s.replayable(method, orig) {
 				// One replay on the restarted child, shown in the activity: the client gets the answer without a new turn.
 				replayed = true
 				s.record(sess, r, orig, method, start, callEnd{status: "replayed", code: d.code})
 				s.event("stopped during the read-only call %s: replayed once", toolName(orig))
-				if p, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern, false); err == nil {
+				if p, _, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern, false); err == nil {
 					continue
 				}
 				d = delivery{data: errorMsg(orig["id"], -32000, err.Error()), final: true, code: -32000, text: errorText(err.Error())}
@@ -351,12 +350,13 @@ func toolName(m msg) string {
 }
 
 // forward sends a client request to the child. count is false for a replay: the call was counted when first sent.
-func (s *server) forward(ctx context.Context, sess *session, m msg, method string, modern, count bool) (*pending, error) {
-	wake, err := s.waitReady(ctx)
+// wake is the wait for the child when this request woke it, even when forward fails.
+func (s *server) forward(ctx context.Context, sess *session, m msg, method string, modern, count bool) (p *pending, wake time.Duration, err error) {
+	wake, err = s.waitReady(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wake, err
 	}
-	p := &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), wake: wake, ch: make(chan delivery, 32)}
+	p = &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), ch: make(chan delivery, 32)}
 	if modern {
 		p.modern = method
 	}
@@ -376,7 +376,7 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 		delete(s.pending, id)
 		delete(sess.byOrig, key(p.origID))
 		s.mu.Unlock()
-		return nil, fmt.Errorf("server %s unavailable: %v", s.name, err)
+		return nil, wake, fmt.Errorf("server %s unavailable: %v", s.name, err)
 	}
 	return p, nil
 }
@@ -427,17 +427,18 @@ func (s *server) waitReady(ctx context.Context) (time.Duration, error) {
 		s.event("woken by a request")
 		s.nudge()
 	}
+	var err error
 	select {
 	case <-ready:
-		if woken {
-			return time.Since(asked), nil
-		}
-		return 0, nil
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		err = ctx.Err()
 	case <-time.After(time.Minute):
-		return 0, fmt.Errorf("server %s not ready after 60 s", s.name)
+		err = fmt.Errorf("server %s not ready after 60 s", s.name)
 	}
+	if !woken {
+		return 0, err
+	}
+	return time.Since(asked), err // also on a failed wake: that wait is what the activity must show
 }
 
 func (s *server) get(w http.ResponseWriter, r *http.Request) {

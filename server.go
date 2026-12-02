@@ -35,9 +35,8 @@ type pending struct {
 	sess    *session // nil for the relay's own initialize
 	origID  json.RawMessage
 	origTok json.RawMessage
-	modern  string        // method of a 2026-07-28 request, whose result needs the fields that revision requires
-	cacheAs string        // listCache key of an un-paginated list request, "" otherwise
-	wake    time.Duration // wait for the child this request woke, 0 if it was up
+	modern  string // method of a 2026-07-28 request, whose result needs the fields that revision requires
+	cacheAs string // listCache key of an un-paginated list request, "" otherwise
 	// All sends happen under server.mu and progress always leaves a free slot:
 	// the final response is never blocked.
 	ch chan delivery

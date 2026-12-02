@@ -56,25 +56,13 @@ func (s *server) childResponse(m msg) {
 	var result struct {
 		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
 	}
-	var rpcErr struct {
-		Code    int
-		Message string
-	}
+	var rpcErr struct{ Code int }
 	json.Unmarshal(m["result"], &result)
 	json.Unmarshal(m["error"], &rpcErr)
-	text := rpcErr.Message
-	if result.IsError { // content is only read for a failure: a success may be megabytes
-		var r struct{ Content []json.RawMessage }
-		json.Unmarshal(m["result"], &r)
-		for _, c := range r.Content {
-			var item struct{ Type, Text string }
-			if json.Unmarshal(c, &item) == nil && item.Type == "text" {
-				text = item.Text
-				break
-			}
-		}
+	text := ""
+	if _, isErr := m["error"]; isErr || result.IsError { // only a failure is read again: a success may be megabytes
+		text = errorText(errorMessage(m))
 	}
-	text = errorText(text)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pending[id]
@@ -100,6 +88,29 @@ func (s *server) childResponse(m msg) {
 		modernResult(m, p.modern)
 	}
 	p.ch <- delivery{data: mustJSON(m), final: true, code: rpcErr.Code, toolErr: result.IsError, text: text}
+}
+
+// maxErrorScan bounds the work spent on an error's text: the child's read loop delivers every client's replies.
+const maxErrorScan = 64 << 10
+
+// errorMessage is the message of a JSON-RPC error, or the first text item of an isError result.
+// shortcut: a larger failure keeps no text; raise maxErrorScan if real error messages get cut off.
+func errorMessage(m msg) string {
+	if len(m["error"])+len(m["result"]) > maxErrorScan {
+		return ""
+	}
+	var e struct{ Message string }
+	if json.Unmarshal(m["error"], &e) == nil && e.Message != "" {
+		return e.Message
+	}
+	var r struct{ Content []struct{ Type, Text string } }
+	json.Unmarshal(m["result"], &r)
+	for _, c := range r.Content {
+		if c.Type == "text" {
+			return c.Text
+		}
+	}
+	return ""
 }
 
 // listMethods are the list requests an idle server answers from its child's last result, so a client

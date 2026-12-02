@@ -104,7 +104,7 @@ func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg, sess *s
 		reply := errorMsg(m["id"], -32000, err.Error())
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(reply)
-		s.record(sess, r, m, "server/discover", start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error())})
+		s.record(sess, r, m, "server/discover", start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error()), wake: wake})
 		return
 	}
 	s.mu.Lock()
