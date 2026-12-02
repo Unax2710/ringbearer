@@ -378,7 +378,7 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 		s.mu.Unlock()
 		return nil, wake, fmt.Errorf("server %s unavailable: %v", s.name, err)
 	}
-	return p, nil
+	return p, wake, nil
 }
 
 // rewriteProgressToken replaces the client's progress token with the relay id: two sessions
