@@ -22,7 +22,7 @@ type callRecord struct {
 	Method  string    `json:"method"`
 	Name    string    `json:"name,omitempty"` // tool, prompt or skill name, or resource URI
 	Ms      float64   `json:"ms"`             // duration, µs precision: cached lists and relay answers take well under 1 ms
-	Status  string    `json:"status"`         // ok, error (JSON-RPC error), tool error (isError result), cancelled (by the client, or it left first)
+	Status  string    `json:"status"`         // ok, error (JSON-RPC error), tool error (isError result), cancelled (by the client, or it left first), replayed (a read-only call sent again after a crash)
 	Code    int       `json:"code,omitempty"` // JSON-RPC error code
 }
 
@@ -160,7 +160,9 @@ func (s *server) record(sess *session, r *http.Request, m msg, method string, st
 		key = "other"
 	}
 	cc := s.clients[key]
-	cc.Calls++
+	if status != "replayed" { // the replay's own record counts the client's call once
+		cc.Calls++
+	}
 	if status == "error" || status == "tool error" {
 		cc.Errors++
 	}

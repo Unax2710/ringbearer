@@ -255,7 +255,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		return
 	}
 	orig := maps.Clone(m) // forward rewrites the id and progress token: a replay starts again from the client's message
-	p, err := s.forward(r.Context(), sess, m, method, modern)
+	p, err := s.forward(r.Context(), sess, m, method, modern, true)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(errorMsg(m["id"], -32000, err.Error()))
@@ -280,7 +280,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				replayed = true
 				s.record(sess, r, orig, method, start, "replayed", d.code)
 				s.event("stopped during the read-only call %s: replayed once", toolName(orig))
-				if p, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern); err == nil {
+				if p, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern, false); err == nil {
 					continue
 				}
 				d = delivery{data: errorMsg(orig["id"], -32000, err.Error()), final: true, code: -32000}
@@ -341,7 +341,8 @@ func toolName(m msg) string {
 	return clip(p.Name, 128)
 }
 
-func (s *server) forward(ctx context.Context, sess *session, m msg, method string, modern bool) (*pending, error) {
+// forward sends a client request to the child. count is false for a replay: the call was counted when first sent.
+func (s *server) forward(ctx context.Context, sess *session, m msg, method string, modern, count bool) (*pending, error) {
 	if err := s.waitReady(ctx); err != nil {
 		return nil, err
 	}
@@ -356,7 +357,9 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 	m["id"] = rawInt(id)
 	s.pending[id] = p
 	sess.byOrig[key(p.origID)] = id
-	s.count(method, m)
+	if count {
+		s.count(method, m)
+	}
 	s.mu.Unlock()
 	if err := s.write(mustJSON(m)); err != nil {
 		s.mu.Lock()
