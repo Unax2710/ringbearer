@@ -236,6 +236,7 @@
     <label>Client <select class="in" id="an-client"><option value="">All</option></select></label>
     <button class="btn" id="an-refresh" type="button">Refresh</button>
     <button class="btn" id="an-compare" type="button">Compare periods</button>
+    <button class="btn" id="an-cleanup" type="button">Cleanup</button>
   </div>
   <p class="ferr" id="an-err" role="alert"></p>
   <p class="hint" id="an-notes"></p>
@@ -260,6 +261,13 @@
     <div class="an-box"><h3>Tools</h3>
       <table><thead><tr id="an-cth"></tr></thead><tbody id="an-crows"></tbody></table>
       <p class="hint" id="an-cempty" hidden>No calls in either period.</p></div>
+  </div>
+  <div id="an-cln" hidden>
+    <div class="an-ctl"><button class="btn" id="an-lback" type="button">Back</button></div>
+    <p class="hint" id="an-lnotes"></p>
+    <div class="an-box"><h3>Cleanup</h3>
+      <table><thead><tr id="an-lth"></tr></thead><tbody id="an-lrows"></tbody></table>
+      <p class="hint" id="an-lempty" hidden>No configured servers.</p></div>
   </div>
   <div id="an-det" hidden>
     <div class="an-ctl"><button class="btn" id="an-back" type="button">Back</button><b id="an-dtitle"></b></div>
@@ -1018,6 +1026,8 @@ const fmtMs = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(
 const fmtTok = b => '≈ ' + Math.round(b / 4).toLocaleString('en-US');
 const fmtN = n => n.toLocaleString('en-US');
 const rate = t => t.requests ? 100 * t.errors / t.requests : 0;
+let anCln = false, clnData = null, clnSort = { k: 'server', dir: 1 };
+const clnOpen = new Set();
 let anCmp = false, cmpData = null, cmpSort = { k: 'ca', dir: -1 };
 let anSeq = 0, anData = null, anTool = null, anSort = { k: 'calls', dir: -1 };
 
@@ -1050,6 +1060,9 @@ async function anLoad() {
   try {
     if (anCmp) {
       await cmpLoad(seq);
+    } else if (anCln) {
+      const d = await anFetch('/admin/analysis/cleanup?' + anParams({}));
+      if (seq === anSeq) clnShow(d);
     } else if (anTool) {
       const d = await anFetch('/admin/analysis/tool?' + anParams({ server: anTool.server, method: anTool.method, name: anTool.name }));
       if (seq === anSeq) anDetail(d);
@@ -1066,14 +1079,95 @@ $('an-back').onclick = () => { anTool = null; $('an-det').hidden = true; $('an-o
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
 $('an-compare').onclick = () => {
-  anCmp = true; anTool = null;
-  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = false;
+  anCmp = true; anTool = null; anCln = false;
+  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cln').hidden = true; $('an-cmp').hidden = false;
   set($('an-notes'), '');
   if (!$('an-af').value) { $('an-bf').value = daysAgo(13); $('an-bt').value = daysAgo(7); $('an-af').value = daysAgo(6); $('an-at').value = daysAgo(0); }
   anLoad();
 };
 $('an-cback').onclick = () => { anCmp = false; $('an-cmp').hidden = true; $('an-over').hidden = false; anLoad(); };
 $('an-cgo').onclick = anLoad;
+
+// ---- Cleanup ----
+$('an-cleanup').onclick = () => {
+  anCln = true; anCmp = false; anTool = null;
+  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = true; $('an-cln').hidden = false;
+  set($('an-notes'), '');
+  anLoad();
+};
+$('an-lback').onclick = () => { anCln = false; $('an-cln').hidden = true; $('an-over').hidden = false; anLoad(); };
+
+// A server without a list has listed absent: its list-derived columns sort as 0.
+const clnCols = [
+  ['server', 'Server', s => s.server, 0], ['tools', 'Tools', s => s.tools, 1], ['used', 'Used', s => s.used, 1],
+  ['unused', 'Unused', s => s.unused.length, 1], ['list', 'List', s => s.listBytes, 1],
+  ['asked', 'Lists asked', s => s.listCalls, 1], ['cache', 'From cache', s => s.listCached, 1],
+  ['wakes', 'Wakes', s => s.wakes, 1], ['wait', 'Avg wait', s => s.wakeAvgMs, 1],
+];
+function clnHead() {
+  $('an-lth').replaceChildren(...clnCols.map(([k, label, , num]) => {
+    const th = el('th', num ? 'r' : ''), b = el('button', '', label + (clnSort.k === k ? (clnSort.dir > 0 ? ' ▲' : ' ▼') : ''));
+    b.type = 'button';
+    th.setAttribute('aria-sort', clnSort.k === k ? (clnSort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    b.onclick = () => { clnSort = { k, dir: clnSort.k === k ? -clnSort.dir : (num ? -1 : 1) }; clnTable(); };
+    th.append(b);
+    return th;
+  }));
+}
+function clnUnused(s) {
+  const tr = el('tr'), td = tr.appendChild(el('td', 'hint'));
+  td.colSpan = clnCols.length;
+  const n = s.unused.length, shown = 8, open = clnOpen.has(s.server);
+  td.textContent = `${s.server}: never used (${fmtN(n)}): ` + (open || n <= shown ? s.unused.join(', ') : s.unused.slice(0, shown).join(', ') + ' …');
+  if (s.partial) td.textContent += ' (first page only)';
+  if (n > shown) {
+    td.style.cursor = 'pointer';
+    td.title = open ? 'Click to collapse' : 'Click to show all';
+    td.onclick = () => { if (open) clnOpen.delete(s.server); else clnOpen.add(s.server); clnTable(); };
+  }
+  return tr;
+}
+function clnTable() {
+  clnHead();
+  const col = clnCols.find(c => c[0] === clnSort.k)[2], rows = [...clnData.servers];
+  rows.sort((a, b) => {
+    const x = col(a), y = col(b);
+    return clnSort.dir * (typeof x === 'string' ? x.localeCompare(y) : x - y);
+  });
+  $('an-lempty').hidden = rows.length > 0;
+  const out = [];
+  for (const s of rows) {
+    const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    td().textContent = s.server;
+    if (s.listed) {
+      td('r num').textContent = fmtN(s.tools);
+      td('r num').textContent = fmtN(s.used);
+      td('r num').textContent = fmtN(s.unused.length);
+      const l = td('r num');
+      l.textContent = fmtTok(s.listBytes); l.title = `${(s.listBytes / 1024).toFixed(1)} KB` + (s.partial ? ', first page only' : '');
+    } else {
+      for (let i = 0; i < 4; i++) { const c = td('r num'); c.textContent = '—'; c.title = 'no tool list in the history'; }
+    }
+    td('r num').textContent = fmtN(s.listCalls);
+    td('r num').textContent = s.listCalls ? `${fmtN(s.listCached)} (${Math.round(100 * s.listCached / s.listCalls)} %)` : '–';
+    td('r num').textContent = fmtN(s.wakes);
+    const w = td('r num');
+    if (s.wakes) { w.textContent = fmtMs(s.wakeAvgMs); w.title = `max ${fmtMs(s.wakeMaxMs)}`; } else w.textContent = '–';
+    out.push(tr);
+    if (s.listed && s.unused.length) out.push(clnUnused(s));
+  }
+  $('an-lrows').replaceChildren(...out);
+}
+function clnShow(d) {
+  clnData = d;
+  // Go encodes an empty slice as null when it is nil.
+  d.servers = (d.servers || []).map(s => ({ ...s, unused: s.unused || [] }));
+  const n = [];
+  if (!d.covered) n.push('History starts after the period start: used counts are partial.');
+  if (d.truncated) n.push('Too many calls to read: the oldest days are left out.');
+  set($('an-lnotes'), n.join(' '));
+  clnTable();
+}
 
 async function cmpLoad(seq) {
   const ids = ['an-bf', 'an-bt', 'an-af', 'an-at'];
