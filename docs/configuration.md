@@ -145,7 +145,7 @@ All three answer JSON and, like the other `/admin` endpoints, need the token whe
 | `GET /admin/analysis/tool` | the same, plus `server` and `method` (required) and `name` (may be empty, for methods with no name such as `tools/list`) |
 | `GET /admin/analysis/cleanup` | `period` (`24h`, `7d`, `30d` or `45d`, required; no `from` and `to`). `client` (optional, exact name) |
 
-`/admin/analysis/cleanup` answers 400 on a missing or invalid period. It returns `period`, `from`, `to`, `truncated`, `covered` and `servers`, sorted by name. Each server has `server`, `listed` (time of its latest tool list, left out when there is none), `tools`, `partial`, `listBytes`, `used`, `unused` (sorted names), `listCalls`, `listCached`, `wakes`, `wakeAvgMs` and `wakeMaxMs`. The rules:
+`/admin/analysis/cleanup` answers 400 on a missing or invalid period. It returns `period`, `from`, `to`, `truncated`, `covered` and `servers`, sorted by name. Each server has `server`, `listed` (time of its latest tool list in the days read, left out when there is none; a list only in days left out by the line cap, see `truncated`, is not seen), `tools`, `partial`, `listBytes`, `used`, `unused` (sorted names), `listCalls`, `listCached`, `wakes`, `wakeAvgMs` and `wakeMaxMs`. The rules:
 
 - The tool list is the latest one in the history, even from before the period, and the client filter does not apply to it. The tokens shown are `listBytes` / 4. `partial` is `true` when the server paged its list: only the first page is known.
 - A tool counts as used when it has at least one `tools/call` in the period, whatever the status. The client filter applies to calls, not to the list. A tool called but missing from the list is not shown.
