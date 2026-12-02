@@ -94,11 +94,12 @@ func (a *activityLog) add(c callRecord, params json.RawMessage) {
 	}
 }
 
-func (a *activityLog) writeFile(w *rotatingFile, salt []byte) {
-	defer close(a.done)
+// writeFile gets lines and done as arguments: a test may reset a.lines (under a.mu) while it drains.
+func writeFile(lines <-chan histLine, done chan struct{}, w *rotatingFile, salt []byte) {
+	defer close(done)
 	defer w.Close()
 	failed := false
-	for l := range a.lines {
+	for l := range lines {
 		if l.params != nil {
 			l.c.ArgsHash = argsHash(salt, l.params)
 		}
@@ -119,7 +120,7 @@ func (a *activityLog) persist(path string) {
 	a.load(path + ".1") // older calls first
 	a.load(path)
 	a.lines, a.done = make(chan histLine, 1024), make(chan struct{})
-	go a.writeFile(newRotatingFile(path), historySalt(strings.TrimSuffix(path, ".jsonl")+".salt"))
+	go writeFile(a.lines, a.done, newRotatingFile(path), historySalt(strings.TrimSuffix(path, ".jsonl")+".salt"))
 }
 
 // historySalt reads the argsHash key next to the history, or creates it: hashes stay comparable across restarts.
