@@ -104,9 +104,18 @@ func fakeChild() {
 				reply(id, map[string]any{"value": p["value"], "meta": p["_meta"]})
 			}(m.ID, m.Params)
 		case "tools/list":
-			reply(m.ID, map[string]any{"tools": []any{map[string]any{"name": "sleep", "description": "Waits N seconds then replies",
-				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"seconds": map[string]any{"type": "number"}}, "required": []string{"seconds"}}}}})
+			tools := []any{map[string]any{"name": "sleep", "description": "Waits N seconds then replies",
+				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"seconds": map[string]any{"type": "number"}}, "required": []string{"seconds"}}}}
+			if os.Getenv("RELAY_FAKE_CRASH_DIR") != "" {
+				ro := map[string]any{"readOnlyHint": true}
+				tools = append(tools, map[string]any{"name": "look", "annotations": ro}, map[string]any{"name": "lookcrash", "annotations": ro},
+					map[string]any{"name": "write", "annotations": map[string]any{"readOnlyHint": false}})
+			}
+			reply(m.ID, map[string]any{"tools": tools})
 		case "tools/call":
+			if dir := os.Getenv("RELAY_FAKE_CRASH_DIR"); dir != "" && crashes(dir, m.Params) {
+				os.Exit(3)
+			}
 			go func(id json.RawMessage, p map[string]json.RawMessage) {
 				var a struct {
 					Name      string
@@ -148,6 +157,24 @@ func fakeChild() {
 			}
 		}
 	}
+}
+
+// crashes: with RELAY_FAKE_CRASH_DIR, the tools look and write make the child die at their first call
+// (a marker file per tool remembers it across restarts), lookcrash at every call.
+func crashes(dir string, params map[string]json.RawMessage) bool {
+	var name string
+	json.Unmarshal(params["name"], &name)
+	switch name {
+	case "lookcrash":
+		return true
+	case "look", "write":
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+		}
+		return err == nil
+	}
+	return false
 }
 
 func newTestRelay(t *testing.T) string {

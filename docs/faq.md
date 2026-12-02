@@ -5,7 +5,7 @@ Known limits, and how ringbearer compares with similar projects. Back to the [RE
 ## Limitations and FAQ
 
 - **Roots, sampling, elicitation** are not forwarded to shared servers (see [Security model](security-model.md#security-model)). A filesystem server that relies on the client's roots should be configured with explicit paths in `args`, or run directly.
-- **A request in flight when its server crashes fails** with an error. It is never replayed, since it may already have had an effect.
+- **A request in flight when its server crashes fails** with an error, since it may already have had an effect. One exception: a call of a tool the server marks read-only (`readOnlyHint: true` in its `tools/list`) is replayed once on the restarted server, so the client gets its answer without asking again. The dashboard shows the failed attempt as `replayed`. `readOnlyHint` is the server's own claim: a server that marks a tool read-only although it changes something (consumes a message, a token) gets it replayed.
 - **Codex per-tool settings:** when `connect codex` replaces an existing entry with the same name but a different URL or token variable, Codex drops its per-tool settings (`[mcp_servers.<name>.tools.*]`). `connect` says so, and skips entries that are already identical.
 - **macOS is not supported.** 0.4.0 is the last release with macOS archives.
 - **Linux:** if the relay itself is killed with `SIGKILL`, the kernel kills its servers (its direct children); a process one of them started (for example the `node` started by `npx`) exits when its stdin closes.

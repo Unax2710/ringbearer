@@ -146,8 +146,8 @@ func (s *server) runChild() {
 	for _, p := range failed {
 		if p.sess != nil {
 			delete(p.sess.byOrig, key(p.origID))
-			// Never replayed: the request may have executed (e.g. a database write).
-			p.ch <- delivery{data: errorMsg(p.origID, -32000, fmt.Sprintf("server %s stopped during the request (not replayed)", s.name)), final: true, code: -32000}
+			// request() replays it once if it is a read-only tool call; anything else may have run (e.g. a database write).
+			p.ch <- delivery{data: errorMsg(p.origID, -32000, fmt.Sprintf("server %s stopped during the request (not replayed)", s.name)), final: true, code: -32000, stopped: true}
 		}
 	}
 	if s.state != "idle" { // only idleStop sets "idle" while a child runs: an idle stop is not an exit to report
