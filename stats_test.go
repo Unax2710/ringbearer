@@ -488,6 +488,9 @@ func TestAnalysisRange(t *testing.T) {
 	c := &statsCache{}
 
 	o := rangeOf(t, c, dir, now, "2026-06-03", "2026-06-05", "")
+	if c.reads != 5 { // the files up to 2026-06-06, the day after the range, not 2026-06-09 and 2026-06-10
+		t.Errorf("%d files read, want 5", c.reads)
+	}
 	if o.Period != "range" || o.Bucket != "day" || !o.From.Equal(localTime(t, "2026-06-03 00:00")) || !o.To.Equal(localTime(t, "2026-06-06 00:00")) || !o.Covered {
 		t.Errorf("period %s, bucket %s, from %s, to %s, covered %v", o.Period, o.Bucket, o.From, o.To, o.Covered)
 	}

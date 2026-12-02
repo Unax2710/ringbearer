@@ -104,8 +104,9 @@ type dayLine struct {
 
 // days returns the day files' content, oldest first: from the cache for a finished day the same size and time as when
 // read, read again otherwise (today's grows). Newest first up to maxStatLines: truncated when a day from oldest on is
-// left out. A file deleted meanwhile (prune, clear) is left out, and leaves the cache.
-func (c *statsCache) days(dir string, now time.Time, oldest string) ([]*statDay, bool) {
+// left out. A file deleted meanwhile (prune, clear) is left out, and leaves the cache. Files after newest ("" for none)
+// are not read: a range in the past would spend the line budget on the days after it.
+func (c *statsCache) days(dir string, now time.Time, oldest, newest string) ([]*statDay, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	today := now.Format(time.DateOnly)
@@ -114,6 +115,9 @@ func (c *statsCache) days(dir string, now time.Time, oldest string) ([]*statDay,
 	lines, truncated := 0, false
 	for _, name := range slices.Backward(dayFiles(dir)) {
 		day, _ := dayFile(name)
+		if newest != "" && day > newest {
+			continue
+		}
 		if lines >= maxStatLines {
 			truncated = truncated || day >= oldest
 			continue
@@ -204,6 +208,7 @@ func (l *statLine) failed() bool { return l.status == statusError || l.status ==
 // Times in Unix ns; prev starts the previous period, as long, which ends at from.
 type statWindow struct {
 	period, bucket string
+	last           string
 	starts         []int64
 	from, to, prev int64
 }
@@ -264,10 +269,13 @@ func rangeWindow(from, to string, now time.Time) (statWindow, error) {
 		return statWindow{}, fmt.Errorf("a range spans at most %d days", maxRangeDays)
 	}
 	end := t.AddDate(0, 0, 1)
+	w := statWindow{period: "range", bucket: "day"}
 	if end.After(now) {
 		end = now
+	} else {
+		w.last = end.Format(time.DateOnly) // a call started on the last day before midnight is written in the next day's file
 	}
-	w := statWindow{period: "range", bucket: "day", to: end.UnixNano()}
+	w.to = end.UnixNano()
 	for i := 0; ; i++ {
 		s := time.Date(f.Year(), f.Month(), f.Day()+i, 0, 0, 0, 0, time.Local)
 		if i > 0 && !s.Before(end) { // the from day keeps its bucket even when now is its midnight sharp
@@ -455,7 +463,7 @@ type overview struct {
 // overview computes the overview of w for client ("" for all). Clients lists those of the period before the
 // filter: the dashboard offers them all.
 func (c *statsCache) overview(dir string, now time.Time, w statWindow, client string) *overview {
-	days, truncated := c.days(dir, now, w.oldest())
+	days, truncated := c.days(dir, now, w.oldest(), w.last)
 	o := &overview{statsHead: w.head(days, truncated, ""), Servers: []serverCalls{}, Tools: []*toolStats{}}
 	var prev statTotals
 	var first int64
@@ -569,7 +577,7 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 	if err != nil {
 		return nil, err
 	}
-	days, truncated := c.days(dir, now, w.oldest())
+	days, truncated := c.days(dir, now, w.oldest(), w.last)
 	t := &toolDetail{statsHead: w.head(days, truncated, k.server), Errors: []errorCount{}, Clients: []clientCalls{}, Heaviest: []heavyCall{}}
 	var ms []float32
 	texts := map[string]int{}

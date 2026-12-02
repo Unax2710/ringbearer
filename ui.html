@@ -1096,7 +1096,8 @@ function cmpRender(b, a) {
   const pb = partial(b), pa = partial(a);
   const notes = [];
   for (const [name, d, p] of [['before', b, pb], ['after', a, pa]]) {
-    if (p) notes.push(d.first ? `History starts on ${new Date(d.first).toLocaleDateString()}: the ${name} period is partial.` : `No history for the ${name} period.`);
+    if (d.truncated) notes.push(`Too many calls to read: the ${name} period is partial.`);
+    else if (p) notes.push(d.first ? `History starts on ${new Date(d.first).toLocaleDateString()}: the ${name} period is partial.` : `No history for the ${name} period.`);
     if (!d.totals.calls) notes.push(`No calls ${name}.`);
   }
   set($('an-cnotes'), notes.join(' '));
