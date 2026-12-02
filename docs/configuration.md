@@ -125,11 +125,12 @@ Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 
 ## Analysis
 
-The dashboard's **Analysis** tab reads the calls history (the day files above) and shows how the servers are used. It has three views:
+The dashboard's **Analysis** tab reads the calls history (the day files above) and shows how the servers are used. It has four views:
 
 - **Overview**: four counters (Calls, Errors as a share of requests, Tokens, Replays) with the change against the previous period of the same length, and a chart per hour (24 h) or per day (7 d, 30 d, 45 d) with calls and errors. Vertical markers show `relay start`, `crash`, `restart` and `config` events. A line gives each server's share of the calls.
 - **Tools table**: one row per server, method and tool, with calls, error rate, the usual time, the slowest 10 % time, average and maximum tokens, and replays. Click a header to sort.
 - **Tool detail** (click a row): chart per bucket, the error messages grouped by text ("Why it fails"), who calls it per client, repeated calls, and the 5 heaviest responses.
+- **Compare periods**: two date ranges, before and after (by default the last 7 days against the 7 before). One row per tool with calls (per day when the two ranges differ in length), error rate, usual time and average tokens, and the change. A tool found in only one range is marked "new" or "gone". When the history does not reach back to the start of a range, its figures are partial and no change is shown.
 
 Pick the period (24 h, 7 d, 30 d, 45 d) and a client at the top. Data loads when you open the tab, change a filter or press **Refresh**, never with the 2 s refresh of the Servers tab.
 
@@ -139,10 +140,10 @@ Both answer JSON and, like the other `/admin` endpoints, need the token when the
 
 | Endpoint | Parameters |
 |---|---|
-| `GET /admin/analysis` | `period` (`24h`, `7d`, `30d` or `45d`, required), `client` (optional, exact name) |
+| `GET /admin/analysis` | `period` (`24h`, `7d`, `30d` or `45d`), or `from` and `to` (`YYYY-MM-DD`, local dates, both days included, the range ends at now at most); one of the two forms is required. `client` (optional, exact name) |
 | `GET /admin/analysis/tool` | the same, plus `server` and `method` (required) and `name` (may be empty, for methods with no name such as `tools/list`) |
 
-An invalid period or a missing `server` or `method` answers 400 with a text. The overview returns `period`, `bucket` (`hour` or `day`), `from`, `to`, `first` (time of the oldest call read, left out when there is none), `truncated`, `clients` (all clients seen in the period, before the client filter), `totals`, `prev` (left out when the previous period has no call, or when the oldest day file is dated after the previous period's start: a partly deleted period would show a false rise; with the default 45 days of history, always for `30d` and `45d`), `buckets`, `events`, `servers` and `tools`. The tool detail returns `period`, `bucket`, `from`, `to`, `truncated`, `totals`, `buckets`, `events`, `errors` (`text`, `count`), `duplicates` (`repeated`, `groups`, `top`), `clients`, `heaviest` and `p50Ms`, `p90Ms`.
+An invalid period or a missing `server` or `method` answers 400 with a text. So does `/admin/analysis` when `period` is sent together with `from` or `to`, when only one of `from` and `to` is sent, when a date cannot be read, when `from` is after `to` or after today, or when the range is longer than 1000 days. With `from` and `to`, the answer has `"period":"range"` and daily buckets. Every overview answer has `covered`: `false` when the history files do not reach back to the start of the period, so its figures are partial. The overview returns `period`, `bucket` (`hour` or `day`), `from`, `to`, `first` (time of the oldest call read, left out when there is none), `truncated`, `clients` (all clients seen in the period, before the client filter), `totals`, `prev` (left out when the previous period has no call, or when the oldest day file is dated after the previous period's start: a partly deleted period would show a false rise; with the default 45 days of history, always for `30d` and `45d`), `buckets`, `events`, `servers` and `tools`. The tool detail returns `period`, `bucket`, `from`, `to`, `truncated`, `totals`, `buckets`, `events`, `errors` (`text`, `count`), `duplicates` (`repeated`, `groups`, `top`), `clients`, `heaviest` and `p50Ms`, `p90Ms`.
 
 ### What is counted
 
