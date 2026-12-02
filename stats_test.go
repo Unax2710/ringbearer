@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // localTime parses "2026-06-08 23:59" in the relay's zone. The tests' dates have no DST change.
@@ -669,5 +670,178 @@ func TestAnalysis45Days(t *testing.T) {
 	}
 	if want := []time.Duration{2999, 2998, 2997, 2996, 2994}; !slices.Equal(heavy, want) {
 		t.Errorf("heaviest calls %v, want %v", heavy, want)
+	}
+}
+
+// cleanupRow sums up a row of the Cleanup screen, "-" for a server without a list.
+func cleanupRow(s *cleanupServer) string {
+	listed := "-"
+	if !s.Listed.IsZero() {
+		listed = s.Listed.Format("01-02 15:04")
+	}
+	return fmt.Sprintf("%s listed %s tools %d partial %v bytes %d used %d unused %v lists %d cached %d wakes %d avg %g max %g",
+		s.Server, listed, s.Tools, s.Partial, s.ListBytes, s.Used, s.Unused, s.ListCalls, s.ListCached, s.Wakes, s.WakeAvgMs, s.WakeMaxMs)
+}
+
+func cleanupOf(t *testing.T, c *statsCache, dir string, now time.Time, period, client string, servers ...string) (*cleanupReport, []string) {
+	t.Helper()
+	r, err := c.cleanup(dir, now, period, client, servers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, s := range r.Servers {
+		rows = append(rows, cleanupRow(s))
+	}
+	return r, rows
+}
+
+// Three day files written by hand, the period from 2026-06-04: a listed tool is used once called in the period, in
+// error too, not replayed; a tool called but not listed counts nowhere. The client filter applies to the calls, not
+// to the list. A server only in the history has no row; one configured without a list or a call has one.
+func TestAnalysisCleanup(t *testing.T) {
+	dir := t.TempDir()
+	call := func(when, client, server, method, name, status string, wakeMs float64, cached bool) callRecord {
+		return callRecord{Time: localTime(t, when), Client: client, Server: server, Method: method, Name: name, Status: status, WakeMs: wakeMs, Cached: cached}
+	}
+	list := func(when, server string, bytes int, tools ...string) eventRecord {
+		return eventRecord{Time: localTime(t, when), Event: "tools", Server: server, Tools: tools, Bytes: bytes}
+	}
+	writeDay(t, dir, "2026-06-03",
+		call("2026-06-03 10:00", "cc", "db", "tools/call", "journal", "ok", 9000, false),
+		call("2026-06-03 10:01", "cc", "db", "tools/list", "", "ok", 0, true))
+	writeDay(t, dir, "2026-06-08",
+		list("2026-06-08 09:00", "db", 3000, "run_select", "describe", "plan_write", "apply_write", "journal", "find_customer"),
+		list("2026-06-08 09:00", "gone", 10, "x"),
+		call("2026-06-08 09:01", "cc", "db", "tools/list", "", "ok", 2000, false),
+		call("2026-06-08 09:02", "cc", "db", "tools/list", "", "ok", 0, true),
+		call("2026-06-08 09:03", "cc", "db", "tools/list", "", "ok", 0, true),
+		call("2026-06-08 09:04", "codex", "db", "tools/list", "", "ok", 0, false),
+		call("2026-06-08 09:05", "cc", "db", "tools/call", "run_select", "ok", 0, false),
+		call("2026-06-08 09:06", "cc", "db", "tools/call", "plan_write", "error", 0, false),
+		call("2026-06-08 09:07", "cc", "db", "tools/call", "apply_write", "replayed", 7000, false),
+		call("2026-06-08 09:08", "codex", "db", "tools/call", "describe", "ok", 1000.5, false),
+		call("2026-06-08 09:09", "cc", "db", "tools/call", "not_listed", "ok", 0, false),
+		call("2026-06-08 09:10", "cc", "gone", "tools/call", "x", "ok", 0, false),
+		call("2026-06-08 09:11", "cc", "fs", "tools/list", "", "ok", 0, false))
+	writeDay(t, dir, "2026-06-10",
+		call("2026-06-10 10:00", "cc", "db", "tools/call", "run_select", "tool error", 3000, false),
+		call("2026-06-10 16:00", "cc", "db", "tools/call", "find_customer", "ok", 0, false))
+
+	now := localTime(t, "2026-06-10 15:00")
+	c := &statsCache{}
+	r, rows := cleanupOf(t, c, dir, now, "7d", "", "db", "fs")
+	if r.Period != "7d" || !r.From.Equal(localTime(t, "2026-06-04 00:00")) || !r.To.Equal(now) || r.Truncated || !r.Covered {
+		t.Errorf("period %s, from %s, to %s, truncated %v, covered %v", r.Period, r.From, r.To, r.Truncated, r.Covered)
+	}
+	// Wakes 2000, 1000.5 and 3000: 6000.5 / 3 is 2000.1666..., 2000.167 to the µs.
+	want := []string{
+		"db listed 06-08 09:00 tools 6 partial false bytes 3000 used 3 unused [apply_write find_customer journal] lists 4 cached 2 wakes 3 avg 2000.167 max 3000",
+		"fs listed - tools 0 partial false bytes 0 used 0 unused [] lists 1 cached 0 wakes 0 avg 0 max 0",
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows:\n%v\nwant:\n%v", rows, want)
+	}
+	// cc alone: codex's describe is unused, its list call and its wake left out; wakes 2000 and 3000.
+	_, rows = cleanupOf(t, c, dir, now, "7d", "cc", "db", "fs")
+	want = []string{
+		"db listed 06-08 09:00 tools 6 partial false bytes 3000 used 2 unused [apply_write describe find_customer journal] lists 3 cached 2 wakes 2 avg 2500 max 3000",
+		"fs listed - tools 0 partial false bytes 0 used 0 unused [] lists 1 cached 0 wakes 0 avg 0 max 0",
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("cc's rows:\n%v\nwant:\n%v", rows, want)
+	}
+}
+
+// A server's list is its newest by time, across days and within a day whatever the order of the lines. A list from
+// before the period counts, partial or not.
+func TestAnalysisCleanupLists(t *testing.T) {
+	dir := t.TempDir()
+	list := func(when, server string, bytes int, partial bool, tools ...string) eventRecord {
+		return eventRecord{Time: localTime(t, when), Event: "tools", Server: server, Tools: tools, Bytes: bytes, Partial: partial}
+	}
+	writeDay(t, dir, "2026-06-01",
+		list("2026-06-01 10:00", "a", 100, false, "old"),
+		list("2026-06-01 10:00", "b", 50, false, "b_old"))
+	writeDay(t, dir, "2026-06-05",
+		list("2026-06-05 09:00", "a", 200, false, "y", "x"),
+		list("2026-06-05 08:00", "a", 300, false, "z"),
+		list("2026-06-05 12:00", "c", 900, true, "r", "p", "q"))
+	writeDay(t, dir, "2026-06-10",
+		list("2026-06-10 11:00", "b", 70, false, "b2", "b1"),
+		callRecord{Time: localTime(t, "2026-06-10 10:00"), Client: "cc", Server: "a", Method: "tools/call", Name: "y", Status: "ok"})
+
+	_, rows := cleanupOf(t, &statsCache{}, dir, localTime(t, "2026-06-10 15:00"), "24h", "", "a", "b", "c")
+	want := []string{
+		"a listed 06-05 09:00 tools 2 partial false bytes 200 used 1 unused [x] lists 0 cached 0 wakes 0 avg 0 max 0",
+		"b listed 06-10 11:00 tools 2 partial false bytes 70 used 0 unused [b1 b2] lists 0 cached 0 wakes 0 avg 0 max 0",
+		"c listed 06-05 12:00 tools 3 partial true bytes 900 used 0 unused [p q r] lists 0 cached 0 wakes 0 avg 0 max 0",
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows:\n%v\nwant:\n%v", rows, want)
+	}
+}
+
+// The route answers the contract's JSON: a row per server configured now, even without a list (listed left out,
+// unused []), none for a server only in the history; 400 to a missing or wrong period.
+func TestAnalysisCleanupEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	writeDay(t, dir, now.Format(time.DateOnly),
+		eventRecord{Time: now.Add(-2 * time.Minute), Event: "tools", Server: "fs", Tools: []string{"read"}, Bytes: 40},
+		callRecord{Time: now.Add(-time.Minute), Client: "cc", Server: "db", Method: "tools/list", Status: "ok", Cached: true})
+	reg := &registry{logDir: dir, servers: map[string]*server{"db": {name: "db"}}}
+	ts := httptest.NewServer(newMux(reg, newGuard(defaultAddr, nil, "")))
+	t.Cleanup(ts.Close)
+	get := func(path string) (int, map[string]any) {
+		t.Helper()
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body map[string]any
+		json.NewDecoder(resp.Body).Decode(&body)
+		return resp.StatusCode, body
+	}
+	for _, path := range []string{"/admin/analysis/cleanup", "/admin/analysis/cleanup?period=1y"} {
+		if code, _ := get(path); code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", path, code)
+		}
+	}
+	code, body := get("/admin/analysis/cleanup?period=7d&client=")
+	if code != http.StatusOK {
+		t.Fatalf("cleanup: %d", code)
+	}
+	for _, k := range []string{"period", "from", "to", "truncated", "covered", "servers"} {
+		if _, ok := body[k]; !ok {
+			t.Errorf("cleanup without %s: %v", k, body)
+		}
+	}
+	servers, _ := body["servers"].([]any)
+	if len(servers) != 1 {
+		t.Fatalf("servers %v, want db's row only", body["servers"])
+	}
+	row, _ := servers[0].(map[string]any)
+	for _, k := range []string{"server", "tools", "partial", "listBytes", "used", "unused", "listCalls", "listCached", "wakes", "wakeAvgMs", "wakeMaxMs"} {
+		if _, ok := row[k]; !ok {
+			t.Errorf("row without %s: %v", k, row)
+		}
+	}
+	if _, ok := row["listed"]; ok {
+		t.Errorf("listed without a list: %v", row)
+	}
+	if unused, ok := row["unused"].([]any); !ok || len(unused) != 0 {
+		t.Errorf("unused %v, want []", row["unused"])
+	}
+	if row["server"] != "db" || row["listCalls"] != 1.0 || row["listCached"] != 1.0 {
+		t.Errorf("row %v, want db with 1 list call, cached", row)
+	}
+}
+
+// The cache holds up to maxStatLines calls: a field added must not grow a line past 40 bytes.
+func TestStatLineSize(t *testing.T) {
+	if n := unsafe.Sizeof(statLine{}); n > 40 {
+		t.Errorf("statLine is %d bytes, want 40 at most", n)
 	}
 }

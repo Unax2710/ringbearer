@@ -10,6 +10,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 - A **Compare periods** view in the Analysis tab: two date ranges (by default the last 7 days against the 7 before), tool by tool, with calls, error rate, usual time, average tokens and the change. `GET /admin/analysis` accepts `from` and `to` dates instead of `period`, and every answer has a `covered` field.
 
+- A **Cleanup** view in the Analysis tab: per server, the tools never called, the size of the tool list, `tools/list` requests answered from the cache, and wakes with their wait. It is served by `GET /admin/analysis/cleanup`.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

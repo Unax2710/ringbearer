@@ -125,23 +125,32 @@ Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 
 ## Analysis
 
-The dashboard's **Analysis** tab reads the calls history (the day files above) and shows how the servers are used. It has four views:
+The dashboard's **Analysis** tab reads the calls history (the day files above) and shows how the servers are used. It has five views:
 
 - **Overview**: four counters (Calls, Errors as a share of requests, Tokens, Replays) with the change against the previous period of the same length, and a chart per hour (24 h) or per day (7 d, 30 d, 45 d) with calls and errors. Vertical markers show `relay start`, `crash`, `restart` and `config` events. A line gives each server's share of the calls.
 - **Tools table**: one row per server, method and tool, with calls, error rate, the usual time, the slowest 10 % time, average and maximum tokens, and replays. Click a header to sort.
 - **Tool detail** (click a row): chart per bucket, the error messages grouped by text ("Why it fails"), who calls it per client, repeated calls, and the 5 heaviest responses.
 - **Compare periods**: two date ranges, before and after (by default the last 7 days against the 7 before). One row per tool with calls (per day when the two ranges differ in length), error rate, usual time and average tokens, and the change. A tool found in only one range is marked "new" or "gone". When the history does not reach back to the start of a range, its figures are partial and no change is shown.
+- **Cleanup** (button next to **Compare periods**): one row per server that is configured and enabled (a removed or disabled server is not shown). It shows the server's latest tool list in the history (number of tools and size in tokens), the tools never called in the period, how many `tools/list` requests were asked and how many the relay answered from its cache while the server slept, and the wakes with their average and longest wait. Use it to spot tools you can switch off.
 
 Pick the period (24 h, 7 d, 30 d, 45 d) and a client at the top. Data loads when you open the tab, change a filter or press **Refresh**, never with the 2 s refresh of the Servers tab.
 
 ### Endpoints
 
-Both answer JSON and, like the other `/admin` endpoints, need the token when the relay has one.
+All three answer JSON and, like the other `/admin` endpoints, need the token when the relay has one.
 
 | Endpoint | Parameters |
 |---|---|
 | `GET /admin/analysis` | `period` (`24h`, `7d`, `30d` or `45d`), or `from` and `to` (`YYYY-MM-DD`, local dates, both days included, the range ends at now at most); one of the two forms is required. `client` (optional, exact name) |
 | `GET /admin/analysis/tool` | the same, plus `server` and `method` (required) and `name` (may be empty, for methods with no name such as `tools/list`) |
+| `GET /admin/analysis/cleanup` | `period` (`24h`, `7d`, `30d` or `45d`, required; no `from` and `to`). `client` (optional, exact name) |
+
+`/admin/analysis/cleanup` answers 400 on a missing or invalid period. It returns `period`, `from`, `to`, `truncated`, `covered` and `servers`, sorted by name. Each server has `server`, `listed` (time of its latest tool list, left out when there is none), `tools`, `partial`, `listBytes`, `used`, `unused` (sorted names), `listCalls`, `listCached`, `wakes`, `wakeAvgMs` and `wakeMaxMs`. The rules:
+
+- The tool list is the latest one in the history, even from before the period, and the client filter does not apply to it. The tokens shown are `listBytes` / 4. `partial` is `true` when the server paged its list: only the first page is known.
+- A tool counts as used when it has at least one `tools/call` in the period, whatever the status. The client filter applies to calls, not to the list. A tool called but missing from the list is not shown.
+- A wake is a call that woke a sleeping server (it waited for it to start). `listCached` counts the `tools/list` requests answered from the relay's cache while the server slept.
+- Computed when the view opens, never during a call.
 
 An invalid period or a missing `server` or `method` answers 400 with a text. So does `/admin/analysis` when `period` is sent together with `from` or `to`, when only one of `from` and `to` is sent, when a date cannot be read, when `from` is after `to` or after today, or when the range is longer than 1000 days. With `from` and `to`, the answer has `"period":"range"` and daily buckets. Every overview answer has `covered`: `false` when the history files do not reach back to the start of the period, so its figures are partial. The overview returns `period`, `bucket` (`hour` or `day`), `from`, `to`, `first` (time of the oldest call read, left out when there is none), `truncated`, `clients` (all clients seen in the period, before the client filter), `totals`, `prev` (left out when the previous period has no call, or when the oldest day file is dated after the previous period's start: a partly deleted period would show a false rise; with the default 45 days of history, always for `30d` and `45d`), `buckets`, `events`, `servers` and `tools`. The tool detail returns `period`, `bucket`, `from`, `to`, `truncated`, `totals`, `buckets`, `events`, `errors` (`text`, `count`), `duplicates` (`repeated`, `groups`, `top`), `clients`, `heaviest` and `p50Ms`, `p90Ms`.
 

@@ -68,24 +68,28 @@ type statDay struct {
 	keys   []statKey
 	texts  []string
 	events []eventRecord
+	lists  []eventRecord // the newest tool list of each server, by time
 }
 
-// statLine is a call, small: the cache holds up to maxStatLines of them. at is in Unix ns, hash 0 when none.
+// statLine is a call, small: the cache holds up to maxStatLines of them. at is in Unix ns, hash 0 when none, wake the
+// ms waited for the child this call woke. Largest fields first: no padding between them, 40 bytes.
 type statLine struct {
 	at     int64
+	hash   uint64
 	ms     float32
 	bytes  int32
 	key    int32
 	text   int32
-	hash   uint64
+	wake   float32
 	status uint8
+	cached bool
 }
 
 type statKey struct {
 	client, server, method, name string
 }
 
-// dayLine is what the analysis reads of a day file line: a call or an event, never a tool list's names.
+// dayLine is what the analysis reads of a day file line: a call or an event, a tool list included.
 type dayLine struct {
 	Seq       int64     `json:"seq"`
 	Time      time.Time `json:"time"`
@@ -98,8 +102,12 @@ type dayLine struct {
 	Bytes     int       `json:"bytes"`
 	ErrorText string    `json:"errorText"`
 	ArgsHash  string    `json:"argsHash"`
+	Cached    bool      `json:"cached"`
+	WakeMs    float64   `json:"wakeMs"`
 	Event     string    `json:"event"`
 	Detail    string    `json:"detail"`
+	Tools     []string  `json:"tools"`
+	Partial   bool      `json:"partial"`
 }
 
 // days returns the day files' content, oldest first: from the cache for a finished day the same size and time as when
@@ -160,6 +168,14 @@ func (c *statsCache) read(path string) (*statDay, error) {
 		switch {
 		case len(b) == 0:
 		case json.Unmarshal(b, &l) != nil: // cut short by a crash
+		case l.Event == "tools":
+			e := eventRecord{Time: l.Time, Event: l.Event, Server: l.Server, Tools: l.Tools, Bytes: l.Bytes, Partial: l.Partial}
+			i := slices.IndexFunc(d.lists, func(p eventRecord) bool { return p.Server == l.Server })
+			if i < 0 {
+				d.lists = append(d.lists, e)
+			} else if !e.Time.Before(d.lists[i].Time) {
+				d.lists[i] = e
+			}
 		case l.Event != "":
 			if slices.Contains(markers, l.Event) {
 				d.events = append(d.events, eventRecord{Time: l.Time, Event: l.Event, Server: l.Server, Detail: l.Detail})
@@ -174,6 +190,7 @@ func (c *statsCache) read(path string) (*statDay, error) {
 
 func (d *statDay) add(l *dayLine, keys map[statKey]int32, texts map[string]int32) {
 	s := statLine{at: l.Time.UnixNano(), ms: float32(l.Ms), bytes: int32(min(l.Bytes, math.MaxInt32)), status: statusOf(l.Status)}
+	s.wake, s.cached = float32(l.WakeMs), l.Cached
 	s.key = intern(statKey{l.Client, l.Server, l.Method, l.Name}, &d.keys, keys)
 	s.text = intern(l.ErrorText, &d.texts, texts)
 	s.hash, _ = strconv.ParseUint(l.ArgsHash, 16, 64)
@@ -634,6 +651,115 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 	return t, nil
 }
 
+// cleanupServer is a row of the Cleanup screen: what a server's tool list costs, how much of it the period called,
+// how often a list was asked and a sleeping child woken.
+type cleanupServer struct {
+	Server     string    `json:"server"`
+	Listed     time.Time `json:"listed,omitzero"`
+	Tools      int       `json:"tools"`
+	Partial    bool      `json:"partial"`
+	ListBytes  int       `json:"listBytes"`
+	Used       int       `json:"used"`
+	Unused     []string  `json:"unused"`
+	ListCalls  int       `json:"listCalls"`
+	ListCached int       `json:"listCached"`
+	Wakes      int       `json:"wakes"`
+	WakeAvgMs  float64   `json:"wakeAvgMs"`
+	WakeMaxMs  float64   `json:"wakeMaxMs"`
+
+	list    eventRecord
+	called  map[string]bool
+	wakeSum float64
+	wakeMax float32
+}
+
+// done turns the list and the counts into the row's figures. A tool called but not in the list counts nowhere: the
+// list may be a first page, or older than the tool.
+func (s *cleanupServer) done() {
+	s.Listed, s.Tools, s.Partial, s.ListBytes = s.list.Time, len(s.list.Tools), s.list.Partial, s.list.Bytes
+	for _, name := range s.list.Tools {
+		if s.called[name] {
+			s.Used++
+		} else {
+			s.Unused = append(s.Unused, name)
+		}
+	}
+	slices.Sort(s.Unused)
+	if s.Wakes > 0 {
+		s.WakeAvgMs = msOf(float32(s.wakeSum / float64(s.Wakes)))
+		s.WakeMaxMs = msOf(s.wakeMax)
+	}
+}
+
+// cleanupReport is the Analysis tab's Cleanup screen.
+type cleanupReport struct {
+	Period    string           `json:"period"`
+	From      time.Time        `json:"from"`
+	To        time.Time        `json:"to"`
+	Truncated bool             `json:"truncated"`
+	Covered   bool             `json:"covered"`
+	Servers   []*cleanupServer `json:"servers"`
+}
+
+// cleanup computes the Cleanup screen of period for client ("" for all), a row per name of servers (those configured
+// and enabled now, sorted): a removed or disabled server has nothing left to clean. A server's list is its newest in
+// the history, before the period too and of any client: a client asks it again only when it changed. A replayed call
+// is left out, as in the overview: the client's call has its own line.
+// shortcut: a list only in a day left out by maxStatLines is not seen nor flagged; flag it if a real history hits it.
+func (c *statsCache) cleanup(dir string, now time.Time, period, client string, servers []string) (*cleanupReport, error) {
+	w, err := newWindow(period, now)
+	if err != nil {
+		return nil, err
+	}
+	from := time.Unix(0, w.from)
+	days, truncated := c.days(dir, now, from.Format(time.DateOnly), w.last)
+	r := &cleanupReport{Period: w.period, From: from, To: time.Unix(0, w.to), Truncated: truncated, Servers: []*cleanupServer{}}
+	// The overview's rule: a period whose first day files were deleted would show used tools as unused.
+	r.Covered = len(days) > 0 && days[0].day <= from.Format(time.DateOnly)
+	rows := map[string]*cleanupServer{}
+	for _, name := range servers {
+		s := &cleanupServer{Server: name, Unused: []string{}, called: map[string]bool{}}
+		rows[name] = s
+		r.Servers = append(r.Servers, s)
+	}
+	for _, d := range days {
+		for _, e := range d.lists {
+			if s := rows[e.Server]; s != nil && !e.Time.Before(s.list.Time) {
+				s.list = e
+			}
+		}
+		for i := range d.lines {
+			l := &d.lines[i]
+			if !w.in(l.at) || l.status == statusReplayed {
+				continue
+			}
+			k := &d.keys[l.key]
+			s := rows[k.server]
+			if s == nil || client != "" && k.client != client {
+				continue
+			}
+			switch k.method {
+			case "tools/call":
+				s.called[k.name] = true
+			case "tools/list":
+				s.ListCalls++
+				if l.cached {
+					s.ListCached++
+				}
+			}
+			if l.wake > 0 {
+				s.Wakes++
+				s.wakeSum += float64(l.wake)
+				s.wakeMax = max(s.wakeMax, l.wake)
+			}
+		}
+	}
+	for _, s := range r.Servers {
+		s.done()
+	}
+	return r, nil
+}
+
 // analysisHandler serves the Analysis tab's overview, of a period or of a range of days: computed when the tab asks,
 // never during a call.
 func analysisHandler(dir string) http.HandlerFunc {
@@ -661,6 +787,19 @@ func toolAnalysisHandler(dir string) http.HandlerFunc {
 		q := r.URL.Query()
 		t, err := stats.tool(dir, time.Now(), q.Get("period"), q.Get("client"), toolKey{q.Get("server"), q.Get("method"), q.Get("name")})
 		answer(w, t, err)
+	}
+}
+
+// cleanupHandler serves the Analysis tab's Cleanup screen, for the servers configured and enabled now.
+func cleanupHandler(reg *registry) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var names []string
+		for _, s := range reg.list() {
+			names = append(names, s.name)
+		}
+		q := r.URL.Query()
+		c, err := stats.cleanup(reg.logDir, time.Now(), q.Get("period"), q.Get("client"), names)
+		answer(w, c, err)
 	}
 }
 
