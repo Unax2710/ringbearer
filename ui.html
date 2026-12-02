@@ -189,7 +189,7 @@
       <label>Server <select class="in" id="act-server"><option value="">All</option></select></label>
     </div>
     <ul id="act-sum" aria-label="Calls per client since the relay started"></ul>
-    <div class="act-wrap"><table id="act"><thead><tr><th>Time</th><th>Client</th><th>Server</th><th>Call</th><th class="r">Duration</th><th>Status</th></tr></thead><tbody id="act-rows"></tbody></table></div>
+    <div class="act-wrap"><table id="act"><thead><tr><th>Time</th><th>Client</th><th>Server</th><th>Call</th><th class="r">Duration</th><th class="r">Tokens</th><th>Status</th></tr></thead><tbody id="act-rows"></tbody></table></div>
     <p class="hint" id="act-empty">No calls yet. Requests from every client show up here as they happen (arguments and results are never recorded).</p>
   </section>
 </main>
@@ -813,7 +813,10 @@ function renderActivity() {
     if (c.name) { const b = document.createElement('b'); b.textContent = c.name; call.append(b, ' '); }
     const m = document.createElement('span'); m.className = 'method'; m.textContent = c.method; call.append(m);
     const d = td(); d.className = 'r num'; d.textContent = c.ms < 1 ? '<1 ms' : c.ms < 1000 ? `${Math.round(c.ms)} ms` : `${(c.ms / 1000).toFixed(1)} s`;
+    const tk = td(); tk.className = 'r num';
+    if (c.bytes) { tk.textContent = `≈ ${Math.round(c.bytes / 4).toLocaleString('en-US')}`; tk.title = `${(c.bytes / 1024).toFixed(1)} KB`; }
     const st = td(); st.className = 'st-' + c.status.split(' ')[0];
+    if (c.errorText) st.title = c.errorText;
     st.textContent = c.code ? `${c.status} ${c.code}` : c.status;
     return tr;
   }));

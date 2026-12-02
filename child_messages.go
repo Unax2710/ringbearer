@@ -66,6 +66,10 @@ func (s *server) childResponse(m msg) {
 	var rpcErr struct{ Code int }
 	json.Unmarshal(m["result"], &result)
 	json.Unmarshal(m["error"], &rpcErr)
+	text := ""
+	if _, isErr := m["error"]; isErr || result.IsError { // only a failure is read again: a success may be megabytes
+		text = errorText(errorMessage(m))
+	}
 	if _, isErr := m["error"]; !isErr && p.cacheAs != "" {
 		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
 		if p.cacheAs == "tools/list" {
@@ -83,7 +87,30 @@ func (s *server) childResponse(m msg) {
 	if p.modern != "" {
 		modernResult(m, p.modern)
 	}
-	p.ch <- delivery{data: mustJSON(m), final: true, code: rpcErr.Code, toolErr: result.IsError}
+	p.ch <- delivery{data: mustJSON(m), final: true, code: rpcErr.Code, toolErr: result.IsError, text: text}
+}
+
+// maxErrorScan bounds the work spent on an error's text: the child's read loop delivers every client's replies.
+const maxErrorScan = 64 << 10
+
+// errorMessage is the message of a JSON-RPC error, or the first text item of an isError result.
+// shortcut: a larger failure keeps no text; raise maxErrorScan if real error messages get cut off.
+func errorMessage(m msg) string {
+	if len(m["error"])+len(m["result"]) > maxErrorScan {
+		return ""
+	}
+	var e struct{ Message string }
+	if json.Unmarshal(m["error"], &e) == nil && e.Message != "" {
+		return e.Message
+	}
+	var r struct{ Content []struct{ Type, Text string } }
+	json.Unmarshal(m["result"], &r)
+	for _, c := range r.Content {
+		if c.Type == "text" {
+			return c.Text
+		}
+	}
+	return ""
 }
 
 // listMethods are the list requests an idle server answers from its child's last result, so a client
