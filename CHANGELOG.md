@@ -6,6 +6,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ### Added
 
+- A call of a read-only tool (`readOnlyHint: true` in the server's `tools/list`) that was in flight when its server crashed is replayed once on the restarted server, so the client gets its answer instead of an error and does not have to ask again. The failed attempt shows as `replayed` in the activity and in `relay.log`. Any other request is still never replayed, since it may already have had an effect.
 - The calls history survives a relay restart: every call (time, client, server, tool, duration, status, never arguments or results) is also appended to `calls.jsonl` in the logs folder (5 MB, then `calls.jsonl.1`), and the relay reloads the last 500 at start, so the dashboard and `/admin/calls` show them again. Until now a restart (logon, update, crash) wiped it.
 
 ## [0.5.0] - 2026-11-30
