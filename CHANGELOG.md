@@ -4,6 +4,11 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `GET /admin/analysis/errors`: the failed calls of a period grouped by server, tool and normalized message, with a kind (invalid argument, guard refusal, timeout, cancelled, crash), callers, and repeated attempts (the same tool failing again within `within` seconds in the same session). Calls without a kept message are counted as such.
+- A failed tool call records its argument names (never their values) as `argNames`; older history lines are read as before.
+
 ### Changed
 
 - A refreshed dashboard look: a sidebar for the views and the relay tools (it folds into a bar on narrow screens), the relay figures as cards, rounded cards with an indigo to cyan accent, gradient sparklines and charts, switches for on/off settings, side sheets for adding, editing and connecting. Light and dark follow the system theme. Same features, same admin API.
