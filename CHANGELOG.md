@@ -7,7 +7,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 ### Added
 
 - The activity shows the size of each response as estimated tokens (about bytes / 4), with the size in KB on hover.
-- The activity shows the start of the error message (200 characters at most) of a failed call on hover of its status. It is the only part of a call's content ever kept, and it may quote a value.
+- The activity shows the start of the error message (200 characters at most) of a failed call on hover of its status (none when the error or result exceeds 64 KB). It is the only part of a call's content ever kept, and it may quote a value.
 - Calls record a hashed session id (never the real one), whether a list was served from the cache while the server slept, and how long the call that woke a sleeping server waited.
 - `calls.jsonl` also holds `argsHash` on tool calls up to 64 KB of params, a salted hash of the arguments to spot repeated calls (salt in `calls.salt`, never the arguments).
 

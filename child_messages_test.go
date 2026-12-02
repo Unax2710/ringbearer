@@ -154,3 +154,22 @@ func stdinFullThenGate(t *testing.T, ping bool) {
 		}
 	}
 }
+
+// The text of a failure: the JSON-RPC message, else the first text item of an isError result; nothing past
+// maxErrorScan, whose decoding would hold up the other replies of the child.
+func TestErrorMessage(t *testing.T) {
+	big := json.RawMessage(`{"message":"denied","data":"` + strings.Repeat("x", maxErrorScan) + `"}`)
+	for i, c := range []struct {
+		m    msg
+		want string
+	}{
+		{msg{"error": json.RawMessage(`{"code":-32602,"message":"Invalid column name 'doctype'"}`)}, "Invalid column name 'doctype'"},
+		{msg{"result": json.RawMessage(`{"isError":true,"content":[{"type":"image","data":"AA=="},{"type":"text","text":"timeout"}]}`)}, "timeout"},
+		{msg{"result": json.RawMessage(`{"isError":true,"content":[]}`)}, ""},
+		{msg{"error": big}, ""},
+	} {
+		if got := errorMessage(c.m); got != c.want {
+			t.Errorf("case %d: %q, want %q", i, got, c.want)
+		}
+	}
+}

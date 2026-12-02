@@ -53,6 +53,13 @@ func (s *server) childResponse(m msg) {
 		s.logf("reply with an unknown id: %s", m["id"])
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.pending[id]
+	if p == nil {
+		return // request abandoned (timed out)
+	}
+	delete(s.pending, id)
 	var result struct {
 		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
 	}
@@ -63,13 +70,6 @@ func (s *server) childResponse(m msg) {
 	if _, isErr := m["error"]; isErr || result.IsError { // only a failure is read again: a success may be megabytes
 		text = errorText(errorMessage(m))
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p := s.pending[id]
-	if p == nil {
-		return // request abandoned (timed out)
-	}
-	delete(s.pending, id)
 	if _, isErr := m["error"]; !isErr && p.cacheAs != "" {
 		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
 		if p.cacheAs == "tools/list" {
