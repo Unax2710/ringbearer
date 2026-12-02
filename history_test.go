@@ -118,8 +118,7 @@ func TestHistoryMigrate(t *testing.T) {
 	day1 := day2.AddDate(0, 0, -1)
 	midnight := time.Date(day2.Year(), day2.Month(), day2.Day(), 0, 0, 0, 0, time.Local)
 	line := func(seq int64, at time.Time) string {
-		return "
-" + string(mustJSON(callRecord{Seq: seq, Time: at, Method: "m", ArgsHash: "0123456789abcdef"}))
+		return "\n" + string(mustJSON(callRecord{Seq: seq, Time: at, Method: "m", ArgsHash: "0123456789abcdef"}))
 	}
 	old := filepath.Join(dir, "calls.jsonl")
 	gone := func() {
@@ -131,8 +130,7 @@ func TestHistoryMigrate(t *testing.T) {
 		}
 	}
 	os.WriteFile(old+".1", []byte(line(1, day1)+line(2, midnight.Add(time.Second))), 0o600)
-	os.WriteFile(old, []byte(line(3, midnight.Add(-time.Minute))+line(4, day2)+"
-"+`{"seq":5,"meth`), 0o600) // cut short by a crash
+	os.WriteFile(old, []byte(line(3, midnight.Add(-time.Minute))+line(4, day2)+"\n"+`{"seq":5,"meth`), 0o600) // cut short by a crash
 
 	a := &activityLog{}
 	a.persist(dir, defaultHistoryDays)
@@ -165,8 +163,7 @@ func TestHistoryMigrate(t *testing.T) {
 	os.WriteFile(old+".1", []byte(line(1, day1)+line(2, day1)), 0o600)
 	os.WriteFile(old, []byte(line(3, day2)+line(4, day2)), 0o600)
 	os.WriteFile(filepath.Join(dir, "calls-"+day1.Format(time.DateOnly)+".jsonl"), []byte(line(1, day1)+line(2, day1)), 0o600)
-	os.WriteFile(filepath.Join(dir, "calls-"+day2.Format(time.DateOnly)+".jsonl"), []byte(line(3, day2)+"
-"+`{"seq":4,"me`), 0o600)
+	os.WriteFile(filepath.Join(dir, "calls-"+day2.Format(time.DateOnly)+".jsonl"), []byte(line(3, day2)+"\n"+`{"seq":4,"me`), 0o600)
 	b := &activityLog{}
 	b.persist(dir, defaultHistoryDays)
 	stopWriting(b)
@@ -252,8 +249,7 @@ func TestHistoryToolList(t *testing.T) {
 		t.Fatalf("more than the names: %s", raw)
 	}
 	var e eventRecord
-	json.Unmarshal([]byte(strings.Split(raw, "
-")[1]), &e)
+	json.Unmarshal([]byte(strings.Split(raw, "\n")[1]), &e)
 	if e.Server != "db" || !slices.Equal(e.Tools, []string{"describe", "run_select"}) || e.Bytes != len(list) || !e.Partial {
 		t.Fatalf("tool list: %+v", e)
 	}
