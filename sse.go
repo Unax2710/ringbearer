@@ -16,7 +16,7 @@ func (s *server) sse(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		id := newSessionID()
-		sess := &session{byOrig: map[string]int64{}, stream: make(chan []byte, 64), sse: r.Context()}
+		sess := &session{byOrig: map[string]int64{}, stream: make(chan []byte, 64), sse: r.Context(), hash: sessionHash(id)}
 		s.mu.Lock()
 		s.sessions[id] = sess
 		s.mu.Unlock()

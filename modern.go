@@ -99,10 +99,12 @@ func refuseVersion(w http.ResponseWriter, m, meta msg) {
 // discover answers server/discover from the child's cached initialize result.
 func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg, sess *session) {
 	start := time.Now()
-	if err := s.waitInit(r.Context()); err != nil {
+	wake, err := s.waitInit(r.Context())
+	if err != nil {
+		reply := errorMsg(m["id"], -32000, err.Error())
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(errorMsg(m["id"], -32000, err.Error()))
-		s.record(sess, r, m, "server/discover", start, "error", -32000)
+		w.Write(reply)
+		s.record(sess, r, m, "server/discover", start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error())})
 		return
 	}
 	s.mu.Lock()
@@ -117,8 +119,10 @@ func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg, sess *s
 	if init["instructions"] != nil {
 		result["instructions"] = init["instructions"]
 	}
-	writeJSON(w, msg{"jsonrpc": v2, "id": m["id"], "result": mustJSON(result)})
-	s.record(sess, r, m, "server/discover", start, "ok", 0)
+	body := append(mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": mustJSON(result)}), '\n') // writeJSON's bytes, and its size
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(body)
+	s.record(sess, r, m, "server/discover", start, callEnd{status: "ok", bytes: len(body), wake: wake})
 }
 
 // listen keeps a subscriptions/listen stream open: the acknowledgement first, then only the requested

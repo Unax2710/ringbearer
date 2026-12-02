@@ -131,10 +131,10 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) initializeSession(w http.ResponseWriter, r *http.Request, m msg) {
-	sess := &session{byOrig: map[string]int64{}, lastSeen: time.Now()}
+	id := newSessionID() // before the handshake: its activity record carries the session
+	sess := &session{byOrig: map[string]int64{}, lastSeen: time.Now(), hash: sessionHash(id)}
 	reply, ok := s.handshake(r, m, sess)
 	if ok {
-		id := newSessionID()
 		s.mu.Lock()
 		s.sessions[id] = sess
 		s.mu.Unlock()
@@ -157,9 +157,11 @@ func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte,
 	sess.client, sess.clientVer = client, ver
 	s.mu.Unlock()
 	s.setInitParams(m["params"], fmt.Sprintf("HTTP protocol %q", r.Header.Get("Mcp-Protocol-Version")))
-	if err := s.waitInit(r.Context()); err != nil {
-		s.record(sess, r, m, "initialize", start, "error", -32000)
-		return errorMsg(m["id"], -32000, err.Error()), false
+	wake, err := s.waitInit(r.Context())
+	if err != nil {
+		reply = errorMsg(m["id"], -32000, err.Error())
+		s.record(sess, r, m, "initialize", start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error())})
+		return reply, false
 	}
 	s.mu.Lock()
 	result := s.initResult
@@ -176,8 +178,9 @@ func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte,
 		}
 	}
 	s.logf("new session, requested protocol %s", asked.ProtocolVersion)
-	s.record(sess, r, m, "initialize", start, "ok", 0)
-	return mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": result}), true
+	reply = mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": result})
+	s.record(sess, r, m, "initialize", start, callEnd{status: "ok", bytes: len(reply), wake: wake})
+	return reply, true
 }
 
 func newSessionID() string {
@@ -250,18 +253,22 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		if modern {
 			modernResult(resp, method)
 		}
-		writeJSON(w, resp)
-		s.record(sess, r, m, method, start, "ok", 0)
+		body := append(mustJSON(resp), '\n') // writeJSON's bytes, and its size for the activity log
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+		s.record(sess, r, m, method, start, callEnd{status: "ok", bytes: len(body), cached: true})
 		return
 	}
 	orig := maps.Clone(m) // forward rewrites the id and progress token: a replay starts again from the client's message
 	p, err := s.forward(r.Context(), sess, m, method, modern, true)
 	if err != nil {
+		reply := errorMsg(m["id"], -32000, err.Error())
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(errorMsg(m["id"], -32000, err.Error()))
-		s.record(sess, r, m, method, start, "error", -32000)
+		w.Write(reply)
+		s.record(sess, r, m, method, start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error())})
 		return
 	}
+	wake := p.wake // the first forward's: a replay does not wake the server again
 	replayed := false
 	sse := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	if sse {
@@ -274,23 +281,24 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		select {
 		case d := <-p.ch:
 			if d.stopped && replayed {
-				d.data = errorMsg(orig["id"], -32000, fmt.Sprintf("server %s stopped during the request, again after one replay", s.name))
+				d.text = fmt.Sprintf("server %s stopped during the request, again after one replay", s.name)
+				d.data = errorMsg(orig["id"], -32000, d.text)
 			} else if d.stopped && s.replayable(method, orig) {
 				// One replay on the restarted child, shown in the activity: the client gets the answer without a new turn.
 				replayed = true
-				s.record(sess, r, orig, method, start, "replayed", d.code)
+				s.record(sess, r, orig, method, start, callEnd{status: "replayed", code: d.code})
 				s.event("stopped during the read-only call %s: replayed once", toolName(orig))
 				if p, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern, false); err == nil {
 					continue
 				}
-				d = delivery{data: errorMsg(orig["id"], -32000, err.Error()), final: true, code: -32000}
+				d = delivery{data: errorMsg(orig["id"], -32000, err.Error()), final: true, code: -32000, text: errorText(err.Error())}
 			}
 			switch {
 			case d.cancelled:
 				if !sse {
 					w.WriteHeader(http.StatusAccepted) // no JSON-RPC body follows: not an empty 200
 				}
-				s.record(sess, r, m, method, start, "cancelled", 0)
+				s.record(sess, r, m, method, start, callEnd{status: "cancelled", wake: wake})
 				return
 			case sse:
 				writeEvent(w, d.data)
@@ -303,8 +311,9 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				s.mu.Unlock()
 			}
 			if d.final {
-				status, code := outcome(d)
-				s.record(sess, r, m, method, start, status, code)
+				e := outcome(d)
+				e.wake = wake
+				s.record(sess, r, m, method, start, e)
 				return
 			}
 		case <-keep.C:
@@ -312,7 +321,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				keepalive(w)
 			}
 		case <-r.Context().Done():
-			s.record(sess, r, m, method, start, "cancelled", 0)
+			s.record(sess, r, m, method, start, callEnd{status: "cancelled", wake: wake})
 			if modern {
 				s.cancelDropped(sess, p)
 			}
@@ -343,10 +352,11 @@ func toolName(m msg) string {
 
 // forward sends a client request to the child. count is false for a replay: the call was counted when first sent.
 func (s *server) forward(ctx context.Context, sess *session, m msg, method string, modern, count bool) (*pending, error) {
-	if err := s.waitReady(ctx); err != nil {
+	wake, err := s.waitReady(ctx)
+	if err != nil {
 		return nil, err
 	}
-	p := &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), ch: make(chan delivery, 32)}
+	p := &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), wake: wake, ch: make(chan delivery, 32)}
 	if modern {
 		p.modern = method
 	}
@@ -388,28 +398,30 @@ func rewriteProgressToken(m msg, id int64) json.RawMessage {
 // waitInit is waitReady for initialize and server/discover, which only need the child's initialize result:
 // while asleep the cached one answers them, so every new client session does not wake every idle server.
 // The very first start (no cached result yet) still wakes the child.
-func (s *server) waitInit(ctx context.Context) error {
+func (s *server) waitInit(ctx context.Context) (time.Duration, error) {
 	s.mu.Lock()
 	cached := s.asleep && !s.stopped && s.initResult != nil && !s.initStale
 	s.mu.Unlock()
 	if cached {
-		return nil
+		return 0, nil
 	}
 	return s.waitReady(ctx)
 }
 
 // waitReady is where every client request reaches the child: it wakes an idle server.
 // Pings (legacy and 2026-07-28) are answered by the relay and never come here: they neither wake nor keep a child alive.
-func (s *server) waitReady(ctx context.Context) error {
+// It returns the wait for the child when this request woke it, 0 otherwise: the others did not cause it.
+func (s *server) waitReady(ctx context.Context) (time.Duration, error) {
 	s.mu.Lock()
 	ready, stopped, woken := s.ready, s.stopped, s.asleep && !s.stopped
 	s.lastUsed = time.Now()
+	asked := s.lastUsed
 	if woken {
 		s.asleep = false // only this request starts the child; the others wait for the same ready
 	}
 	s.mu.Unlock()
 	if stopped {
-		return fmt.Errorf("server %s stopped (maintenance)", s.name)
+		return 0, fmt.Errorf("server %s stopped (maintenance)", s.name)
 	}
 	if woken {
 		s.event("woken by a request")
@@ -417,11 +429,14 @@ func (s *server) waitReady(ctx context.Context) error {
 	}
 	select {
 	case <-ready:
-		return nil
+		if woken {
+			return time.Since(asked), nil
+		}
+		return 0, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return 0, ctx.Err()
 	case <-time.After(time.Minute):
-		return fmt.Errorf("server %s not ready after 60 s", s.name)
+		return 0, fmt.Errorf("server %s not ready after 60 s", s.name)
 	}
 }
 

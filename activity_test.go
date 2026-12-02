@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func lastSeq() int64 {
@@ -24,7 +28,7 @@ func lastSeq() int64 {
 func TestActivityRing(t *testing.T) {
 	var a activityLog
 	for range 600 {
-		a.add(callRecord{Method: "x"})
+		a.add(callRecord{Method: "x"}, nil)
 	}
 	if got, seq := a.since(0); len(got) != ringSize || got[0].Seq != 101 || got[len(got)-1].Seq != 600 || seq != 600 {
 		t.Fatalf("since(0): %d calls, %d..%d, seq %d", len(got), got[0].Seq, got[len(got)-1].Seq, seq)
@@ -49,7 +53,7 @@ func TestActivityPersist(t *testing.T) {
 	}
 	a := run()
 	for _, m := range []string{"a", "b", "c"} {
-		a.add(callRecord{Method: m, Server: "s"})
+		a.add(callRecord{Method: m, Server: "s"}, nil)
 	}
 	stopWriting(a)
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
@@ -63,7 +67,7 @@ func TestActivityPersist(t *testing.T) {
 	if got, seq := b.since(0); len(got) != 3 || seq != 3 || got[0].Method != "a" || got[2].Seq != 3 {
 		t.Fatalf("after a restart: %+v, seq %d", got, seq)
 	}
-	b.add(callRecord{Method: "d"})
+	b.add(callRecord{Method: "d"}, nil)
 	if got, _ := b.since(3); len(got) != 1 || got[0].Seq != 4 || got[0].Method != "d" {
 		t.Fatalf("the numbering goes on: %+v", got)
 	}
@@ -200,6 +204,162 @@ func TestActivity(t *testing.T) {
 	if c := s.status().Clients["actA"]; c.Calls != 6 || c.Errors != 3 {
 		t.Fatalf("per-client counters: %+v", s.status().Clients)
 	}
+
+	// Size, start of the error message and session: what tells calls apart without their arguments.
+	for i, c := range a {
+		if c.Session != sessionHash(sess) {
+			t.Fatalf("call %d: session %q, want %q (initialize included)", i, c.Session, sessionHash(sess))
+		}
+	}
+	if a[1].Bytes == 0 || a[2].Bytes == 0 || a[5].Bytes != 0 {
+		t.Fatalf("bytes: %d (ok), %d (error), %d (cancelled)", a[1].Bytes, a[2].Bytes, a[5].Bytes)
+	}
+	if a[1].ErrorText != "" || a[2].ErrorText != "unknown method" || a[4].ErrorText != `finished after {"seconds":0}` {
+		t.Fatalf("error texts: %q, %q, %q", a[1].ErrorText, a[2].ErrorText, a[4].ErrorText)
+	}
+	if ua := callsOf(t, base, seq0, "actUA", 1); ua[0].Session == "" || ua[0].Session == a[0].Session {
+		t.Fatalf("another session: %q, first one %q", ua[0].Session, a[0].Session)
+	}
+	if m := callsOf(t, base, seq0, "actM", 1); m[0].Session != "" {
+		t.Fatalf("2026-07-28 has no session: %q", m[0].Session)
+	}
+}
+
+// A list answered while the server sleeps is marked cached; the call that wakes it carries the wait.
+func TestActivityCachedAndWake(t *testing.T) {
+	def := fakeDef(t)
+	def.IdleTimeout = "1s"
+	s, base := newTestServerDef(t, def)
+	seq0 := lastSeq()
+	_, sess := post(t, base, "", strings.Replace(initBody, `"name":"test"`, `"name":"actW"`, 1)) // starts the lazy server
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	post(t, base, sess, list) // fills the list cache
+	waitStatus(t, s, "idle stop", isIdle)
+	post(t, base, sess, list)
+	post(t, base, sess, `{"jsonrpc":"2.0","id":2,"method":"state"}`)
+	c := callsOf(t, base, seq0, "actW", 4)
+	if c[0].Method != "initialize" || c[0].WakeMs <= 0 {
+		t.Fatalf("the first initialize starts the server: %+v", c[0])
+	}
+	if c[1].Cached || c[2].Method != "tools/list" || !c[2].Cached || c[2].Bytes == 0 || c[2].WakeMs != 0 {
+		t.Fatalf("list from the child, then answered asleep: %+v, %+v", c[1], c[2])
+	}
+	if c[3].Method != "state" || c[3].Cached || c[3].WakeMs <= 0 {
+		t.Fatalf("the request that wakes the server: %+v", c[3])
+	}
+}
+
+// persistActivity sends the global activity log to a history file, as the relay does. The returned func stops
+// it and returns the file; other tests' late calls may be in it too.
+func persistActivity(tb testing.TB) func() []byte {
+	path := filepath.Join(tb.TempDir(), "calls.jsonl")
+	activity.persist(path)
+	stop := sync.OnceValue(func() []byte {
+		activity.mu.Lock()
+		lines := activity.lines
+		activity.lines = nil // a late record must not send on the closed channel: that panics even in a select
+		activity.mu.Unlock()
+		close(lines)
+		<-activity.done
+		b, _ := os.ReadFile(path)
+		return b
+	})
+	tb.Cleanup(func() { stop() }) // before TempDir's: Windows cannot remove an open file
+	return stop
+}
+
+// argsHash: same tool and arguments, same hash, whatever the key order, spacing or progress token. In the file only,
+// never on a replayed call or outside tools/call, and the arguments themselves are never written.
+func TestHistoryArgsHash(t *testing.T) {
+	stop := persistActivity(t)
+	seq0 := lastSeq()
+	s := &server{name: "hashed", clients: map[string]clientCount{}}
+	sess := &session{client: "h"}
+	r := httptest.NewRequest("POST", "/servers/hashed/mcp", nil)
+	rec := func(method, status, params string) {
+		s.record(sess, r, msg{"params": json.RawMessage(params)}, method, time.Now(), callEnd{status: status})
+	}
+	rec("tools/call", "ok", `{"name":"q","arguments":{"sql":"hunter2","n":10000000000000001}}`)
+	rec("tools/call", "ok", `{"_meta":{"progressToken":7}, "arguments":{ "n":10000000000000001, "sql":"hunter2" },"name":"q"}`)
+	rec("tools/call", "ok", `{"name":"q","arguments":{"sql":"hunter2","n":10000000000000000}}`) // same float64
+	rec("tools/call", "ok", `{"name":"r","arguments":{"sql":"hunter2","n":10000000000000001}}`)
+	rec("tools/call", "replayed", `{"name":"q","arguments":{"sql":"hunter2","n":10000000000000001}}`)
+	rec("prompts/get", "ok", `{"name":"q","arguments":{"sql":"hunter2","n":10000000000000001}}`)
+	raw := stop()
+	var h []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		var c callRecord
+		if json.Unmarshal([]byte(l), &c) == nil && c.Server == "hashed" {
+			h = append(h, c.ArgsHash)
+		}
+	}
+	if len(h) != 6 || len(h[0]) != 16 || h[1] != h[0] || h[2] == h[0] || h[3] == h[0] || h[4] != "" || h[5] != "" {
+		t.Fatalf("hashes: %q", h)
+	}
+	if strings.Contains(string(raw), "hunter2") {
+		t.Fatalf("arguments in the history file: %s", raw)
+	}
+	ring, _ := activity.since(seq0)
+	for _, c := range ring {
+		if c.ArgsHash != "" {
+			t.Fatalf("argsHash on the dashboard: %+v", c)
+		}
+	}
+}
+
+// The argsHash key survives a restart: the same arguments keep the same hash from one run to the next.
+func TestHistorySaltKept(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "calls.jsonl")
+	run := func() string {
+		a := &activityLog{}
+		a.persist(path)
+		a.add(callRecord{Method: "tools/call"}, json.RawMessage(`{"name":"q","arguments":{"n":1}}`))
+		stopWriting(a)
+		b, _ := os.ReadFile(path)
+		var c callRecord
+		json.Unmarshal(b[strings.LastIndex(string(b), "\n")+1:], &c)
+		return c.ArgsHash
+	}
+	if h1, h2 := run(), run(); h1 == "" || h2 != h1 {
+		t.Fatalf("hash before and after a restart: %q, %q", h1, h2)
+	}
+	st, err := os.Stat(filepath.Join(dir, "calls.salt"))
+	if err != nil || st.Size() != 32 {
+		t.Fatalf("calls.salt: %v %v", st, err)
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Fatalf("calls.salt is readable by others: %v", st.Mode())
+	}
+}
+
+// An error message is cut at 200 characters, never inside one.
+func TestErrorText(t *testing.T) {
+	if got := errorText("boom"); got != "boom" {
+		t.Fatalf("short message: %q", got)
+	}
+	x := strings.Repeat("x", 199)
+	if got := errorText(x + strings.Repeat("€", 10)); got != x+"€" || !utf8.ValidString(got) {
+		t.Fatalf("cut: %q", got)
+	}
+	if e := strings.Repeat("é", 200); errorText(e) != e {
+		t.Fatal("exactly 200 characters must be kept whole")
+	}
+}
+
+// The cost a tools/call pays for its activity record with the history file on. The writer cannot keep up with
+// 2000 records in a row: past the channel's 1024 lines, the run also measures the dropped-line path.
+func BenchmarkRecord(b *testing.B) {
+	persistActivity(b)
+	s := &server{name: "bench", clients: map[string]clientCount{}}
+	sess := &session{client: "bench", clientVer: "1", hash: sessionHash("bench")}
+	r := httptest.NewRequest("POST", "/servers/bench/mcp", nil)
+	m := msg{"params": json.RawMessage(`{"name":"run_select","arguments":{"db":"test","sql":"select top 10 * from t"}}`)}
+	e := callEnd{status: "ok", bytes: 2048}
+	b.ReportAllocs()
+	for b.Loop() {
+		s.record(sess, r, m, "tools/call", time.Now(), e)
+	}
 }
 
 func TestActivityNeedsToken(t *testing.T) {
@@ -333,9 +493,15 @@ func TestLegacySSE(t *testing.T) {
 		t.Fatalf("in flight after the cancellation: %d", st.InFlight)
 	}
 
-	if got := brief(callsOf(t, base, seq0, "sseA", 5)); got != "sseA|1|fake|initialize||ok|0\n"+
+	calls := callsOf(t, base, seq0, "sseA", 5)
+	if got := brief(calls); got != "sseA|1|fake|initialize||ok|0\n"+
 		"sseA|1|fake|tools/list||ok|0\nsseA|1|fake|echo||ok|0\nsseA|1|fake|echo||ok|0\nsseA|1|fake|echo||cancelled|0" {
 		t.Fatalf("SSE activity:\n%s", got)
+	}
+	for _, c := range calls {
+		if c.Session != sessionHash(a.id) {
+			t.Fatalf("SSE session %q, want %q", c.Session, sessionHash(a.id))
+		}
 	}
 
 	// Past the cap, a request is refused with an error instead of holding one more goroutine.

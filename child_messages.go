@@ -53,6 +53,28 @@ func (s *server) childResponse(m msg) {
 		s.logf("reply with an unknown id: %s", m["id"])
 		return
 	}
+	var result struct {
+		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
+	}
+	var rpcErr struct {
+		Code    int
+		Message string
+	}
+	json.Unmarshal(m["result"], &result)
+	json.Unmarshal(m["error"], &rpcErr)
+	text := rpcErr.Message
+	if result.IsError { // content is only read for a failure: a success may be megabytes
+		var r struct{ Content []json.RawMessage }
+		json.Unmarshal(m["result"], &r)
+		for _, c := range r.Content {
+			var item struct{ Type, Text string }
+			if json.Unmarshal(c, &item) == nil && item.Type == "text" {
+				text = item.Text
+				break
+			}
+		}
+	}
+	text = errorText(text)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pending[id]
@@ -60,12 +82,6 @@ func (s *server) childResponse(m msg) {
 		return // request abandoned (timed out)
 	}
 	delete(s.pending, id)
-	var result struct {
-		IsError bool `json:"isError"` // tool failure: returned as a result, not as a JSON-RPC error
-	}
-	var rpcErr struct{ Code int }
-	json.Unmarshal(m["result"], &result)
-	json.Unmarshal(m["error"], &rpcErr)
 	if _, isErr := m["error"]; !isErr && p.cacheAs != "" {
 		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
 		if p.cacheAs == "tools/list" {
@@ -83,7 +99,7 @@ func (s *server) childResponse(m msg) {
 	if p.modern != "" {
 		modernResult(m, p.modern)
 	}
-	p.ch <- delivery{data: mustJSON(m), final: true, code: rpcErr.Code, toolErr: result.IsError}
+	p.ch <- delivery{data: mustJSON(m), final: true, code: rpcErr.Code, toolErr: result.IsError, text: text}
 }
 
 // listMethods are the list requests an idle server answers from its child's last result, so a client

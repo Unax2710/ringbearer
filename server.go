@@ -22,8 +22,9 @@ var v2 = json.RawMessage(`"2.0"`)
 type delivery struct {
 	data    []byte
 	final   bool
-	code    int  // final only: JSON-RPC error code, 0 for a result
-	toolErr bool // final only: a result with isError
+	code    int    // final only: JSON-RPC error code, 0 for a result
+	toolErr bool   // final only: a result with isError
+	text    string // final only: start of the error message (errorText), for the activity log
 	// final only: the client cancelled it, nothing to send back (MCP: no response to a cancelled request)
 	cancelled bool
 	stopped   bool // final only: the child died before answering, the request may have run
@@ -34,8 +35,9 @@ type pending struct {
 	sess    *session // nil for the relay's own initialize
 	origID  json.RawMessage
 	origTok json.RawMessage
-	modern  string // method of a 2026-07-28 request, whose result needs the fields that revision requires
-	cacheAs string // listCache key of an un-paginated list request, "" otherwise
+	modern  string        // method of a 2026-07-28 request, whose result needs the fields that revision requires
+	cacheAs string        // listCache key of an un-paginated list request, "" otherwise
+	wake    time.Duration // wait for the child this request woke, 0 if it was up
 	// All sends happen under server.mu and progress always leaves a free slot:
 	// the final response is never blocked.
 	ch chan delivery
@@ -53,6 +55,7 @@ type session struct {
 	client, clientVer string
 	sse               context.Context // legacy HTTP+SSE session: lives as long as its GET stream; nil otherwise
 	running           int             // requests being served, under server.mu
+	hash              string          // sessionHash of its id, for the activity log; set before the session is shared
 	// Streamable HTTP session: last request or GET stream end, under server.mu; see expireSessions.
 	lastSeen time.Time
 
