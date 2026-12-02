@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-02
+
 ### Added
 
 - An **Errors** view in the Analysis tab, next to Compare periods and Cleanup: failed calls, repeated attempts and calls without a kept message, the failures grouped by tool and normalized message (kind, first and last time, callers, argument names) and the repeated attempts, newest first. A call without a kept message shows as such, never as no error.
@@ -152,7 +154,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.6.0
