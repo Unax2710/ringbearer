@@ -149,8 +149,8 @@ func (g *registry) apply() error {
 				s.broadcastListChanged(init)
 			}
 			s.event("removed from config")
-			activity.event(name, "config", "removed")
 			s.remove()
+			activity.event(name, "config", "removed") // after remove: a later tools/list answer is not queued past it
 			delete(g.servers, name)
 		}
 	}

@@ -752,7 +752,8 @@ const CLIENT_NAMES = { 'claude-code': 'Claude Code', 'codex-mcp-client': 'Codex'
 // hasOwn: a client named "constructor" or "__proto__" must not reach Object.prototype.
 const clientName = c => Object.hasOwn(CLIENT_NAMES, c.toLowerCase()) ? CLIENT_NAMES[c.toLowerCase()] : c;
 // clearedSeq: calls up to this seq were cleared; a poll that was already in flight may still bring them.
-let calls = [], callSeq = 0, clearedSeq = 0, actKey = '';
+// relayGen: counts relay restarts seen by the poll, so a clear answered by an earlier relay is ignored.
+let calls = [], callSeq = 0, clearedSeq = 0, relayGen = 0, actKey = '';
 
 function hue(s) { let h = 7; for (const ch of s) h = (h * 31 + ch.codePointAt(0)) % 3600; return h % 360; }
 function badge(c, version) {
@@ -767,7 +768,7 @@ async function pollCalls() {
     const r = await api(`/admin/calls?since=${callSeq}`, { signal: AbortSignal.timeout(3000) });
     if (!r.ok) return;
     const d = await r.json();
-    if (d.seq < callSeq) { calls = []; clearedSeq = 0; } // the relay restarted without its history file: it sent its whole log again
+    if (d.seq < callSeq) { calls = []; clearedSeq = 0; relayGen++; } // the relay restarted without its history file: it sent its whole log again
     callSeq = d.seq;
     const fresh = d.calls.filter(c => c.seq > clearedSeq);
     if (fresh.length) calls = calls.concat(fresh).slice(-MAXROWS);
@@ -827,10 +828,13 @@ function renderActivity() {
 $('act-client').onchange = $('act-server').onchange = renderActivity;
 $('act-clear').onclick = async () => {
   if (!confirm('Delete the calls history on disk? The calls shown here and the day files in the logs folder are removed. This cannot be undone.')) return;
+  const gen = relayGen;
   try {
     const r = await api('/admin/history/clear', { method: 'POST', signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(await r.text());
-    clearedSeq = (await r.json()).seq;
+    const seq = (await r.json()).seq;
+    if (gen !== relayGen) return; // the relay restarted meanwhile: its numbering started again, this seq is stale
+    clearedSeq = seq;
   } catch (e) { alert(`Clear history failed: ${e.message}`); return; }
   // callSeq stays: the relay keeps counting. Calls that arrived after the clear are kept.
   calls = calls.filter(c => c.seq > clearedSeq); actKey = '';

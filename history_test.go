@@ -179,12 +179,12 @@ func TestHistoryMigrate(t *testing.T) {
 	gone()
 }
 
-// The ring comes from the newest day files only, just enough for ringSize calls, and never from an event line.
+// The ring gets the newest ringSize calls whatever the order of the lines and of the files, never an event line.
 func TestHistoryLoadNewest(t *testing.T) {
 	dir := t.TempDir()
-	write := func(daysAgo int, from, to int64, extra string) {
+	write := func(daysAgo int, extra string, seqs ...int64) {
 		var b strings.Builder
-		for seq := from; seq <= to; seq++ {
+		for _, seq := range seqs {
 			b.WriteString("\n" + string(mustJSON(callRecord{Seq: seq, Method: "m"})))
 			if seq%100 == 0 {
 				b.WriteString("\n" + string(mustJSON(eventRecord{Event: "start", Server: "s"})))
@@ -193,47 +193,72 @@ func TestHistoryLoadNewest(t *testing.T) {
 		day := time.Now().AddDate(0, 0, -daysAgo).Format(time.DateOnly)
 		os.WriteFile(filepath.Join(dir, "calls-"+day+".jsonl"), []byte(b.String()+extra), 0o600)
 	}
-	write(2, 5000, 5000, "") // never read: its seq would hide all the newer calls
-	write(1, 1, 300, "")
-	write(0, 301, 600, "\n"+`{"time":"2026-03-03T10:00:00Z","event":"crash","server":"s","seq":9999}`)
+	span := func(from, to int64) []int64 {
+		var s []int64
+		for seq := from; seq <= to; seq++ {
+			s = append(s, seq)
+		}
+		return s
+	}
+	write(2, "", 600) // the highest seq in an older file: written after the clock was set back
+	write(1, "", span(1, 300)...)
+	// Out of order, as a resumed migration leaves them, and 300 twice.
+	write(0, "\n"+`{"time":"2026-03-03T10:00:00Z","event":"crash","server":"s","seq":9999}`, append(span(301, 596), 599, 597, 598, 300)...)
 	var a activityLog
 	a.persist(dir, defaultHistoryDays)
 	stopWriting(&a)
-	if got, seq := a.since(0); len(got) != ringSize || seq != 600 || got[0].Seq != 101 || got[len(got)-1].Seq != 600 {
+	got, seq := a.since(0)
+	if len(got) != ringSize || seq != 600 {
 		t.Fatalf("%d calls, seq %d", len(got), seq)
+	}
+	for i, c := range got {
+		if c.Seq != int64(101+i) {
+			t.Fatalf("call %d is seq %d", i, c.Seq)
+		}
+	}
+}
+
+// A day file dated after the clock (the clock was set back): each new start goes on writing in it, never in an
+// earlier day's file, so the next start finds the highest seq and never gives it again.
+func TestHistoryClockBack(t *testing.T) {
+	dir := t.TempDir()
+	later := time.Now().AddDate(0, 0, 2) // two days: midnight during the test cannot make it today
+	os.WriteFile(filepath.Join(dir, "calls-"+later.Format(time.DateOnly)+".jsonl"), []byte("\n"+string(mustJSON(callRecord{Seq: 1, Method: "m"}))), 0o600)
+	for want := int64(2); want <= 3; want++ {
+		a := &activityLog{}
+		a.persist(dir, defaultHistoryDays)
+		a.add(callRecord{Method: "m"}, nil)
+		stopWriting(a)
+		if got, seq := a.since(0); len(got) != int(want) || seq != want {
+			t.Fatalf("start %d: %+v, seq %d", want-1, got, seq)
+		}
+	}
+	if got := linesOf(t, dir, later); got != "1 2 3" || len(dayFiles(dir)) != 1 {
+		t.Fatalf("the newest day file: %s, %v", got, dayFiles(dir))
 	}
 }
 
 // A tool list is written by name only, once per change, again at each new day and right after a clear, and no
-// more once its server is removed. The queue holds markers only: a server's newest result waits in lists.
+// more once its server is removed; a server added again keeps the list it sends after.
 func TestHistoryToolList(t *testing.T) {
 	dir := t.TempDir()
 	day1 := time.Now()
 	now := day1
-	a := &activityLog{lines: make(chan histLine, 1024), lists: map[string]json.RawMessage{}}
+	a := &activityLog{lines: make(chan histLine, 1024)}
 	w := newHistoryWriter(dir, defaultHistoryDays, nil)
 	w.now, w.a = func() time.Time { return now }, a
 	defer w.close()
 	flush := func() {
 		t.Helper()
 		for len(a.lines) > 0 {
-			l := <-a.lines
-			if l.params != nil {
-				t.Fatalf("a result in the queue: %s", l.params)
-			}
-			w.line(l)
+			w.line(<-a.lines)
 		}
 	}
 	list := json.RawMessage(`{"tools":[{"name":"describe","description":"hunter2"},{"name":"run_select","inputSchema":{}}],"nextCursor":"2"}`)
-	for range 100 {
-		a.toolList("db", json.RawMessage(`{"tools":[{"name":"older"}]}`))
-	}
-	a.toolList("db", list)
-	if len(a.lists) != 1 || len(a.lines) != 101 {
-		t.Fatalf("%d results held, %d lines queued", len(a.lists), len(a.lines))
-	}
-	flush()                // the first marker writes the newest list, the others find none
-	a.toolList("db", list) // unchanged: not written again
+	_, names, partial := parseToolList(list)
+	send := func(server string) { a.toolList(server, names, len(list), partial) }
+	send("db")
+	send("db") // unchanged: not written again
 	a.event("db", "start", "")
 	flush()
 	now = now.AddDate(0, 0, 1)
@@ -263,17 +288,40 @@ func TestHistoryToolList(t *testing.T) {
 	// Servers added, listed and removed leave nothing behind, and no list at the next day.
 	for _, s := range []string{"db", "s1", "s2", "s3"} {
 		a.event(s, "config", "added")
-		a.toolList(s, list)
+		send(s)
 		a.event(s, "config", "removed")
 	}
 	flush()
-	if len(w.tools) != 0 || len(a.lists) != 0 {
-		t.Fatalf("removed servers kept: %v, %d results", w.tools, len(a.lists))
+	if len(w.tools) != 0 {
+		t.Fatalf("removed servers kept: %v", w.tools)
 	}
 	now = now.AddDate(0, 0, 1)
 	w.line(histLine{c: callRecord{Seq: 2}})
 	if got := linesOf(t, dir, now); got != "2" {
 		t.Fatalf("the day after the removals: %s", got)
+	}
+
+	// Removed then added again before the writer runs: the list sent after the new add is kept.
+	send("db")
+	a.event("db", "config", "removed")
+	a.event("db", "config", "added")
+	send("db")
+	flush()
+	now = now.AddDate(0, 0, 1)
+	w.line(histLine{c: callRecord{Seq: 3}})
+	if got := linesOf(t, dir, now); got != "tools 3" {
+		t.Fatalf("the day after the server came back: %s", got)
+	}
+
+	// The bounds of the names, set where the result is read.
+	var many strings.Builder
+	many.WriteString(`{"tools":[{"name":"` + strings.Repeat("x", 200) + `"}`)
+	for range maxListedTools {
+		many.WriteString(`,{"name":"t"}`)
+	}
+	many.WriteString(`]}`)
+	if _, names, partial := parseToolList(json.RawMessage(many.String())); len(names) != maxListedTools || len(names[0]) != 128 || partial {
+		t.Fatalf("%d names, the first %d bytes, partial %v", len(names), len(names[0]), partial)
 	}
 }
 
@@ -312,19 +360,32 @@ func TestHistoryClear(t *testing.T) {
 	}
 
 	// Lines queued when the writer clears: the calls the ring had go, a later one is written in the new file,
-	// and so is the queued tool list.
-	q := &activityLog{lines: make(chan histLine, 8), lists: map[string]json.RawMessage{}}
+	// and so is the queued tool list. A line queued during the clear is not part of it: it waits in the queue.
+	q := &activityLog{lines: make(chan histLine, 5)}
 	for range 3 {
 		q.add(callRecord{Method: "m"}, nil)
 	}
-	q.toolList("s", json.RawMessage(`{"tools":[{"name":"t"}]}`))
-	q.event("s", "start", "")
+	q.toolList("s", []string{"t"}, 24, false)
+	q.event("s", "start", "") // the queue is full
+	lines := q.lines
+	go func() { lines <- histLine{c: callRecord{Seq: 4}} }() // waits until the clear takes a line
 	now := time.Now()
 	w := newHistoryWriter(dir, defaultHistoryDays, nil)
 	w.now, w.a = func() time.Time { return now }, q
-	err := w.clear(q.lines, 2) // the ring was emptied after call 2
-	w.close()
-	if got := linesOf(t, dir, now); err != nil || got != "tools 3" || len(dayFiles(dir)) != 1 {
-		t.Fatalf("a clear at seq 2: %s, %v", got, err)
+	defer w.close()
+	if err := w.clear(lines, 2); err != nil { // the ring was emptied after call 2
+		t.Fatal(err)
+	}
+	if got := linesOf(t, dir, now); got != "tools 3" || len(dayFiles(dir)) != 1 {
+		t.Fatalf("a clear at seq 2: %s", got)
+	}
+	select {
+	case l := <-lines:
+		w.line(l)
+	case <-time.After(time.Minute): // a guard against a hang, not a wait
+		t.Fatal("the line sent during the clear is lost")
+	}
+	if got := linesOf(t, dir, now); got != "tools 3 4" {
+		t.Fatalf("after the clear: %s", got)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,28 +51,13 @@ func (a *activityLog) event(server, kind, detail string) {
 	a.queue(histLine{ev: e})
 }
 
-// toolList keeps a server's tools/list result for writeFile, which reads the names: not on the child's read loop.
-// The queue gets a marker only: however slow the disk, one result per server is held, the newest.
-func (a *activityLog) toolList(server string, result json.RawMessage) {
-	e := &eventRecord{Time: time.Now(), Event: "tools", Server: server}
+// toolList writes a server's tool list to the day file: names only, already bounded by the caller.
+// The line carries its own data: a line dropped on a full queue takes nothing else with it.
+func (a *activityLog) toolList(server string, names []string, bytes int, partial bool) {
+	e := &eventRecord{Time: time.Now(), Event: "tools", Server: server, Tools: names, Bytes: bytes, Partial: partial}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.lines == nil {
-		return
-	}
-	a.lists[server] = result
-	if !a.queue(histLine{ev: e}) {
-		delete(a.lists, server) // no marker would ever take it
-	}
-}
-
-// takeList hands writeFile the result toolList keeps for server, once: nil when an earlier marker took it.
-func (a *activityLog) takeList(server string) json.RawMessage {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	r := a.lists[server]
-	delete(a.lists, server)
-	return r
+	a.queue(histLine{ev: e})
 }
 
 // clearHistory empties the dashboard's list and deletes the day files. The numbering goes on.
@@ -109,7 +95,6 @@ func (a *activityLog) persist(dir string, days int) {
 	a.load(dir)
 	a.seq = max(a.seq, last) // calls.jsonl kept after a failed move: its numbers are not given again
 	a.lines, a.clears, a.done = make(chan histLine, 1024), make(chan *clearRequest), make(chan struct{})
-	a.lists = map[string]json.RawMessage{}
 	w := newHistoryWriter(dir, days, historySalt(filepath.Join(dir, "calls.salt")))
 	w.a = a
 	go writeFile(a.lines, a.clears, a.done, w)
@@ -248,33 +233,28 @@ func appendFile(path string, b []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-// load fills the ring from the newest day files, just enough of them for ringSize calls, read oldest first.
-// Line by line, twice: a day of events and tool lists may be large, and only its calls are kept.
+// load fills the ring from every day file, line by line. A call takes its ring slot when it is newer than the call
+// there, so the order of the lines and of the files does not matter: a resumed migration appends older calls after
+// newer ones, and an older file may hold the highest seq. The numbering goes on from the highest seq found.
+// Newest file first: the older calls lose their slot, and only a call that takes one is decoded.
 func (a *activityLog) load(dir string) {
-	files := dayFiles(dir)
-	first, n := len(files), 0
-	for first > 0 && n < ringSize {
-		first--
-		eachLine(filepath.Join(dir, files[first]), func(l []byte) {
-			if bytes.HasPrefix(l, []byte(`{"seq":`)) { // a call line starts with its seq: counted without decoding
-				n++
-			}
-		})
-	}
-	for _, name := range files[first:] {
+	for _, name := range slices.Backward(dayFiles(dir)) {
 		eachLine(filepath.Join(dir, name), func(l []byte) {
-			var c struct {
-				callRecord
-				Event string `json:"event"`
+			// A call line starts with its seq (callRecord's first field), an event line with its time.
+			rest, ok := bytes.CutPrefix(l, []byte(`{"seq":`))
+			end := bytes.IndexByte(rest, ',')
+			if !ok || end < 0 {
+				return
 			}
-			// Skipped: events and tool lists, empty lines, a line cut short, anything out of order,
-			// and a number that would overflow seq.
-			if json.Unmarshal(l, &c) != nil || c.Event != "" || c.Seq <= a.seq || c.Seq > 1<<53 {
+			seq, err := strconv.ParseInt(string(rest[:end]), 10, 64)
+			// Skipped: a line cut short, a call older than its slot's, and a number that would overflow seq.
+			var c callRecord
+			if err != nil || seq <= 0 || seq > 1<<53 || seq <= a.ring[seq%ringSize].Seq || json.Unmarshal(l, &c) != nil {
 				return
 			}
 			c.ArgsHash = "" // file only: the dashboard never gets it
-			a.seq = c.Seq
-			a.ring[c.Seq%ringSize] = c.callRecord
+			a.seq = max(a.seq, seq)
+			a.ring[seq%ringSize] = c
 		})
 	}
 }
@@ -284,9 +264,10 @@ type historyWriter struct {
 	dir     string
 	days    int
 	salt    []byte
-	a       *activityLog     // the tool lists to take, the dropped flag to read
+	a       *activityLog     // the dropped flag to read
 	now     func() time.Time // tests move the date
-	day     string           // date of f, YYYY-MM-DD
+	today   string           // date of the last prune, YYYY-MM-DD
+	day     string           // date of f, never earlier than the newest day file
 	f       *os.File         // nil until the day's first line
 	size    int64
 	full    bool                   // past maxDaySize: said once a day
@@ -296,7 +277,11 @@ type historyWriter struct {
 }
 
 func newHistoryWriter(dir string, days int, salt []byte) *historyWriter {
-	return &historyWriter{dir: dir, days: days, salt: salt, now: time.Now, tools: map[string]eventRecord{}}
+	w := &historyWriter{dir: dir, days: days, salt: salt, now: time.Now, tools: map[string]eventRecord{}}
+	if files := dayFiles(dir); len(files) > 0 {
+		w.day, _ = dayFile(files[len(files)-1]) // a clock set back before this start must not write an earlier day
+	}
+	return w
 }
 
 // writeFile gets its channels as arguments: a test may reset a.lines (under a.mu) while it drains.
@@ -352,38 +337,28 @@ func (w *historyWriter) note(e *eventRecord) bool {
 	case e.Event != "tools":
 		return false
 	}
-	raw := w.a.takeList(e.Server)
-	if raw == nil { // an earlier marker wrote it
+	if old, ok := w.tools[e.Server]; ok && old.Bytes == e.Bytes && old.Partial == e.Partial && slices.Equal(old.Tools, e.Tools) {
 		return false
 	}
-	var r struct {
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
-		NextCursor string `json:"nextCursor"`
-	}
-	json.Unmarshal(raw, &r)
-	t := *e
-	t.Bytes, t.Partial = len(raw), r.NextCursor != ""
-	for _, tool := range r.Tools[:min(len(r.Tools), maxListedTools)] {
-		t.Tools = append(t.Tools, clip(tool.Name, 128))
-	}
-	if old, ok := w.tools[t.Server]; ok && old.Bytes == t.Bytes && old.Partial == t.Partial && slices.Equal(old.Tools, t.Tools) {
-		return false
-	}
-	w.tools[t.Server] = t
+	w.tools[e.Server] = *e
 	return true
 }
 
-// roll moves to a new day file when the date changes: the prune runs, and the known tool lists are written
-// again (a server asleep for days sends no tools/list, and the prune must not take its only line).
+// roll prunes at each new date, and moves to a new day file when the date passes the current file's: after a clock
+// set back, even across a restart, lines go on in the newest file and the files stay in seq order. A new file gets
+// the known tool lists again (a server asleep for days sends no tools/list, and the prune must not take its only line).
 func (w *historyWriter) roll() {
-	day := w.now().Format(time.DateOnly)
-	if day <= w.day { // a clock set back keeps the current file: the files stay in seq order
+	today := w.now().Format(time.DateOnly)
+	if today == w.today {
 		return
 	}
-	w.close()
-	w.day, w.size, w.full = day, 0, false
+	w.today = today
+	if today <= w.day {
+		w.prune()
+		return
+	}
+	w.close() // before the prune: Windows cannot delete an open file
+	w.day, w.size, w.full = today, 0, false
 	w.prune()
 	for _, server := range slices.Sorted(maps.Keys(w.tools)) {
 		t := w.tools[server]
@@ -394,7 +369,7 @@ func (w *historyWriter) roll() {
 
 // prune deletes the day files older than days, today included in the count.
 func (w *historyWriter) prune() {
-	today, _ := time.Parse(time.DateOnly, w.day)
+	today, _ := time.Parse(time.DateOnly, w.today)
 	oldest := today.AddDate(0, 0, 1-w.days).Format(time.DateOnly)
 	for _, name := range dayFiles(w.dir) {
 		if day, _ := dayFile(name); day < oldest {
@@ -405,24 +380,18 @@ func (w *historyWriter) prune() {
 	}
 }
 
-// clear drops the lines already queued up to seq, then deletes the day files (and an old calls.jsonl, which the
-// next start would migrate back), never calls.salt. The file is closed first: Windows cannot delete an open file.
-// A queued call past seq ended after the ring was emptied: the dashboard shows it, the new file gets it.
+// clear drops the calls up to seq among the lines queued when it starts, then deletes the day files (and an old
+// calls.jsonl, which the next start would migrate back), never calls.salt. The file is closed first: Windows cannot
+// delete an open file. A queued call past seq ended after the ring was emptied: the dashboard shows it, the new file
+// gets it. Lines queued meanwhile wait in the queue: the drain, and what it keeps, stay within the queue's size.
 func (w *historyWriter) clear(lines <-chan histLine, seq int64) error {
 	var kept []histLine
-	for drained := false; !drained; {
-		select {
-		case l, ok := <-lines:
-			switch {
-			case !ok:
-				drained = true
-			case l.ev != nil:
-				w.note(l.ev) // the newest list is the one to write again, a removed server's is not
-			case l.c.Seq > seq:
-				kept = append(kept, l)
-			}
-		default:
-			drained = true
+	for range len(lines) { // only this goroutine receives: each receive is ready
+		switch l := <-lines; {
+		case l.ev != nil:
+			w.note(l.ev) // the newest list is the one to write again, a removed server's is not
+		case l.c.Seq > seq:
+			kept = append(kept, l)
 		}
 	}
 	w.close()
@@ -432,7 +401,7 @@ func (w *historyWriter) clear(lines <-chan histLine, seq int64) error {
 			errs = append(errs, err)
 		}
 	}
-	w.day = "" // roll starts today's file again, with the known tool lists
+	w.day, w.today = "", "" // no day file is left: roll starts today's again, with the known tool lists
 	w.roll()
 	for _, l := range kept {
 		w.line(l)

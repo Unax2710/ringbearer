@@ -48,12 +48,12 @@ type callEnd struct {
 	wake        time.Duration
 }
 
-// histLine is a call or an event on its way to the day file; a tool list is a marker, its result waits in lists.
+// histLine is a call or an event on its way to the day file.
 // The queue holds call params only up to maxHashedParams: a slow disk pins at most 1024 of them.
 type histLine struct {
 	c      callRecord
 	params json.RawMessage // tools/call request params, for argsHash: never kept in the ring
-	ev     *eventRecord    // an event or a tool list's marker, instead of a call
+	ev     *eventRecord    // an event or a tool list (its names), instead of a call
 }
 
 type clientCount struct {
@@ -69,11 +69,10 @@ type activityLog struct {
 	mu      sync.Mutex
 	seq     int64
 	ring    [ringSize]callRecord
-	lines   chan histLine              // to writeFile, nil until persist: a slow disk (an antivirus scan) never holds up a request
-	clears  chan *clearRequest         // to writeFile: clearHistory's requests, nil until persist
-	done    chan struct{}              // closed when writeFile has ended (tests close lines to flush the file)
-	lists   map[string]json.RawMessage // newest tools/list result per server, until writeFile takes it
-	dropped atomic.Bool                // lines was full: writeFile says it once in relay.log, off the request path
+	lines   chan histLine      // to writeFile, nil until persist: a slow disk (an antivirus scan) never holds up a request
+	clears  chan *clearRequest // to writeFile: clearHistory's requests, nil until persist
+	done    chan struct{}      // closed when writeFile has ended (tests close lines to flush the file)
+	dropped atomic.Bool        // lines was full: writeFile says it once in relay.log, off the request path
 }
 
 var activity activityLog

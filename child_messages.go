@@ -73,8 +73,12 @@ func (s *server) childResponse(m msg) {
 	if _, isErr := m["error"]; !isErr && p.cacheAs != "" {
 		s.listCache[p.cacheAs] = m["result"] // legacy shape: modernResult below builds a new value
 		if p.cacheAs == "tools/list" {
-			s.readOnly = readOnlyTools(m["result"])
-			activity.toolList(s.name, m["result"]) // the reference only: the writer reads the names, not this read loop
+			// The names come from the decode this read loop always made for readOnly: no second pass over the result.
+			ro, names, partial := parseToolList(m["result"])
+			s.readOnly = ro
+			if !s.removed { // a late answer must not list a removed server again after its removed line
+				activity.toolList(s.name, names, len(m["result"]), partial)
+			}
 		}
 	}
 	if p.sess != nil { // client requests only: the relay's own initialize is not a client error
@@ -129,23 +133,29 @@ func listKey(m msg, method string) string {
 	return method
 }
 
-// readOnlyTools returns the tools a tools/list result marks readOnlyHint: the only calls the relay replays.
+// parseToolList reads a tools/list result once: the tools it marks readOnlyHint (the only calls the relay replays),
+// the names for the day file (the first maxListedTools, each cut at 128 bytes), and whether more pages follow.
 // shortcut: only the first page of a paginated list is read (later tools are never replayed); read every page if a server needs it.
-func readOnlyTools(result json.RawMessage) map[string]bool {
+func parseToolList(result json.RawMessage) (map[string]bool, []string, bool) {
 	var r struct {
 		Tools []struct {
 			Name        string
 			Annotations struct{ ReadOnlyHint bool }
 		}
+		NextCursor string
 	}
 	json.Unmarshal(result, &r)
 	ro := map[string]bool{}
-	for _, t := range r.Tools {
+	var names []string
+	for i, t := range r.Tools {
 		if t.Annotations.ReadOnlyHint {
 			ro[t.Name] = true
 		}
+		if i < maxListedTools {
+			names = append(names, clip(t.Name, 128))
+		}
 	}
-	return ro
+	return ro, names, r.NextCursor != ""
 }
 
 // dropListCache forgets a list the child said changed: the next request goes to the child.
