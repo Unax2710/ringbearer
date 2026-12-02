@@ -171,6 +171,7 @@
   #an-tools tbody tr { cursor:pointer; }
   #an-tools tbody tr:hover { background:var(--sunken); }
   #an-tools td button { padding:0; border:0; background:none; font-weight:600; text-align:left; cursor:pointer; }
+  .an-ctl input[type=date] { width:auto; }
   .an-chart { width:100%; height:auto; display:block; }
   .an-chart text { font-size:11px; fill:var(--muted); }
   .an-chart .c { fill:var(--accent); } .an-chart .e { fill:var(--err); }
@@ -234,6 +235,7 @@
     <label>Period <select class="in" id="an-period"><option value="24h">24 hours</option><option value="7d" selected>7 days</option><option value="30d">30 days</option><option value="45d">45 days</option></select></label>
     <label>Client <select class="in" id="an-client"><option value="">All</option></select></label>
     <button class="btn" id="an-refresh" type="button">Refresh</button>
+    <button class="btn" id="an-compare" type="button">Compare periods</button>
   </div>
   <p class="ferr" id="an-err" role="alert"></p>
   <p class="hint" id="an-notes"></p>
@@ -243,6 +245,21 @@
     <div class="an-box"><h3>Tools</h3>
       <table id="an-tools"><thead><tr id="an-th"></tr></thead><tbody id="an-rows"></tbody></table>
       <p class="hint" id="an-empty" hidden>No calls in this period.</p></div>
+  </div>
+  <div id="an-cmp" hidden>
+    <div class="an-ctl">
+      <button class="btn" id="an-cback" type="button">Back</button>
+      <label>Before from <input type="date" class="in" id="an-bf"></label>
+      <label>to <input type="date" class="in" id="an-bt"></label>
+      <label>After from <input type="date" class="in" id="an-af"></label>
+      <label>to <input type="date" class="in" id="an-at"></label>
+      <button class="btn" id="an-cgo" type="button">Compare</button>
+    </div>
+    <p class="hint" id="an-cnotes"></p>
+    <dl class="an-cards" id="an-ccards"></dl>
+    <div class="an-box"><h3>Tools</h3>
+      <table><thead><tr id="an-cth"></tr></thead><tbody id="an-crows"></tbody></table>
+      <p class="hint" id="an-cempty" hidden>No calls in either period.</p></div>
   </div>
   <div id="an-det" hidden>
     <div class="an-ctl"><button class="btn" id="an-back" type="button">Back</button><b id="an-dtitle"></b></div>
@@ -1001,6 +1018,7 @@ const fmtMs = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(
 const fmtTok = b => '≈ ' + Math.round(b / 4).toLocaleString('en-US');
 const fmtN = n => n.toLocaleString('en-US');
 const rate = t => t.requests ? 100 * t.errors / t.requests : 0;
+let anCmp = false, cmpData = null, cmpSort = { k: 'ca', dir: -1 };
 let anSeq = 0, anData = null, anTool = null, anSort = { k: 'calls', dir: -1 };
 
 function anShow(tab) {
@@ -1030,7 +1048,9 @@ async function anLoad() {
   const seq = ++anSeq;
   set($('an-err'), '');
   try {
-    if (anTool) {
+    if (anCmp) {
+      await cmpLoad(seq);
+    } else if (anTool) {
       const d = await anFetch('/admin/analysis/tool?' + anParams({ server: anTool.server, method: anTool.method, name: anTool.name }));
       if (seq === anSeq) anDetail(d);
     } else {
@@ -1041,6 +1061,127 @@ async function anLoad() {
 }
 $('an-period').onchange = $('an-client').onchange = $('an-refresh').onclick = anLoad;
 $('an-back').onclick = () => { anTool = null; $('an-det').hidden = true; $('an-over').hidden = false; anLoad(); };
+
+// ---- Compare two periods ----
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
+$('an-compare').onclick = () => {
+  anCmp = true; anTool = null;
+  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = false;
+  set($('an-notes'), '');
+  if (!$('an-af').value) { $('an-bf').value = daysAgo(13); $('an-bt').value = daysAgo(7); $('an-af').value = daysAgo(6); $('an-at').value = daysAgo(0); }
+  anLoad();
+};
+$('an-cback').onclick = () => { anCmp = false; $('an-cmp').hidden = true; $('an-over').hidden = false; anLoad(); };
+$('an-cgo').onclick = anLoad;
+
+async function cmpLoad(seq) {
+  const ids = ['an-bf', 'an-bt', 'an-af', 'an-at'];
+  if (ids.some(i => !$(i).value)) throw new Error('fill in the four dates');
+  const client = $('an-client').value;
+  const get = (f, t) => anFetch('/admin/analysis?' + new URLSearchParams({ from: f, to: t, client }).toString());
+  const [b, a] = await Promise.all([get($('an-bf').value, $('an-bt').value), get($('an-af').value, $('an-at').value)]);
+  if (seq !== anSeq) return;
+  const cl = [...new Set([...(b.clients || []), ...(a.clients || [])])];
+  options($('an-client'), client && !cl.includes(client) ? [...cl, client].sort() : cl.sort(), clientName);
+  cmpRender(b, a);
+}
+
+const partial = d => !d.covered || d.truncated;
+const sideLen = d => (new Date(d.to) - new Date(d.from)) / 86400e3;
+function cmpRender(b, a) {
+  const lb = sideLen(b), la = sideLen(a);
+  // Per-day figures only when the lengths differ, so equal periods keep exact counts; guard keeps a just-started day from exploding the rate.
+  const perday = Math.abs(lb - la) > 0.05, db = Math.max(lb, 1 / 24), da = Math.max(la, 1 / 24);
+  const pb = partial(b), pa = partial(a);
+  const notes = [];
+  for (const [name, d, p] of [['before', b, pb], ['after', a, pa]]) {
+    if (p) notes.push(d.first ? `History starts on ${new Date(d.first).toLocaleDateString()}: the ${name} period is partial.` : `No history for the ${name} period.`);
+    if (!d.totals.calls) notes.push(`No calls ${name}.`);
+  }
+  set($('an-cnotes'), notes.join(' '));
+
+  const map = new Map();
+  const side = (d, k) => { for (const t of d.tools) {
+    const key = [t.server, t.method, t.name || ''].join('\u0000');
+    if (!map.has(key)) map.set(key, { server: t.server, method: t.method, name: t.name || '' });
+    map.get(key)[k] = t;
+  } };
+  side(b, 'b'); side(a, 'a');
+  const bad = pb || pa;
+  const rows = [...map.values()].map(r => {
+    r.cb = r.b ? (perday ? r.b.calls / db : r.b.calls) : 0;
+    r.ca = r.a ? (perday ? r.a.calls / da : r.a.calls) : 0;
+    r.chg = bad ? -Infinity : !r.b ? Infinity : !r.a ? -1 : r.cb ? r.ca / r.cb - 1 : -Infinity;
+    return r;
+  });
+  cmpData = { rows, perday, bad };
+  cmpCards(b, a, perday, db, da, bad);
+  cmpTable();
+}
+
+const fmtC = (n, perday) => perday ? (Math.round(n * 10) / 10).toLocaleString('en-US') : fmtN(n);
+function cmpCards(b, a, perday, db, da, bad) {
+  const tb = b.totals, ta = a.totals;
+  const cb = perday ? tb.calls / db : tb.calls, ca = perday ? ta.calls / da : ta.calls;
+  const defs = [
+    ['Calls' + (perday ? ' per day' : ''), `${fmtC(cb, perday)} → ${fmtC(ca, perday)}`, !bad && cb ? pct(ca, cb) : '', null],
+    ['Errors', `${rate(tb).toFixed(1)} % → ${rate(ta).toFixed(1)} %`, tb.requests && ta.requests ? signed(Math.round((rate(ta) - rate(tb)) * 10) / 10, ' pts') : '', `${fmtN(tb.errors)} / ${fmtN(tb.requests)} → ${fmtN(ta.errors)} / ${fmtN(ta.requests)} requests`],
+    ['Tokens', `${fmtTok(tb.bytes)} → ${fmtTok(ta.bytes)}`, '', `${(tb.bytes / 1024).toFixed(1)} KB → ${(ta.bytes / 1024).toFixed(1)} KB`],
+  ];
+  $('an-ccards').replaceChildren(...defs.map(([name, val, delta, tip]) => {
+    const c = el('div', 'an-card'), dd = el('dd', 'num', val);
+    if (tip) dd.title = tip;
+    if (delta) dd.append(el('small', '', delta));
+    c.append(el('dt', '', name), dd);
+    return c;
+  }));
+}
+
+const dash = '–';
+const cmpPair = (x, y, f) => `${x === undefined ? dash : f(x)} → ${y === undefined ? dash : f(y)}`;
+const errOf = t => t && t.requests ? 100 * t.errors / t.requests : undefined;
+const cmpCols = [
+  ['server', 'Server', r => r.server, 0], ['tool', 'Tool', r => r.name || r.method, 0],
+  ['cb', 'Calls before', r => r.cb, 1], ['ca', 'Calls after', r => r.ca, 1], ['chg', 'Change', r => r.chg, 1],
+  ['err', 'Errors % before → after', r => errOf(r.a) ?? -1, 1],
+  ['p50', 'Usual before → after', r => r.a ? r.a.p50Ms : -1, 1],
+  ['avg', 'Avg tokens before → after', r => r.a ? r.a.avgBytes : -1, 1],
+];
+function cmpTable() {
+  const { rows, perday, bad } = cmpData;
+  $('an-cth').replaceChildren(...cmpCols.map(([k, label, , num]) => {
+    const th = el('th', num ? 'r' : ''), b = el('button', '', label + (cmpSort.k === k ? (cmpSort.dir > 0 ? ' ▲' : ' ▼') : ''));
+    b.type = 'button';
+    if (perday && (k === 'cb' || k === 'ca' || k === 'chg')) th.title = 'per day';
+    th.setAttribute('aria-sort', cmpSort.k === k ? (cmpSort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    b.onclick = () => { cmpSort = { k, dir: cmpSort.k === k ? -cmpSort.dir : (num ? -1 : 1) }; cmpTable(); };
+    th.append(b);
+    return th;
+  }));
+  const col = cmpCols.find(c => c[0] === cmpSort.k)[2];
+  rows.sort((p, q) => {
+    const x = col(p), y = col(q);
+    return cmpSort.dir * (typeof x === 'string' ? x.localeCompare(y) : x < y ? -1 : x > y ? 1 : 0);
+  });
+  $('an-cempty').hidden = rows.length > 0;
+  $('an-crows').replaceChildren(...rows.map(r => {
+    const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    td().textContent = r.server;
+    const c = td(), n = el('span', r.name ? '' : 'method', r.name || r.method);
+    if (r.name) c.title = r.method;
+    c.append(n);
+    td('r num').textContent = r.b ? fmtC(r.cb, perday) : dash;
+    td('r num').textContent = r.a ? fmtC(r.ca, perday) : dash;
+    td('r num').textContent = bad ? '—' : !r.b ? 'new' : !r.a ? 'gone' : r.cb ? pct(r.ca, r.cb) : '';
+    td('r num').textContent = cmpPair(errOf(r.b), errOf(r.a), v => v.toFixed(1) + ' %');
+    td('r num').textContent = cmpPair(r.b && r.b.p50Ms, r.a && r.a.p50Ms, fmtMs);
+    const a = td('r num');
+    a.textContent = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, fmtTok);
+    a.title = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, v => `${(v / 1024).toFixed(1)} KB`);
+    return tr;
+  }));
+}
 
 function anNotes(d, hasFirst) {
   const n = [];

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,11 +54,20 @@ func toolRow(s *toolStats) string {
 
 func overviewOf(t *testing.T, c *statsCache, dir string, now time.Time, period, client string) *overview {
 	t.Helper()
-	o, err := c.overview(dir, now, period, client)
+	w, err := newWindow(period, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return o
+	return c.overview(dir, now, w, client)
+}
+
+func rangeOf(t *testing.T, c *statsCache, dir string, now time.Time, from, to, client string) *overview {
+	t.Helper()
+	w, err := rangeWindow(from, to, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.overview(dir, now, w, client)
 }
 
 // Four day files written by hand: the calls of the period, of the previous one, and the lines that are not calls.
@@ -425,7 +435,7 @@ func TestAnalysisEndpoint(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("overview: %d", code)
 	}
-	has("overview", o, "period", "bucket", "from", "to", "first", "truncated", "clients", "totals", "buckets", "events", "servers", "tools")
+	has("overview", o, "period", "bucket", "from", "to", "first", "truncated", "covered", "clients", "totals", "buckets", "events", "servers", "tools")
 	has("totals", o["totals"], totals...)
 	if _, ok := o["prev"]; ok {
 		t.Error("prev without a call before the period")
@@ -454,6 +464,124 @@ func TestAnalysisEndpoint(t *testing.T) {
 		t.Fatalf("heaviest %v", d["heaviest"])
 	}
 	has("heaviest", heavy[0], "time", "client", "bytes", "ms", "status")
+}
+
+// A range of days, both included: a call at 23:59 on the last day counts, one at midnight the next day does not.
+// A range reaching today or later stops at now. Covered while the day files start no later than the range.
+func TestAnalysisRange(t *testing.T) {
+	dir := t.TempDir()
+	call := func(when, client, method, name, status string, ms float64, bytes int) callRecord {
+		return callRecord{Time: localTime(t, when), Client: client, Server: "db", Method: method, Name: name, Ms: ms, Status: status, Bytes: bytes}
+	}
+	writeDay(t, dir, "2026-06-01", eventRecord{Time: localTime(t, "2026-06-01 08:00"), Event: "relay start"})
+	writeDay(t, dir, "2026-06-02", call("2026-06-02 10:00", "cc", "tools/call", "run_select", "ok", 5, 100))
+	writeDay(t, dir, "2026-06-03",
+		call("2026-06-03 09:00", "cc", "tools/call", "run_select", "ok", 10, 200),
+		call("2026-06-03 09:30", "codex", "tools/call", "run_select", "error", 20, 50))
+	writeDay(t, dir, "2026-06-05", call("2026-06-05 23:59", "cc", "tools/list", "", "ok", 2, 300))
+	writeDay(t, dir, "2026-06-06", call("2026-06-06 00:00", "cc", "tools/call", "run_select", "ok", 1, 400))
+	writeDay(t, dir, "2026-06-09", call("2026-06-09 12:00", "cc", "tools/call", "run_select", "ok", 1, 10))
+	writeDay(t, dir, "2026-06-10",
+		call("2026-06-10 10:00", "cc", "tools/call", "run_select", "ok", 1, 10),
+		call("2026-06-10 16:00", "cc", "tools/call", "run_select", "ok", 1, 10))
+	now := localTime(t, "2026-06-10 15:00")
+	c := &statsCache{}
+
+	o := rangeOf(t, c, dir, now, "2026-06-03", "2026-06-05", "")
+	if o.Period != "range" || o.Bucket != "day" || !o.From.Equal(localTime(t, "2026-06-03 00:00")) || !o.To.Equal(localTime(t, "2026-06-06 00:00")) || !o.Covered {
+		t.Errorf("period %s, bucket %s, from %s, to %s, covered %v", o.Period, o.Bucket, o.From, o.To, o.Covered)
+	}
+	if want := (statTotals{Calls: 3, Requests: 3, Errors: 1, Bytes: 550}); o.Totals != want {
+		t.Errorf("totals %+v, want %+v", o.Totals, want)
+	}
+	days := []statTotals{{Calls: 2, Requests: 2, Errors: 1, Bytes: 250}, {}, {Calls: 1, Requests: 1, Bytes: 300}}
+	if len(o.Buckets) != len(days) {
+		t.Fatalf("%d buckets, want %d", len(o.Buckets), len(days))
+	}
+	for i, b := range o.Buckets {
+		if !b.Start.Equal(time.Date(2026, 6, 3+i, 0, 0, 0, 0, time.Local)) || b.statTotals != days[i] {
+			t.Errorf("bucket %d: %s %+v, want %+v", i, b.Start, b.statTotals, days[i])
+		}
+	}
+	want := []string{
+		`db tools/call "run_select" calls 2 requests 2 errors 1 replayed 0 p50 10 p90 20 avg 125 max 200`,
+		`db tools/list "" calls 1 requests 1 errors 0 replayed 0 p50 2 p90 2 avg 300 max 300`,
+	}
+	var got []string
+	for _, s := range o.Tools {
+		got = append(got, toolRow(s))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("tools:\n%v\nwant:\n%v", got, want)
+	}
+
+	o = rangeOf(t, c, dir, now, "2026-06-03", "2026-06-05", "codex")
+	if want := (statTotals{Calls: 1, Requests: 1, Errors: 1, Bytes: 50}); o.Totals != want || len(o.Tools) != 1 || !slices.Equal(o.Clients, []string{"cc", "codex"}) {
+		t.Errorf("codex: totals %+v, tools %v, clients %v", o.Totals, o.Tools, o.Clients)
+	}
+
+	for _, to := range []string{"2026-06-10", "2026-06-12"} {
+		o = rangeOf(t, c, dir, now, "2026-06-09", to, "")
+		if len(o.Buckets) != 2 || !o.Buckets[1].Start.Equal(localTime(t, "2026-06-10 00:00")) || !o.To.Equal(now) || o.Totals.Calls != 2 || o.Buckets[1].Calls != 1 {
+			t.Errorf("to %s: %d buckets, to %s, totals %+v", to, len(o.Buckets), o.To, o.Totals)
+		}
+	}
+
+	if o = rangeOf(t, c, dir, now, "2026-05-31", "2026-06-05", ""); o.Covered || o.Totals.Calls != 4 {
+		t.Errorf("history from 2026-06-01, range from 2026-05-31: covered %v, totals %+v", o.Covered, o.Totals)
+	}
+	if o = rangeOf(t, &statsCache{}, t.TempDir(), now, "2026-06-03", "2026-06-05", ""); o.Covered {
+		t.Error("covered without a day file")
+	}
+}
+
+// A range through the route: 400 with the reason to a wrong one, the overview of the days otherwise.
+func TestAnalysisRangeInvalid(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	day := func(n int) string { return now.AddDate(0, 0, n).Format(time.DateOnly) }
+	writeDay(t, dir, day(-1), callRecord{Time: now.AddDate(0, 0, -1), Client: "cc", Server: "db", Method: "tools/call", Name: "x", Status: "ok"})
+	ts := httptest.NewServer(newMux(&registry{logDir: dir}, newGuard(defaultAddr, nil, "")))
+	t.Cleanup(ts.Close)
+	get := func(query string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(ts.URL + "/admin/analysis?" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	for _, q := range []string{
+		"period=7d&from=" + day(-1) + "&to=" + day(0),
+		"period=7d&to=" + day(0),
+		"from=" + day(-1),
+		"to=" + day(0),
+		"from=2026-13-01&to=" + day(0),
+		"from=" + day(-1) + "&to=yesterday",
+		"from=1969-12-31&to=1970-01-01",
+		"from=" + day(0) + "&to=" + day(-1),
+		"from=" + day(1) + "&to=" + day(2),
+		"from=" + day(-1000) + "&to=" + day(0),
+	} {
+		if code, body := get(q); code != http.StatusBadRequest || body == "" {
+			t.Errorf("%s: %d %q, want 400 with a reason", q, code, body)
+		}
+	}
+	if code, body := get("from=" + day(-999) + "&to=" + day(0)); code != http.StatusOK {
+		t.Errorf("1000 days: %d %s", code, body)
+	}
+	code, body := get("from=" + day(-1) + "&to=" + day(0) + "&client=cc")
+	var o map[string]any
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &o) != nil {
+		t.Fatalf("a valid range: %d %s", code, body)
+	}
+	buckets, _ := o["buckets"].([]any)
+	totals, _ := o["totals"].(map[string]any)
+	if o["period"] != "range" || o["bucket"] != "day" || o["covered"] != true || len(buckets) != 2 || totals["calls"] != 1.0 {
+		t.Errorf("a valid range: %s", body)
+	}
 }
 
 // write45Days writes 45 days up to now's, each: a crash, a server start, a replayed call, then 3000 tools/call calls
