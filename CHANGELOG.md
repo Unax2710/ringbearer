@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
 ### Added
 
 - An **Analysis** tab in the dashboard, built from the calls history: an overview (calls, error rate, tokens and replays against the previous period, a chart per hour or day with relay events), a tools table (usual and slowest times, tokens, errors) and a detail per tool (error messages, callers, repeated calls, heaviest responses). It is served by `GET /admin/analysis` and `GET /admin/analysis/tool` and computed only when the tab is opened.
@@ -137,7 +139,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.5.0
