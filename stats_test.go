@@ -60,12 +60,14 @@ func overviewOf(t *testing.T, c *statsCache, dir string, now time.Time, period, 
 	return o
 }
 
-// Three day files written by hand: the calls of the period, of the previous one, and the lines that are not calls.
+// Four day files written by hand: the calls of the period, of the previous one, and the lines that are not calls.
+// The oldest, without a call, starts the history on the previous period's first day (2026-05-28 09:00).
 func TestAnalysisCounts(t *testing.T) {
 	dir := t.TempDir()
 	call := func(when, method, name, status string, ms float64, bytes int) callRecord {
 		return callRecord{Time: localTime(t, when), Client: "cc", Server: "db", Method: method, Name: name, Ms: ms, Status: status, Bytes: bytes}
 	}
+	writeDay(t, dir, "2026-05-28", eventRecord{Time: localTime(t, "2026-05-28 08:00"), Event: "relay start", Detail: "0.8.0"})
 	writeDay(t, dir, "2026-06-03", call("2026-06-03 12:00", "tools/call", "run_select", "ok", 7, 70))
 	writeDay(t, dir, "2026-06-08",
 		call("2026-06-08 09:00", "initialize", "", "ok", 1, 100),
@@ -148,6 +150,7 @@ func TestAnalysisMidnight(t *testing.T) {
 	call := func(when string) callRecord {
 		return callRecord{Time: localTime(t, when), Client: "cc", Server: "db", Method: "tools/call", Name: "x", Status: "ok"}
 	}
+	writeDay(t, dir, "2026-05-28", eventRecord{Time: localTime(t, "2026-05-28 08:00"), Event: "relay start"})
 	writeDay(t, dir, "2026-06-04", call("2026-06-03 23:59"))
 	writeDay(t, dir, "2026-06-09", call("2026-06-08 23:59"))
 	writeDay(t, dir, "2026-06-10", call("2026-06-05 10:00"), call("2026-06-11 09:00"))
@@ -170,6 +173,7 @@ func TestAnalysisHours(t *testing.T) {
 	call := func(when string) callRecord {
 		return callRecord{Time: localTime(t, when), Client: "cc", Server: "db", Method: "tools/call", Name: "x", Status: "ok"}
 	}
+	writeDay(t, dir, "2026-06-08", eventRecord{Time: localTime(t, "2026-06-08 08:00"), Event: "relay start"})
 	writeDay(t, dir, "2026-06-09", call("2026-06-09 15:59"), call("2026-06-09 16:00"))
 	writeDay(t, dir, "2026-06-10", call("2026-06-10 15:10"))
 	o := overviewOf(t, &statsCache{}, dir, localTime(t, "2026-06-10 15:20"), "24h", "")
@@ -181,12 +185,32 @@ func TestAnalysisHours(t *testing.T) {
 	}
 }
 
+// The previous period (from 2026-05-28 09:00 here) is left out while the day files start after its first day, even
+// with calls in it: its start may have been deleted. A file of that day, even without a call, brings it back.
+func TestAnalysisPrevNotCovered(t *testing.T) {
+	dir := t.TempDir()
+	call := func(when string) callRecord {
+		return callRecord{Time: localTime(t, when), Client: "cc", Server: "db", Method: "tools/call", Name: "x", Status: "ok"}
+	}
+	writeDay(t, dir, "2026-05-29", call("2026-05-29 10:00"))
+	writeDay(t, dir, "2026-06-10", call("2026-06-10 10:00"))
+	now := localTime(t, "2026-06-10 15:00")
+	if o := overviewOf(t, &statsCache{}, dir, now, "7d", ""); o.Totals.Calls != 1 || o.Prev != nil {
+		t.Errorf("history from 2026-05-29: totals %+v, prev %+v", o.Totals, o.Prev)
+	}
+	writeDay(t, dir, "2026-05-28", eventRecord{Time: localTime(t, "2026-05-28 08:00"), Event: "relay start"})
+	if o := overviewOf(t, &statsCache{}, dir, now, "7d", ""); o.Totals.Calls != 1 || o.Prev == nil || o.Prev.Calls != 1 {
+		t.Errorf("history from 2026-05-28: totals %+v, prev %+v", o.Totals, o.Prev)
+	}
+}
+
 // The client filter applies to the figures, not to the list of clients nor to the markers.
 func TestAnalysisClientFilter(t *testing.T) {
 	dir := t.TempDir()
 	call := func(when, client, status string, bytes int) callRecord {
 		return callRecord{Time: localTime(t, when), Client: client, Server: "db", Method: "tools/call", Name: "x", Status: status, Bytes: bytes}
 	}
+	writeDay(t, dir, "2026-05-28", eventRecord{Time: localTime(t, "2026-05-28 08:00"), Event: "relay start"})
 	writeDay(t, dir, "2026-06-03", call("2026-06-03 10:00", "cc", "ok", 1), call("2026-06-03 11:00", "codex", "ok", 2))
 	writeDay(t, dir, "2026-06-10",
 		call("2026-06-10 09:00", "cc", "ok", 10),

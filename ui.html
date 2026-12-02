@@ -1157,7 +1157,9 @@ function anTable() {
 function anOverview(d) {
   anData = d;
   $('an-det').hidden = true; $('an-over').hidden = false;
-  options($('an-client'), d.clients || [], clientName);
+  // The selected client stays offered when the period has no call of it: the figures shown are still filtered on it.
+  const cl = d.clients || [], sc = $('an-client').value;
+  options($('an-client'), sc && !cl.includes(sc) ? [...cl, sc].sort() : cl, clientName);
   anNotes(d, true);
   anCards(d);
   $('an-chart').replaceChildren(anChart(d));

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -59,6 +60,7 @@ var stats statsCache
 // statDay is what the analysis keeps of a day file. Never changed once read: an answer reads it without the lock.
 // Its lines point into keys and texts: a day repeats a few names over thousands of lines.
 type statDay struct {
+	day    string
 	size   int64
 	mod    time.Time
 	first  int64
@@ -126,7 +128,7 @@ func (c *statsCache) days(dir string, now time.Time, oldest string) ([]*statDay,
 			if d, err = c.read(path); err != nil {
 				continue
 			}
-			d.size, d.mod = st.Size(), st.ModTime()
+			d.day, d.size, d.mod = day, st.Size(), st.ModTime()
 		}
 		kept[path] = d
 		days = append(days, d)
@@ -137,15 +139,22 @@ func (c *statsCache) days(dir string, now time.Time, oldest string) ([]*statDay,
 	return days, truncated
 }
 
-// read reads a day file. eachLine closes it at once: Windows cannot delete an open file, and the writer may.
+// read reads a day file whole, closed before the decoding: Windows cannot delete an open file, and a clear or the
+// prune may meanwhile. The writer stops a day file at maxDaySize (64 MB), the most this holds in memory.
 func (c *statsCache) read(path string) (*statDay, error) {
 	c.reads++
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
 	d := &statDay{texts: []string{""}}
 	keys := map[statKey]int32{}
 	texts := map[string]int32{"": 0}
-	err := eachLine(path, func(b []byte) {
+	for b := range bytes.Lines(data) {
+		b = bytes.TrimSuffix(b, []byte("\n"))
 		var l dayLine
 		switch {
+		case len(b) == 0:
 		case json.Unmarshal(b, &l) != nil: // cut short by a crash
 		case l.Event != "":
 			if slices.Contains(markers, l.Event) {
@@ -154,9 +163,9 @@ func (c *statsCache) read(path string) (*statDay, error) {
 		case l.Seq > 0:
 			d.add(&l, keys, texts)
 		}
-	})
+	}
 	d.events = d.events[max(0, len(d.events)-maxDayEvents):]
-	return d, err
+	return d, nil
 }
 
 func (d *statDay) add(l *dayLine, keys map[statKey]int32, texts map[string]int32) {
@@ -434,7 +443,9 @@ func (c *statsCache) overview(dir string, now time.Time, period, client string) 
 	if first != 0 {
 		o.First = time.Unix(0, first)
 	}
-	if prev.Calls > 0 {
+	// Only when the day files reach back to the previous period's start: a partly deleted one would show a false rise.
+	// The oldest file, not the oldest call: a quiet first day is still history.
+	if prev.Calls > 0 && len(days) > 0 && days[0].day <= time.Unix(0, w.prev).Format(time.DateOnly) {
 		o.Prev = &prev
 	}
 	o.Clients = slices.AppendSeq([]string{}, maps.Keys(clients))
