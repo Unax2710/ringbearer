@@ -260,11 +260,12 @@ func newMux(reg *registry, g *guard) http.Handler {
 		writeJSON(w, map[string]any{"seq": seq, "calls": calls})
 	})
 	mux.HandleFunc("POST /admin/history/clear", func(w http.ResponseWriter, r *http.Request) {
-		if err := activity.clearHistory(); err != nil {
+		seq, err := activity.clearHistory()
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, map[string]any{"seq": seq})
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

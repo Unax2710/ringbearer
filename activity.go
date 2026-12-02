@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -47,13 +48,12 @@ type callEnd struct {
 	wake        time.Duration
 }
 
-// histLine is a call, an event or a tool list on its way to the day file.
+// histLine is a call or an event on its way to the day file; a tool list is a marker, its result waits in lists.
 // The queue holds call params only up to maxHashedParams: a slow disk pins at most 1024 of them.
-// A tool list's result is the one listCache keeps anyway.
 type histLine struct {
 	c      callRecord
-	params json.RawMessage // tools/call request params, for argsHash, or a tools/list result: never kept in the ring
-	ev     *eventRecord    // an event or a tool list, instead of a call
+	params json.RawMessage // tools/call request params, for argsHash: never kept in the ring
+	ev     *eventRecord    // an event or a tool list's marker, instead of a call
 }
 
 type clientCount struct {
@@ -69,10 +69,11 @@ type activityLog struct {
 	mu      sync.Mutex
 	seq     int64
 	ring    [ringSize]callRecord
-	lines   chan histLine   // to writeFile, nil until persist: a slow disk (an antivirus scan) never holds up a request
-	clears  chan chan error // to writeFile: clearHistory's requests, nil until persist
-	done    chan struct{}   // closed when writeFile has ended (tests close lines to flush the file)
-	dropped bool            // lines was full: said once in relay.log, not at every call
+	lines   chan histLine              // to writeFile, nil until persist: a slow disk (an antivirus scan) never holds up a request
+	clears  chan *clearRequest         // to writeFile: clearHistory's requests, nil until persist
+	done    chan struct{}              // closed when writeFile has ended (tests close lines to flush the file)
+	lists   map[string]json.RawMessage // newest tools/list result per server, until writeFile takes it
+	dropped atomic.Bool                // lines was full: writeFile says it once in relay.log, off the request path
 }
 
 var activity activityLog
@@ -86,18 +87,17 @@ func (a *activityLog) add(c callRecord, params json.RawMessage) {
 	a.queue(histLine{c: c, params: params})
 }
 
-// queue hands l to writeFile without waiting; a.mu is held.
-func (a *activityLog) queue(l histLine) {
+// queue hands l to writeFile without waiting, and reports whether it did; a.mu is held.
+func (a *activityLog) queue(l histLine) bool {
 	if a.lines == nil {
-		return
+		return false
 	}
 	select {
 	case a.lines <- l: // marshalled by writeFile, off the request path
+		return true
 	default:
-		if !a.dropped {
-			a.dropped = true
-			log.Printf("calls history: the disk is too slow, some lines are missing from the day files (the dashboard still shows the calls)")
-		}
+		a.dropped.Store(true) // no log here: relay.log is a disk write too
+		return false
 	}
 }
 

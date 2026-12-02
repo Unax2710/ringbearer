@@ -751,7 +751,8 @@ const CLIENT_NAMES = { 'claude-code': 'Claude Code', 'codex-mcp-client': 'Codex'
   'gemini-cli-mcp-client': 'Gemini CLI', 'zed': 'Zed', 'cline': 'Cline', 'continue-cli-client': 'Continue', 'goose': 'Goose', 'opencode': 'OpenCode' };
 // hasOwn: a client named "constructor" or "__proto__" must not reach Object.prototype.
 const clientName = c => Object.hasOwn(CLIENT_NAMES, c.toLowerCase()) ? CLIENT_NAMES[c.toLowerCase()] : c;
-let calls = [], callSeq = 0, actKey = '';
+// clearedSeq: calls up to this seq were cleared; a poll that was already in flight may still bring them.
+let calls = [], callSeq = 0, clearedSeq = 0, actKey = '';
 
 function hue(s) { let h = 7; for (const ch of s) h = (h * 31 + ch.codePointAt(0)) % 3600; return h % 360; }
 function badge(c, version) {
@@ -766,9 +767,10 @@ async function pollCalls() {
     const r = await api(`/admin/calls?since=${callSeq}`, { signal: AbortSignal.timeout(3000) });
     if (!r.ok) return;
     const d = await r.json();
-    if (d.seq < callSeq) calls = []; // the relay restarted without its history file: it sent its whole log again
+    if (d.seq < callSeq) { calls = []; clearedSeq = 0; } // the relay restarted without its history file: it sent its whole log again
     callSeq = d.seq;
-    if (d.calls.length) calls = calls.concat(d.calls).slice(-MAXROWS);
+    const fresh = d.calls.filter(c => c.seq > clearedSeq);
+    if (fresh.length) calls = calls.concat(fresh).slice(-MAXROWS);
   } catch { return; }
   renderActivity();
 }
@@ -828,9 +830,10 @@ $('act-clear').onclick = async () => {
   try {
     const r = await api('/admin/history/clear', { method: 'POST', signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(await r.text());
+    clearedSeq = (await r.json()).seq;
   } catch (e) { alert(`Clear history failed: ${e.message}`); return; }
-  // callSeq stays: the relay keeps counting, and the next since= poll only brings new calls.
-  calls = []; actKey = '';
+  // callSeq stays: the relay keeps counting. Calls that arrived after the clear are kept.
+  calls = calls.filter(c => c.seq > clearedSeq); actKey = '';
   renderActivity();
 };
 

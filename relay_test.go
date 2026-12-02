@@ -1199,8 +1199,7 @@ func historyEvents(t *testing.T, dir, server string) (events []eventRecord, raw 
 	return events, raw
 }
 
-// A server's start, ready, crash, idle stop and wake land in the day file in order, and its tool list with the
-// names only.
+// A server's wake, start, ready, crash and idle stop land in the day file, and its tool list with the names only.
 func TestHistoryEvents(t *testing.T) {
 	dir, stop := historyTo(t)
 	def := fakeDef(t)
@@ -1214,21 +1213,30 @@ func TestHistoryEvents(t *testing.T) {
 	waitStatus(t, s, "restart after the crash", func(st serverStatus) bool { return st.Pid != 0 })
 	waitStatus(t, s, "idle stop after the restart", isIdle)
 	childState(t, base, a) // wakes it again
-	stop()
 
-	// ready is sent once the waiting requests are released: a tools line or the end of the test may come first.
-	events, raw := historyEvents(t, dir, "fake")
-	want := []string{"wake", "start", "ready", "crash", "start", "ready", "stop", "wake", "start"}
+	// Events are queued after the state they describe is published, so wait until each one reached the day file
+	// instead of assuming an order between them.
+	want := []string{"wake", "start", "ready", "crash", "stop", "tools"}
+	var events []eventRecord
 	var kinds []string
-	i, tools := 0, 0
-	for _, e := range events {
-		kinds = append(kinds, e.Event)
-		if i < len(want) && e.Event == want[i] {
-			i++
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		events, _ = historyEvents(t, dir, "fake")
+		kinds = nil
+		for _, e := range events {
+			kinds = append(kinds, e.Event)
 		}
+		if !slices.ContainsFunc(want, func(w string) bool { return !slices.Contains(kinds, w) }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("events %q, want each of %q", kinds, want)
+		}
+	}
+	stop()
+	events, raw := historyEvents(t, dir, "fake")
+	for _, e := range events {
 		switch {
 		case e.Event == "tools":
-			tools++
 			if !slices.Equal(e.Tools, []string{"sleep"}) || e.Bytes == 0 || e.Partial {
 				t.Errorf("tools line: %+v", e)
 			}
@@ -1237,9 +1245,6 @@ func TestHistoryEvents(t *testing.T) {
 		case e.Event == "stop" && e.Detail != "idle":
 			t.Errorf("stop line: %+v", e)
 		}
-	}
-	if i < len(want) || tools == 0 {
-		t.Fatalf("events %q, want in this order %q and a tools line", kinds, want)
 	}
 	if strings.Contains(raw, "Waits N seconds") || strings.Contains(raw, "inputSchema") {
 		t.Fatalf("tool descriptions in the history: %s", raw)

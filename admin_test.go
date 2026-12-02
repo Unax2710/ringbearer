@@ -135,7 +135,7 @@ func TestHistoryClearEndpoint(t *testing.T) {
 			t.Fatal("no day file after an event")
 		}
 	}
-	wipe := func(withHeader bool) int {
+	wipe := func(withHeader bool) (int, map[string]any) {
 		req, _ := http.NewRequest("POST", ts.URL+"/admin/history/clear", nil)
 		if withHeader {
 			req.Header.Set("X-Ringbearer", "1")
@@ -144,14 +144,20 @@ func TestHistoryClearEndpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
-		return resp.StatusCode
+		defer resp.Body.Close()
+		var body map[string]any
+		json.NewDecoder(resp.Body).Decode(&body)
+		return resp.StatusCode, body
 	}
-	if code := wipe(false); code != http.StatusForbidden {
+	if code, _ := wipe(false); code != http.StatusForbidden {
 		t.Fatalf("without X-Ringbearer: %d", code)
 	}
-	if code := wipe(true); code != http.StatusNoContent {
+	code, body := wipe(true)
+	if code != http.StatusOK {
 		t.Fatalf("with X-Ringbearer: %d", code)
+	}
+	if _, ok := body["seq"]; !ok {
+		t.Fatalf("no seq in the clear answer: %v", body)
 	}
 	// Only the known tool lists may be written again after a clear.
 	for _, f := range days() {
