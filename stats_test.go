@@ -106,13 +106,14 @@ func TestAnalysisCounts(t *testing.T) {
 	if o.Period != "7d" || o.Bucket != "day" || !o.From.Equal(localTime(t, "2026-06-04 00:00")) || !o.To.Equal(now) || o.Truncated {
 		t.Errorf("period %s, bucket %s, from %s, to %s, truncated %v", o.Period, o.Bucket, o.From, o.To, o.Truncated)
 	}
-	if want := (statTotals{Calls: 9, Requests: 7, Errors: 2, Bytes: 2250, Replayed: 1}); o.Totals != want {
+	// Bytes holds every response, initialize's 100 included; CallBytes and ListBytes only their method's.
+	if want := (statTotals{Calls: 9, Requests: 7, Errors: 2, Bytes: 2250, CallBytes: 1650, ListBytes: 500, Replayed: 1}); o.Totals != want {
 		t.Errorf("totals %+v, want %+v", o.Totals, want)
 	}
-	if want := (statTotals{Calls: 1, Requests: 1, Bytes: 70}); o.Prev == nil || *o.Prev != want {
+	if want := (statTotals{Calls: 1, Requests: 1, Bytes: 70, CallBytes: 70}); o.Prev == nil || *o.Prev != want {
 		t.Errorf("prev %+v, want %+v", o.Prev, want)
 	}
-	days := []statTotals{{}, {}, {}, {}, {Calls: 6, Requests: 4, Errors: 2, Bytes: 650, Replayed: 1}, {}, {Calls: 3, Requests: 3, Bytes: 1600}}
+	days := []statTotals{{}, {}, {}, {}, {Calls: 6, Requests: 4, Errors: 2, Bytes: 650, CallBytes: 550, Replayed: 1}, {}, {Calls: 3, Requests: 3, Bytes: 1600, CallBytes: 1100, ListBytes: 500}}
 	if len(o.Buckets) != len(days) {
 		t.Fatalf("%d buckets, want %d", len(o.Buckets), len(days))
 	}
@@ -138,11 +139,12 @@ func TestAnalysisCounts(t *testing.T) {
 		t.Errorf("servers %v, want %v", o.Servers, want)
 	}
 	// run_select: durations 10 20 30 40 (cancelled and replayed left out), sizes 200 50 300 1000 (avg 387.5).
+	// Sizes are of tools/call only: initialize and tools/list show none.
 	want := []string{
 		`db tools/call "run_select" calls 5 requests 5 errors 2 replayed 1 p50 20 p90 40 avg 388 max 1000`,
-		`db initialize "" calls 1 requests 0 errors 0 replayed 0 p50 1 p90 1 avg 100 max 100`,
+		`db initialize "" calls 1 requests 0 errors 0 replayed 0 p50 1 p90 1 avg 0 max 0`,
 		`db notifications/initialized "" calls 1 requests 0 errors 0 replayed 0 p50 0.5 p90 0.5 avg 0 max 0`,
-		`db tools/list "" calls 1 requests 1 errors 0 replayed 0 p50 2 p90 2 avg 500 max 500`,
+		`db tools/list "" calls 1 requests 1 errors 0 replayed 0 p50 2 p90 2 avg 0 max 0`,
 		`fs tools/call "read" calls 1 requests 1 errors 0 replayed 0 p50 5 p90 5 avg 100 max 100`,
 	}
 	var got []string
@@ -231,10 +233,10 @@ func TestAnalysisClientFilter(t *testing.T) {
 	now := localTime(t, "2026-06-10 15:00")
 	c := &statsCache{}
 	o := overviewOf(t, c, dir, now, "7d", "codex")
-	if want := (statTotals{Calls: 2, Requests: 2, Errors: 1, Bytes: 50}); o.Totals != want {
+	if want := (statTotals{Calls: 2, Requests: 2, Errors: 1, Bytes: 50, CallBytes: 50}); o.Totals != want {
 		t.Errorf("totals %+v, want %+v", o.Totals, want)
 	}
-	if o.Prev == nil || *o.Prev != (statTotals{Calls: 1, Requests: 1, Bytes: 2}) {
+	if o.Prev == nil || *o.Prev != (statTotals{Calls: 1, Requests: 1, Bytes: 2, CallBytes: 2}) {
 		t.Errorf("prev %+v", o.Prev)
 	}
 	if !slices.Equal(o.Clients, []string{"cc", "codex"}) || len(o.Events) != 1 {
@@ -301,7 +303,7 @@ func TestAnalysisTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (statTotals{Calls: 38, Requests: 38, Errors: 30, Bytes: 3950, Replayed: 1}); d.Totals != want || d.Buckets[5].statTotals != want {
+	if want := (statTotals{Calls: 38, Requests: 38, Errors: 30, Bytes: 3950, CallBytes: 3950, Replayed: 1}); d.Totals != want || d.Buckets[5].statTotals != want {
 		t.Errorf("totals %+v, the day's %+v, want %+v", d.Totals, d.Buckets[5].statTotals, want)
 	}
 	if len(d.Errors) != maxErrors {
@@ -430,7 +432,7 @@ func TestAnalysisEndpoint(t *testing.T) {
 			t.Errorf("%s: %v, want []", what, v)
 		}
 	}
-	totals := []string{"calls", "requests", "errors", "bytes", "replayed"}
+	totals := []string{"calls", "requests", "errors", "bytes", "callBytes", "listBytes", "replayed"}
 
 	code, o := get("/admin/analysis?period=7d&client=")
 	if code != http.StatusOK {
@@ -495,10 +497,10 @@ func TestAnalysisRange(t *testing.T) {
 	if o.Period != "range" || o.Bucket != "day" || !o.From.Equal(localTime(t, "2026-06-03 00:00")) || !o.To.Equal(localTime(t, "2026-06-06 00:00")) || !o.Covered {
 		t.Errorf("period %s, bucket %s, from %s, to %s, covered %v", o.Period, o.Bucket, o.From, o.To, o.Covered)
 	}
-	if want := (statTotals{Calls: 3, Requests: 3, Errors: 1, Bytes: 550}); o.Totals != want {
+	if want := (statTotals{Calls: 3, Requests: 3, Errors: 1, Bytes: 550, CallBytes: 250, ListBytes: 300}); o.Totals != want {
 		t.Errorf("totals %+v, want %+v", o.Totals, want)
 	}
-	days := []statTotals{{Calls: 2, Requests: 2, Errors: 1, Bytes: 250}, {}, {Calls: 1, Requests: 1, Bytes: 300}}
+	days := []statTotals{{Calls: 2, Requests: 2, Errors: 1, Bytes: 250, CallBytes: 250}, {}, {Calls: 1, Requests: 1, Bytes: 300, ListBytes: 300}}
 	if len(o.Buckets) != len(days) {
 		t.Fatalf("%d buckets, want %d", len(o.Buckets), len(days))
 	}
@@ -509,7 +511,7 @@ func TestAnalysisRange(t *testing.T) {
 	}
 	want := []string{
 		`db tools/call "run_select" calls 2 requests 2 errors 1 replayed 0 p50 10 p90 20 avg 125 max 200`,
-		`db tools/list "" calls 1 requests 1 errors 0 replayed 0 p50 2 p90 2 avg 300 max 300`,
+		`db tools/list "" calls 1 requests 1 errors 0 replayed 0 p50 2 p90 2 avg 0 max 0`,
 	}
 	var got []string
 	for _, s := range o.Tools {
@@ -520,7 +522,7 @@ func TestAnalysisRange(t *testing.T) {
 	}
 
 	o = rangeOf(t, c, dir, now, "2026-06-03", "2026-06-05", "codex")
-	if want := (statTotals{Calls: 1, Requests: 1, Errors: 1, Bytes: 50}); o.Totals != want || len(o.Tools) != 1 || !slices.Equal(o.Clients, []string{"cc", "codex"}) {
+	if want := (statTotals{Calls: 1, Requests: 1, Errors: 1, Bytes: 50, CallBytes: 50}); o.Totals != want || len(o.Tools) != 1 || !slices.Equal(o.Clients, []string{"cc", "codex"}) {
 		t.Errorf("codex: totals %+v, tools %v, clients %v", o.Totals, o.Tools, o.Clients)
 	}
 
@@ -628,10 +630,10 @@ func TestAnalysis45Days(t *testing.T) {
 	o := overviewOf(t, c, dir, now, "45d", "")
 	t.Logf("warm: %s", time.Since(start))
 
-	if want := (statTotals{Calls: 135000, Requests: 135000, Errors: 13500, Bytes: 12150000, Replayed: 45}); o.Totals != want {
+	if want := (statTotals{Calls: 135000, Requests: 135000, Errors: 13500, Bytes: 12150000, CallBytes: 12150000, Replayed: 45}); o.Totals != want {
 		t.Errorf("totals %+v, want %+v", o.Totals, want)
 	}
-	day := statTotals{Calls: 3000, Requests: 3000, Errors: 300, Bytes: 270000, Replayed: 1}
+	day := statTotals{Calls: 3000, Requests: 3000, Errors: 300, Bytes: 270000, CallBytes: 270000, Replayed: 1}
 	if len(o.Buckets) != 45 || !o.From.Equal(time.Date(2026, 5, 17, 0, 0, 0, 0, time.Local)) {
 		t.Fatalf("%d buckets from %s", len(o.Buckets), o.From)
 	}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +19,8 @@ import (
 )
 
 // callRecord is one client request as the dashboard shows it. Never arguments or results: they may hold secrets.
-// The one exception is ErrorText, the first 200 characters of an error message.
+// The exceptions are ErrorText, the first 200 characters of an error message, and ArgNames, the argument names
+// (never their values) of a failed tool call.
 type callRecord struct {
 	Seq     int64     `json:"seq"`
 	Time    time.Time `json:"time"`
@@ -37,6 +39,8 @@ type callRecord struct {
 	Cached    bool    `json:"cached,omitempty"`    // answered from listCache while the server was asleep
 	WakeMs    float64 `json:"wakeMs,omitempty"`    // wait for the child this call woke, µs precision like ms
 	ArgsHash  string  `json:"argsHash,omitempty"`  // day files only (writeFile): same tool and arguments, same hash
+	// Failed tools/call only, sorted: [] when it had none; absent (nil) on success and on lines written before it was kept.
+	ArgNames []string `json:"argNames,omitzero"`
 }
 
 // callEnd is how a client request ended, for record.
@@ -227,9 +231,34 @@ func (s *server) record(sess *session, r *http.Request, m msg, method string, st
 	if method == "tools/call" && e.status != "replayed" && len(m["params"]) <= maxHashedParams {
 		params = m["params"]
 	}
+	var argNames []string // tells a missing field from a refused value, still without the values
+	if method == "tools/call" && failed && len(m["params"]) <= maxHashedParams {
+		argNames = argNamesOf(m["params"])
+	}
 	activity.add(callRecord{Time: start, Client: client, Version: ver, Server: s.name, Method: clip(method, 64), Name: clip(name, 200),
 		Ms: float64(time.Since(start).Microseconds()) / 1000, Status: e.status, Code: e.code,
-		Bytes: e.bytes, ErrorText: e.text, Session: sess.hash, Cached: e.cached, WakeMs: float64(e.wake.Microseconds()) / 1000}, params)
+		Bytes: e.bytes, ErrorText: e.text, Session: sess.hash, Cached: e.cached, WakeMs: float64(e.wake.Microseconds()) / 1000,
+		ArgNames: argNames}, params)
+}
+
+// shortcut: a failed call keeps its first 32 argument names, sorted, each cut at 64 bytes; raise it if a real tool takes more.
+const maxArgNames = 32
+
+// argNamesOf returns the sorted names of a tool call's arguments, never their values: [] when it has none, nil when
+// they cannot be read.
+func argNamesOf(params json.RawMessage) []string {
+	var p struct {
+		Arguments map[string]json.RawMessage `json:"arguments"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return nil
+	}
+	names := []string{}
+	for k := range p.Arguments {
+		names = append(names, clip(k, 64))
+	}
+	slices.Sort(names)
+	return names[:min(len(names), maxArgNames)]
 }
 
 // outcome is how a request ended with a final delivery.

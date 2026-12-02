@@ -4,8 +4,17 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- An **Errors** view in the Analysis tab, next to Compare periods and Cleanup: failed calls, repeated attempts and calls without a kept message, the failures grouped by tool and normalized message (kind, first and last time, callers, argument names) and the repeated attempts, newest first. A call without a kept message shows as such, never as no error.
+- `GET /admin/analysis/errors`, which serves it: `period`, or `from` and `to`, as `GET /admin/analysis`, plus `client` and `within` (seconds from 1 to 3600, default 60). The failed calls are grouped by server, tool and normalized message, with a kind (invalid argument, guard refusal, timeout, cancelled, crash, other, or unknown when no message was kept), callers, and repeated attempts (the same tool failing again within `within` seconds in the same session, or from the same client when there is no session).
+- A failed tool call records its argument names (never their values) as `argNames`; older history lines are read as before.
+
 ### Changed
 
+- The dashboard is redesigned: a sidebar for the views and the relay tools (it folds into a bar on narrow screens), the relay figures as cards, rounded cards with an indigo to cyan accent, gradient sparklines and charts, switches for on/off settings, side sheets for adding, editing and connecting. Light and dark follow the system theme. Accessibility: the tabs work with the arrow keys and announce their orientation, focus comes back where it was after a view, a sort or a detail, every control works from the keyboard, and text contrast meets WCAG AA in both themes. Same features.
+- "Tokens" is now **Size delivered** (response bytes / 4: what the servers sent back, not what the model consumes), with tool calls (`tools/call`) and tool lists (`tools/list`) apart in the Analysis tab. Rows that are not tool calls show a dash in the size columns.
+- `GET /admin/analysis` and `GET /admin/analysis/tool` add `callBytes` and `listBytes` (the `tools/call` and `tools/list` responses) next to `bytes` in `totals`, `prev` and each bucket. In the tools of `/admin/analysis`, `avgBytes` and `maxBytes` now count `tools/call` responses only (0 for other methods).
 - The README is redesigned to match the dashboard: a banner, feature cards, a RAM comparison, an architecture diagram (SVG files in `docs/assets/`), collapsible install variants and a documentation table. The content is unchanged.
 
 ## [0.8.0] - 2026-12-02

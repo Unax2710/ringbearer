@@ -347,13 +347,16 @@ func (w *statWindow) events(days []*statDay, server string) []eventRecord {
 }
 
 // statTotals counts calls. A replayed call is apart: the client's call has its own line. Initialize and notifications
-// are not requests, the base of the error rate, as in the dashboard's Activity.
+// are not requests, the base of the error rate, as in the dashboard's Activity. Bytes counts every response;
+// CallBytes and ListBytes keep tools/call apart from tools/list: the model reads a tool list once per turn, not per call.
 type statTotals struct {
-	Calls    int   `json:"calls"`
-	Requests int   `json:"requests"`
-	Errors   int   `json:"errors"`
-	Bytes    int64 `json:"bytes"`
-	Replayed int   `json:"replayed"`
+	Calls     int   `json:"calls"`
+	Requests  int   `json:"requests"`
+	Errors    int   `json:"errors"`
+	Bytes     int64 `json:"bytes"`
+	CallBytes int64 `json:"callBytes"`
+	ListBytes int64 `json:"listBytes"`
+	Replayed  int   `json:"replayed"`
 }
 
 func (t *statTotals) add(l *statLine, method string) {
@@ -369,6 +372,12 @@ func (t *statTotals) add(l *statLine, method string) {
 		t.Errors++
 	}
 	t.Bytes += int64(l.bytes)
+	switch method {
+	case "tools/call":
+		t.CallBytes += int64(l.bytes)
+	case "tools/list":
+		t.ListBytes += int64(l.bytes)
+	}
 }
 
 type statBucket struct {
@@ -406,7 +415,7 @@ func (h *statsHead) add(w *statWindow, l *statLine, method string) {
 type toolKey struct{ server, method, name string }
 
 // toolStats is a row of the tools table. Durations leave out the cancelled calls (the client's wait, not the
-// tool's), sizes the calls without a response.
+// tool's), sizes the calls without a response. Sizes are of tools/call only: what the model reads of a call.
 type toolStats struct {
 	Server   string  `json:"server"`
 	Method   string  `json:"method"`
@@ -433,7 +442,7 @@ func (s *toolStats) add(l *statLine, method string) {
 	if l.status != statusCancelled {
 		s.ms = append(s.ms, l.ms)
 	}
-	if l.bytes > 0 {
+	if l.bytes > 0 && method == "tools/call" {
 		s.sized++
 		s.MaxBytes = max(s.MaxBytes, l.bytes)
 	}
@@ -445,7 +454,7 @@ func (s *toolStats) done() {
 	slices.Sort(s.ms)
 	s.P50Ms, s.P90Ms = rank(s.ms, 50), rank(s.ms, 90)
 	if s.sized > 0 {
-		s.AvgBytes = int64(math.Round(float64(s.t.Bytes) / float64(s.sized)))
+		s.AvgBytes = int64(math.Round(float64(s.t.CallBytes) / float64(s.sized)))
 	}
 }
 
