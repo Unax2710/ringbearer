@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,6 +35,57 @@ func TestActivityRing(t *testing.T) {
 	// A dashboard still polling with the seq of a relay that has since restarted gets everything again.
 	if got, _ := a.since(9999); len(got) != ringSize {
 		t.Fatalf("since(future): %d calls", len(got))
+	}
+}
+
+// The history file brings back the calls of the previous runs, the numbering goes on,
+// and a line cut short by a crash loses only itself.
+func TestActivityPersist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calls.jsonl")
+	run := func() *activityLog {
+		a := &activityLog{}
+		a.persist(path)
+		t.Cleanup(func() { a.file.(*rotatingFile).Close() })
+		return a
+	}
+	a := run()
+	for _, m := range []string{"a", "b", "c"} {
+		a.add(callRecord{Method: m, Server: "s"})
+	}
+	a.file.(*rotatingFile).Close()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("\n" + `{"seq":4,"meth`) // the relay died in the middle of add
+	f.Close()
+
+	b := run()
+	if got, seq := b.since(0); len(got) != 3 || seq != 3 || got[0].Method != "a" || got[2].Seq != 3 {
+		t.Fatalf("after a restart: %+v, seq %d", got, seq)
+	}
+	b.add(callRecord{Method: "d"})
+	if got, _ := b.since(3); len(got) != 1 || got[0].Seq != 4 || got[0].Method != "d" {
+		t.Fatalf("the numbering goes on: %+v", got)
+	}
+	b.file.(*rotatingFile).Close()
+
+	if got, seq := run().since(0); len(got) != 4 || seq != 4 || got[3].Method != "d" {
+		t.Fatalf("the call after the cut line is kept: %+v, seq %d", got, seq)
+	}
+}
+
+// The rotated file holds the older calls: both are reloaded, in order.
+func TestActivityPersistRotated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calls.jsonl")
+	line := func(seq int) string { return "\n" + string(mustJSON(callRecord{Seq: int64(seq), Method: "m"})) }
+	os.WriteFile(path+".1", []byte(line(1)+line(2)), 0o600)
+	os.WriteFile(path, []byte(line(3)), 0o600)
+	var a activityLog
+	a.persist(path)
+	defer a.file.(*rotatingFile).Close()
+	if got, seq := a.since(0); len(got) != 3 || seq != 3 || got[0].Seq != 1 {
+		t.Fatalf("%+v, seq %d", got, seq)
 	}
 }
 
