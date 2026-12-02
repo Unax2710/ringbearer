@@ -240,6 +240,16 @@
   .an-chart g:hover .hit { fill:var(--sunken); }
   .an-chart .ax { stroke:var(--line2); }
   .an-line { margin:8px 0 0; font-size:13px; color:var(--muted); }
+  .an-box td.call { min-width:220px; }
+  .an-box td.who { min-width:140px; }
+  .who > span { display:inline-flex; align-items:center; gap:4px; margin:0 8px 4px 0; }
+  .an-box .hint + .hint, .an-box table + .hint { margin-top:8px; }
+  /* Kind of failure: the label is the text, the color only repeats it. */
+  .kind { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; color:var(--muted); background:var(--sunken); border:1px solid var(--line); }
+  .k-invalid, .k-timeout { color:var(--warn); background:var(--warn-soft); border-color:transparent; }
+  .k-crash { color:var(--err); background:var(--err-soft); border-color:transparent; }
+  .k-guard { color:var(--accent); background:var(--accent-soft); border-color:transparent; }
+  .k-unknown { border-style:dashed; border-color:var(--field); }
 
   /* The sidebar folds into a bar above the content; every button stays visible (focus falls back to Relay log). */
   @media (max-width:900px) {
@@ -323,7 +333,7 @@
       <button class="btn" id="act-clear" type="button">Clear history</button>
     </div>
     <ul id="act-sum" aria-label="Calls per client since the relay started"></ul>
-    <div class="act-wrap"><table id="act"><thead><tr><th>Time</th><th>Client</th><th>Server</th><th>Call</th><th class="r">Duration</th><th class="r">Tokens</th><th>Status</th></tr></thead><tbody id="act-rows"></tbody></table></div>
+    <div class="act-wrap"><table id="act"><thead><tr><th>Time</th><th>Client</th><th>Server</th><th>Call</th><th class="r">Duration</th><th class="r" title="Response bytes / 4: an estimate of what the server sent back, not of what the model consumes">Size delivered</th><th>Status</th></tr></thead><tbody id="act-rows"></tbody></table></div>
     <p class="hint" id="act-empty">No calls yet. Requests from every client show up here as they happen (arguments and results are never recorded).</p>
   </section>
 </main>
@@ -335,7 +345,7 @@
     <div class="views" role="group" aria-label="Other views">
       <button class="btn" id="an-compare" type="button">Compare periods</button>
       <button class="btn" id="an-cleanup" type="button">Cleanup</button>
-      <!-- The Errors view (#91) gets its button here, next to Compare periods and Cleanup. -->
+      <button class="btn" id="an-errors" type="button">Errors</button>
     </div>
   </div>
   <p class="ferr" id="an-err" role="alert"></p>
@@ -345,7 +355,8 @@
     <div class="an-box"><h3>Calls and errors</h3><div id="an-chart"></div><p class="an-line" id="an-servers"></p></div>
     <div class="an-box"><h3>Tools</h3>
       <table id="an-tools"><thead><tr id="an-th"></tr></thead><tbody id="an-rows"></tbody></table>
-      <p class="hint" id="an-empty" hidden>No calls in this period.</p></div>
+      <p class="hint" id="an-empty" hidden>No calls in this period.</p>
+      <p class="hint">Size delivered: response bytes / 4, an estimate of what the servers sent back, not of what the model consumes. The size columns count tools/call only; the tool lists (tools/list) are counted apart, in the cards above.</p></div>
   </div>
   <div id="an-cmp" hidden>
     <div class="an-ctl">
@@ -376,7 +387,24 @@
     <div class="an-box"><h3>Why it fails</h3><table><tbody id="an-derr"></tbody></table><p class="hint" id="an-derr-e" hidden>No errors.</p></div>
     <div class="an-box"><h3>Who calls it</h3><ul id="an-dcli"></ul></div>
     <div class="an-box"><h3>Repeated calls</h3><p class="hint" id="an-ddup"></p></div>
-    <div class="an-box"><h3>Heaviest responses</h3><table><thead><tr><th>Time</th><th>Client</th><th class="r">Tokens</th><th class="r">Duration</th></tr></thead><tbody id="an-dheavy"></tbody></table></div>
+    <div class="an-box"><h3>Heaviest responses</h3><table><thead><tr><th>Time</th><th>Client</th><th class="r">Size delivered</th><th class="r">Duration</th></tr></thead><tbody id="an-dheavy"></tbody></table>
+      <p class="hint" id="an-dheavy-n" hidden>This row is not a tool call: the size columns of the tools table count tools/call only and leave it out. The sizes here are its own responses; tool lists are totalled in the overview cards.</p></div>
+  </div>
+  <div id="an-errs" hidden>
+    <div class="an-ctl">
+      <button class="btn" id="an-eback" type="button">Back</button>
+      <label>Repeated within <select class="in" id="an-within"><option value="10">10 s</option><option value="30">30 s</option><option value="60" selected>1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
+    </div>
+    <p class="hint" id="an-enotes"></p>
+    <dl class="an-cards" id="an-ecards"></dl>
+    <div class="an-box"><h3>Failures by tool and message</h3>
+      <table><thead><tr><th>Tool</th><th>Message</th><th>Kind</th><th class="r">Calls</th><th>First → last</th><th>Clients</th><th>Argument names</th></tr></thead><tbody id="an-egroups"></tbody></table>
+      <p class="hint" id="an-egroups-e" hidden>No failed calls in this period.</p>
+      <p class="hint">Messages are grouped with quoted values shown as '…' and numbers or ids as &lt;n&gt;; hover a message for the newest one as kept. Argument names only, never their values.</p></div>
+    <div class="an-box"><h3>Repeated attempts</h3>
+      <p class="hint" id="an-ereps-h"></p>
+      <table><thead><tr><th>Time</th><th>Client</th><th>Tool</th><th class="r">After</th><th>Kind</th><th>Message</th></tr></thead><tbody id="an-ereps"></tbody></table>
+      <p class="hint" id="an-ereps-e" hidden>No repeated attempts.</p></div>
   </div>
 </main>
 </div>
@@ -1130,7 +1158,10 @@ const sv = (tag, attrs, title) => {
 const fmtMs = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 const fmtTok = b => '≈ ' + Math.round(b / 4).toLocaleString('en-US');
 const fmtN = n => n.toLocaleString('en-US');
+const fmtKB = b => `${(b / 1024).toFixed(1)} KB`;
+const SIZE_TIP = 'Response bytes / 4: an estimate of what the server sent back, not of what the model consumes';
 const rate = t => t.requests ? 100 * t.errors / t.requests : 0;
+let anErrs = false;
 let anCln = false, clnData = null, clnSort = { k: 'server', dir: 1 };
 const clnOpen = new Set();
 let anCmp = false, cmpData = null, cmpSort = { k: 'ca', dir: -1 };
@@ -1167,6 +1198,9 @@ async function anLoad() {
   try {
     if (anCmp) {
       await cmpLoad(seq);
+    } else if (anErrs) {
+      const d = await anFetch('/admin/analysis/errors?' + anParams({ within: $('an-within').value }));
+      if (seq === anSeq) errShow(d);
     } else if (anCln) {
       const d = await anFetch('/admin/analysis/cleanup?' + anParams({}));
       if (seq === anSeq) clnShow(d);
@@ -1186,8 +1220,8 @@ $('an-back').onclick = () => { anTool = null; $('an-det').hidden = true; $('an-o
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
 $('an-compare').onclick = () => {
-  anCmp = true; anTool = null; anCln = false;
-  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cln').hidden = true; $('an-cmp').hidden = false;
+  anCmp = true; anTool = null; anCln = false; anErrs = false;
+  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cln').hidden = true; $('an-errs').hidden = true; $('an-cmp').hidden = false;
   set($('an-notes'), '');
   if (!$('an-af').value) { $('an-bf').value = daysAgo(13); $('an-bt').value = daysAgo(7); $('an-af').value = daysAgo(6); $('an-at').value = daysAgo(0); }
   anLoad();
@@ -1197,12 +1231,76 @@ $('an-cgo').onclick = anLoad;
 
 // ---- Cleanup ----
 $('an-cleanup').onclick = () => {
-  anCln = true; anCmp = false; anTool = null;
-  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = true; $('an-cln').hidden = false;
+  anCln = true; anCmp = false; anTool = null; anErrs = false;
+  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = true; $('an-errs').hidden = true; $('an-cln').hidden = false;
   set($('an-notes'), '');
   anLoad();
 };
 $('an-lback').onclick = () => { anCln = false; $('an-cln').hidden = true; $('an-over').hidden = false; anLoad(); };
+
+// ---- Errors: failed calls grouped by tool and normalized message, and repeated attempts. For reading only. ----
+$('an-errors').onclick = () => {
+  anErrs = true; anCmp = false; anCln = false; anTool = null;
+  $('an-over').hidden = true; $('an-det').hidden = true; $('an-cmp').hidden = true; $('an-cln').hidden = true; $('an-errs').hidden = false;
+  set($('an-notes'), '');
+  anLoad();
+};
+$('an-eback').onclick = () => { anErrs = false; $('an-errs').hidden = true; $('an-over').hidden = false; anLoad(); };
+$('an-within').onchange = anLoad;
+// unknown: no message was kept for these calls (older history, or a message over 64 KB): a gap, never "no error".
+const KINDS = { invalid: 'invalid arguments', guard: 'guard refusal', timeout: 'timeout', cancelled: 'cancelled', crash: 'crash', other: 'other', unknown: 'no message kept' };
+const kindBadge = k => Object.hasOwn(KINDS, k) ? el('span', 'kind k-' + k, KINDS[k]) : el('span', 'kind k-other', k);
+const toolOf = x => x.name ? `${x.server} · ${x.name}` : `${x.server} · ${x.method}`;
+const msgCell = (td, x, example) => {
+  if (x.noMessage || x.kind === 'unknown') { td.append(el('i', 'method', 'no message kept')); return; }
+  td.textContent = x.message || '(empty message)';
+  if (example) td.title = example;
+  td.style.wordBreak = 'break-word';
+};
+function errShow(d) {
+  const n = [];
+  if (!d.covered) n.push('History starts after the period start: the figures are partial.');
+  if (d.groupsTotal > d.groups.length) n.push(`The ${fmtN(d.groups.length)} largest of ${fmtN(d.groupsTotal)} groups are shown.`);
+  set($('an-enotes'), n.join(' '));
+  const defs = [
+    ['Failed calls', fmtN(d.failed), ''],
+    ['Repeated attempts', fmtN(d.repeated), d.failed ? `${Math.round(100 * d.repeated / d.failed)} % of the failed calls` : ''],
+    ['No message kept', fmtN(d.noMessage), d.noMessage ? 'failed, but no message is in the history' : ''],
+  ];
+  $('an-ecards').replaceChildren(...defs.map(([name, val, sub]) => {
+    const c = el('div', 'an-card'), dd = el('dd', 'num', val);
+    if (sub) dd.append(el('small', '', sub));
+    c.append(el('dt', '', name), dd);
+    return c;
+  }));
+  $('an-egroups-e').hidden = d.groups.length > 0;
+  $('an-egroups').replaceChildren(...d.groups.map(g => {
+    const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    const t = td(); t.textContent = toolOf(g); if (g.name) t.title = g.method;
+    msgCell(td('call'), g, g.example);
+    td().append(kindBadge(g.kind));
+    const c = td('r num'); c.textContent = fmtN(g.count);
+    if (g.repeated) c.append(el('small', 'method', ` (${fmtN(g.repeated)} repeated)`));
+    const f = new Date(g.first).toLocaleString(), l = new Date(g.last).toLocaleString();
+    td('num').textContent = f === l ? f : `${f} → ${l}`;
+    const cl = td('who');
+    for (const x of g.clients) { const s = el('span', 'num', ' ' + fmtN(x.calls)); const w = el('span'); w.append(badge(x.client), s); cl.append(w); }
+    td().textContent = g.argNames.map(a => `${a.names.length ? a.names.join(', ') : '(none)'} ×${fmtN(a.count)}`).join(' · ') || '–';
+    return tr;
+  }));
+  set($('an-ereps-h'), `The same tool failing again in the same session less than ${fmtN(d.within)} s after the previous failure: probably turns spent on a retry. Newest first.`);
+  $('an-ereps-e').hidden = d.repeats.length > 0;
+  $('an-ereps').replaceChildren(...d.repeats.map(r => {
+    const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    td('num').textContent = new Date(r.time).toLocaleString();
+    td().append(badge(r.client));
+    const t = td(); t.textContent = toolOf(r); if (r.name) t.title = r.method;
+    td('r num').textContent = fmtMs(r.afterMs);
+    td().append(kindBadge(r.kind));
+    msgCell(td('call'), r, '');
+    return tr;
+  }));
+}
 
 // A server without a list has listed absent: its list-derived columns sort as 0.
 const clnCols = [
@@ -1329,7 +1427,8 @@ function cmpCards(b, a, perday, db, da, bad) {
   const defs = [
     ['Calls' + (perday ? ' per day' : ''), `${fmtC(cb, perday)} → ${fmtC(ca, perday)}`, !bad && cb ? pct(ca, cb) : '', null],
     ['Errors', `${rate(tb).toFixed(1)} % → ${rate(ta).toFixed(1)} %`, tb.requests && ta.requests ? signed(Math.round((rate(ta) - rate(tb)) * 10) / 10, ' pts') : '', `${fmtN(tb.errors)} / ${fmtN(tb.requests)} → ${fmtN(ta.errors)} / ${fmtN(ta.requests)} requests`],
-    ['Tokens', `${fmtTok(tb.bytes)} → ${fmtTok(ta.bytes)}`, '', `${(tb.bytes / 1024).toFixed(1)} KB → ${(ta.bytes / 1024).toFixed(1)} KB`],
+    ['Size delivered · tools/call', `${fmtTok(tb.callBytes)} → ${fmtTok(ta.callBytes)}`, '', `${fmtKB(tb.callBytes)} → ${fmtKB(ta.callBytes)}. ${SIZE_TIP}.`],
+    ['Size delivered · tools/list', `${fmtTok(tb.listBytes)} → ${fmtTok(ta.listBytes)}`, '', `${fmtKB(tb.listBytes)} → ${fmtKB(ta.listBytes)}. ${SIZE_TIP}.`],
   ];
   $('an-ccards').replaceChildren(...defs.map(([name, val, delta, tip]) => {
     const c = el('div', 'an-card'), dd = el('dd', 'num', val);
@@ -1348,7 +1447,7 @@ const cmpCols = [
   ['cb', 'Calls before', r => r.cb, 1], ['ca', 'Calls after', r => r.ca, 1], ['chg', 'Change', r => r.chg, 1],
   ['err', 'Errors % before → after', r => errOf(r.a) ?? -1, 1],
   ['p50', 'Usual before → after', r => r.a ? r.a.p50Ms : -1, 1],
-  ['avg', 'Avg tokens before → after', r => r.a ? r.a.avgBytes : -1, 1],
+  ['avg', 'Avg size delivered before → after', r => r.a ? r.a.avgBytes : -1, 1],
 ];
 function cmpTable() {
   const { rows, perday, bad } = cmpData;
@@ -1379,8 +1478,11 @@ function cmpTable() {
     td('r num').textContent = cmpPair(errOf(r.b), errOf(r.a), v => v.toFixed(1) + ' %');
     td('r num').textContent = cmpPair(r.b && r.b.p50Ms, r.a && r.a.p50Ms, fmtMs);
     const a = td('r num');
-    a.textContent = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, fmtTok);
-    a.title = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, v => `${(v / 1024).toFixed(1)} KB`);
+    if (r.method !== 'tools/call') { a.textContent = dash; a.title = 'tools/call only'; } // not "≈ 0 → ≈ 0"
+    else {
+      a.textContent = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, fmtTok);
+      a.title = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, fmtKB);
+    }
     return tr;
   }));
 }
@@ -1435,7 +1537,9 @@ function anCards(d) {
   const defs = [
     ['Calls', fmtN(t.calls), p && p.calls ? pct(t.calls, p.calls) : '', null, b.map(x => x.calls)],
     ['Errors', `${rate(t).toFixed(1)} %`, p && p.requests ? signed(Math.round(rate(t) - rate(p)), ' pts') : '', `${fmtN(t.errors)} errors out of ${fmtN(t.requests)} requests`, b.map(x => x.requests ? x.errors / x.requests : 0)],
-    ['Tokens', fmtTok(t.bytes), p && p.bytes ? pct(t.bytes, p.bytes) : '', `${(t.bytes / 1024).toFixed(1)} KB`, b.map(x => x.bytes)],
+    // Tool calls and tool lists apart: a client reads the list once per turn, the calls are what the model asked for.
+    ['Size delivered · tools/call', fmtTok(t.callBytes), p && p.callBytes ? pct(t.callBytes, p.callBytes) : '', `${fmtKB(t.callBytes)}. ${SIZE_TIP}.`, b.map(x => x.callBytes)],
+    ['Size delivered · tools/list', fmtTok(t.listBytes), p && p.listBytes ? pct(t.listBytes, p.listBytes) : '', `${fmtKB(t.listBytes)}. ${SIZE_TIP}.`, b.map(x => x.listBytes)],
     ['Replays', fmtN(t.replayed), p && p.replayed ? pct(t.replayed, p.replayed) : '', null, b.map(x => x.replayed)],
   ];
   $('an-cards').replaceChildren(...defs.map(([name, val, delta, tip, series]) => {
@@ -1451,7 +1555,7 @@ const anCols = [
   ['server', 'Server', t => t.server, 0], ['tool', 'Tool', t => t.name || t.method, 0],
   ['calls', 'Calls', t => t.calls, 1], ['err', 'Errors %', t => t.requests ? 100 * t.errors / t.requests : -1, 1],
   ['p50', 'Usual (p50)', t => t.p50Ms, 1], ['p90', 'Slowest 10 % (p90)', t => t.p90Ms, 1],
-  ['avg', 'Avg tokens', t => t.avgBytes, 1], ['max', 'Max tokens', t => t.maxBytes, 1], ['rep', 'Replays', t => t.replayed, 1],
+  ['avg', 'Avg size delivered', t => t.avgBytes, 1], ['max', 'Max size delivered', t => t.maxBytes, 1], ['rep', 'Replays', t => t.replayed, 1],
 ];
 function anHead() {
   $('an-th').replaceChildren(...anCols.map(([k, label, , num]) => {
@@ -1487,8 +1591,10 @@ function anTable() {
     td('r num').textContent = fmtMs(t.p50Ms);
     td('r num').textContent = fmtMs(t.p90Ms);
     const a = td('r num'), m = td('r num');
-    if (t.avgBytes) { a.textContent = fmtTok(t.avgBytes); a.title = `${(t.avgBytes / 1024).toFixed(1)} KB`; }
-    if (t.maxBytes) { m.textContent = fmtTok(t.maxBytes); m.title = `${(t.maxBytes / 1024).toFixed(1)} KB`; }
+    // Sizes count tools/call only: other methods (tools/list, prompts/get…) get a dash, not "≈ 0".
+    if (t.method !== 'tools/call') { a.textContent = m.textContent = '–'; a.title = m.title = 'tools/call only'; }
+    if (t.avgBytes) { a.textContent = fmtTok(t.avgBytes); a.title = fmtKB(t.avgBytes); }
+    if (t.maxBytes) { m.textContent = fmtTok(t.maxBytes); m.title = fmtKB(t.maxBytes); }
     td('r num').textContent = fmtN(t.replayed);
     const open = () => { anTool = { server: t.server, method: t.method, name: t.name || '' }; anLoad(); };
     tr.onclick = open;
@@ -1516,7 +1622,9 @@ function anDetail(d) {
   anNotes(d, false);
   set($('an-dtitle'), `${anTool.server} · ${anTool.name || anTool.method}`);
   const t = d.totals;
-  set($('an-dsum'), `${fmtN(t.calls)} calls · ${rate(t).toFixed(1)} % errors · usual ${fmtMs(d.p50Ms)} · slowest 10 % ${fmtMs(d.p90Ms)} · ${fmtTok(t.bytes)} tokens`);
+  set($('an-dsum'), `${fmtN(t.calls)} calls · ${rate(t).toFixed(1)} % errors · usual ${fmtMs(d.p50Ms)} · slowest 10 % ${fmtMs(d.p90Ms)} · size delivered ${fmtTok(t.bytes)}`);
+  $('an-dsum').title = SIZE_TIP;
+  $('an-dheavy-n').hidden = anTool.method === 'tools/call';
   $('an-dchart').replaceChildren(anChart(d));
   const errs = d.errors || [];
   $('an-derr-e').hidden = errs.length > 0;
