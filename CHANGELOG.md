@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-02
+
 ### Added
 
 - A call of a read-only tool (`readOnlyHint: true` in the server's `tools/list`) that was in flight when its server crashed is replayed once on the restarted server, so the client gets its answer instead of an error and does not have to ask again. The failed attempt shows as `replayed` in the activity and in `relay.log`. Any other request is still never replayed, since it may already have had an effect.
@@ -115,7 +117,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.3.0
