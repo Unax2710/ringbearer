@@ -4,6 +4,10 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- An **Analysis** tab in the dashboard, built from the calls history: an overview (calls, error rate, tokens and replays against the previous period, a chart per hour or day with relay events), a tools table (usual and slowest times, tokens, errors) and a detail per tool (error messages, callers, repeated calls, heaviest responses). It is served by `GET /admin/analysis` and `GET /admin/analysis/tool` and computed only when the tab is opened.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

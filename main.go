@@ -267,6 +267,8 @@ func newMux(reg *registry, g *guard) http.Handler {
 		}
 		writeJSON(w, map[string]any{"seq": seq})
 	})
+	mux.HandleFunc("GET /admin/analysis", analysisHandler(reg.logDir))
+	mux.HandleFunc("GET /admin/analysis/tool", toolAnalysisHandler(reg.logDir))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
