@@ -137,6 +137,12 @@ jobs:
           chrome() { google-chrome --headless --disable-gpu --no-sandbox --window-size=1400,1000 --virtual-time-budget=5000 "$@"; }
           chrome --screenshot="$RUNNER_TEMP/shots/dashboard.png" "$BASE/"
           chrome --screenshot="$RUNNER_TEMP/shots/connect.png" "$BASE/#connect"
+          # The dashboard follows prefers-color-scheme: --force-dark-mode makes headless Chrome report dark.
+          chrome --force-dark-mode --screenshot="$RUNNER_TEMP/shots/dashboard-dark.png" "$BASE/"
+          chrome --screenshot="$RUNNER_TEMP/shots/analysis.png" "$BASE/#analysis"
+          chrome --force-dark-mode --screenshot="$RUNNER_TEMP/shots/analysis-dark.png" "$BASE/#analysis"
+          chrome --screenshot="$RUNNER_TEMP/shots/errors.png" "$BASE/#errors"
+          chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/narrow.png" "$BASE/"
           chrome --dump-dom "$BASE/" > "$RUNNER_TEMP/shots/dashboard.html"
           for c in ts-sdk-check py-sdk-check __proto__; do grep -q ">$c<" "$RUNNER_TEMP/shots/dashboard.html" || { echo "no $c badge on the dashboard"; exit 1; }; done
       - if: always()

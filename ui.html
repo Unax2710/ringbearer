@@ -1685,6 +1685,8 @@ function anDetail(d) {
   }));
 }
 
+// A link to <relay>/#analysis opens the Analysis tab, <relay>/#errors its Errors view (the CI screenshots use both).
+if (location.hash === '#analysis' || location.hash === '#errors') { anShow('a'); if (location.hash === '#errors') $('an-errors').click(); }
 poll();
 setInterval(loadLog, 3000);
 </script>
