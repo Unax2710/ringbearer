@@ -137,6 +137,7 @@ func (s *server) setDef(def serverDef) bool {
 	}
 	s.def = def
 	clear(s.listCache) // another command or version may list other tools
+	s.readOnly = nil   // and mark other tools read-only: nothing is replayed until its tools/list says
 	// Not cleared: a non-nil initResult also tells the next child it is a respawn, which broadcasts list_changed.
 	s.initStale = true
 	if def.idleTimeout() == 0 {
