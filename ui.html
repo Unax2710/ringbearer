@@ -765,7 +765,7 @@ async function pollCalls() {
     const r = await api(`/admin/calls?since=${callSeq}`, { signal: AbortSignal.timeout(3000) });
     if (!r.ok) return;
     const d = await r.json();
-    if (d.seq < callSeq) calls = []; // the relay restarted: it sent its whole log again
+    if (d.seq < callSeq) calls = []; // the relay restarted without its history file: it sent its whole log again
     callSeq = d.seq;
     if (d.calls.length) calls = calls.concat(d.calls).slice(-MAXROWS);
   } catch { return; }

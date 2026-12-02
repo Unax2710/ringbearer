@@ -45,14 +45,13 @@ func TestActivityPersist(t *testing.T) {
 	run := func() *activityLog {
 		a := &activityLog{}
 		a.persist(path)
-		t.Cleanup(func() { a.file.(*rotatingFile).Close() })
 		return a
 	}
 	a := run()
 	for _, m := range []string{"a", "b", "c"} {
 		a.add(callRecord{Method: m, Server: "s"})
 	}
-	a.file.(*rotatingFile).Close()
+	stopWriting(a)
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -68,11 +67,19 @@ func TestActivityPersist(t *testing.T) {
 	if got, _ := b.since(3); len(got) != 1 || got[0].Seq != 4 || got[0].Method != "d" {
 		t.Fatalf("the numbering goes on: %+v", got)
 	}
-	b.file.(*rotatingFile).Close()
+	stopWriting(b)
 
-	if got, seq := run().since(0); len(got) != 4 || seq != 4 || got[3].Method != "d" {
+	c := run()
+	defer stopWriting(c)
+	if got, seq := c.since(0); len(got) != 4 || seq != 4 || got[3].Method != "d" {
 		t.Fatalf("the call after the cut line is kept: %+v, seq %d", got, seq)
 	}
+}
+
+// stopWriting flushes and closes the history file (the relay itself never does: it exits).
+func stopWriting(a *activityLog) {
+	close(a.lines)
+	<-a.done
 }
 
 // The rotated file holds the older calls: both are reloaded, in order.
@@ -83,7 +90,7 @@ func TestActivityPersistRotated(t *testing.T) {
 	os.WriteFile(path, []byte(line(3)), 0o600)
 	var a activityLog
 	a.persist(path)
-	defer a.file.(*rotatingFile).Close()
+	defer stopWriting(&a)
 	if got, seq := a.since(0); len(got) != 3 || seq != 3 || got[0].Seq != 1 {
 		t.Fatalf("%+v, seq %d", got, seq)
 	}
