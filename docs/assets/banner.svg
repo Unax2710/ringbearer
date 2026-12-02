@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-label="ringbearer: one MCP to rule them all">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c7bff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<radialGradient id="r1" cx="85%" cy="-10%" r="60%"><stop offset="0" stop-color="#7c7bff" stop-opacity=".30"/><stop offset="1" stop-color="#7c7bff" stop-opacity="0"/></radialGradient>
+<radialGradient id="r2" cx="10%" cy="110%" r="55%"><stop offset="0" stop-color="#22d3ee" stop-opacity=".18"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+</defs>
+<style>text{font-family:Inter,"Segoe UI",system-ui,sans-serif}</style>
+<rect width="1280" height="300" rx="22" fill="#07080c"/>
+<rect width="1280" height="300" rx="22" fill="url(#r1)"/>
+<rect width="1280" height="300" rx="22" fill="url(#r2)"/>
+<rect x=".5" y=".5" width="1279" height="299" rx="21.5" fill="none" stroke="#272c3a"/>
+<rect x="90" y="78" width="84" height="84" rx="26" fill="url(#g)"/>
+<circle cx="132" cy="120" r="23" fill="none" stroke="#07080c" stroke-width="6.5"/><circle cx="132" cy="120" r="7" fill="#07080c"/>
+<text x="204" y="140" font-size="68" font-weight="700" letter-spacing="-2.5" fill="#eef0f6">ringbearer</text>
+<text x="90" y="212" font-size="26" fill="#8a90a2">One MCP to rule them all. One shared copy of each stdio server,</text>
+<text x="90" y="246" font-size="26" fill="#8a90a2">served to every client session over <tspan fill="#67e8f9">Streamable HTTP</tspan>.</text>
+<g font-size="15" font-weight="500">
+<rect x="880" y="90" width="150" height="34" rx="17" fill="#0e1016" stroke="#272c3a"/><circle cx="902" cy="107" r="4" fill="#34d399"/><text x="916" y="112" fill="#eef0f6">single binary</text>
+<rect x="1042" y="90" width="148" height="34" rx="17" fill="#0e1016" stroke="#272c3a"/><circle cx="1064" cy="107" r="4" fill="#34d399"/><text x="1078" y="112" fill="#eef0f6">no admin</text>
+<rect x="880" y="136" width="150" height="34" rx="17" fill="#0e1016" stroke="#272c3a"/><circle cx="902" cy="153" r="4" fill="#22d3ee"/><text x="916" y="158" fill="#eef0f6">Windows</text>
+<rect x="1042" y="136" width="148" height="34" rx="17" fill="#0e1016" stroke="#272c3a"/><circle cx="1064" cy="153" r="4" fill="#7c7bff"/><text x="1078" y="158" fill="#eef0f6">Linux</text>
+</g>
+</svg>

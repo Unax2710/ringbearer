@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="Clients connect over HTTP to ringbearer on 127.0.0.1:8802, which runs one stdio child per server">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c7bff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7c7bff"/></marker>
+</defs>
+<style>text{font-family:Inter,"Segoe UI",system-ui,sans-serif;fill:#eef0f6}.m{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:14px;fill:#8a90a2}.s{font-size:13px;fill:#8a90a2}.c{fill:#0e1016;stroke:#272c3a}.l{stroke:#7c7bff;stroke-width:1.6;fill:none;marker-end:url(#a)}</style>
+<rect width="1280" height="420" rx="22" fill="#07080c"/>
+<rect x=".5" y=".5" width="1279" height="419" rx="21.5" fill="none" stroke="#272c3a"/>
+<text x="60" y="52" font-size="13" font-weight="600" letter-spacing="1.2" class="s">CLIENTS</text>
+<text x="470" y="52" font-size="13" font-weight="600" letter-spacing="1.2" class="s">RINGBEARER</text>
+<text x="950" y="52" font-size="13" font-weight="600" letter-spacing="1.2" class="s">SERVERS (ONE COPY EACH)</text>
+<g font-size="17" font-weight="600">
+<rect class="c" x="60" y="72" width="270" height="56" rx="14"/><text x="84" y="106">Claude Code</text>
+<rect class="c" x="60" y="144" width="270" height="56" rx="14"/><text x="84" y="178">Codex</text>
+<rect class="c" x="60" y="216" width="270" height="56" rx="14"/><text x="84" y="250">Cursor, VS Code, Zed…</text>
+<rect class="c" x="60" y="288" width="270" height="56" rx="14"/><text x="84" y="322">Claude Desktop</text><text x="232" y="322" class="s">› bridge</text>
+</g>
+<g class="l"><path d="M330 100H470"/><path d="M330 172H470"/><path d="M330 244H470"/><path d="M330 316C400 316 400 270 470 270"/></g>
+<text x="372" y="92" class="m" font-size="12">HTTP</text>
+<rect x="470" y="72" width="340" height="272" rx="20" fill="#0e1016"/>
+<rect x="470" y="72" width="340" height="272" rx="20" fill="none" stroke="url(#g)" stroke-width="1.8"/>
+<rect x="494" y="96" width="40" height="40" rx="13" fill="url(#g)"/><circle cx="514" cy="116" r="10" fill="none" stroke="#07080c" stroke-width="3"/><circle cx="514" cy="116" r="3.2" fill="#07080c"/>
+<text x="546" y="123" font-size="22" font-weight="700">ringbearer</text>
+<text x="494" y="170" class="m">127.0.0.1:8802</text>
+<g class="m" font-size="14"><text x="494" y="208" style="fill:#67e8f9">/servers/&lt;name&gt;/mcp</text><text x="494" y="236">/          dashboard</text><text x="494" y="264">/admin/*   admin API</text></g>
+<g font-size="12.5" font-weight="500"><rect x="494" y="288" width="118" height="28" rx="14" fill="#34d399" fill-opacity=".14"/><text x="510" y="307" style="fill:#6ee7b7">auto-restart</text><rect x="620" y="288" width="104" height="28" rx="14" fill="#fbbf24" fill-opacity=".14"/><text x="636" y="307" style="fill:#fcd34d">idle sleep</text></g>
+<g class="l"><path d="M810 100H950"/><path d="M810 172H950"/><path d="M810 244H950"/></g>
+<text x="852" y="92" class="m" font-size="12">stdio</text>
+<g font-size="17" font-weight="600">
+<rect class="c" x="950" y="72" width="270" height="56" rx="14"/><circle cx="978" cy="100" r="5" fill="#34d399"/><text x="996" y="106">filesystem</text>
+<rect class="c" x="950" y="144" width="270" height="56" rx="14"/><circle cx="978" cy="172" r="5" fill="#34d399"/><text x="996" y="178">postgres</text>
+<rect class="c" x="950" y="216" width="270" height="56" rx="14"/><circle cx="978" cy="244" r="5" fill="#fbbf24"/><text x="996" y="250">fetch</text><text x="1090" y="250" class="s">asleep</text>
+</g>
+<text x="60" y="392" class="s">Requests from every session are multiplexed onto the same child; ids and progress tokens are rewritten, so sessions never see each other's traffic.</text>
+</svg>

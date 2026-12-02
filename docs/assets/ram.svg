@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="250" viewBox="0 0 1280 250" role="img" aria-label="Five sessions without the relay need about 1.6 GB; with the relay about 320 MB plus 13 to 24 MB for the relay">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7c7bff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c7bff" stop-opacity=".18"/><stop offset=".6" stop-color="#22d3ee" stop-opacity=".05"/></linearGradient>
+</defs>
+<style>text{font-family:Inter,"Segoe UI",system-ui,sans-serif;fill:#8a90a2;font-size:15px}</style>
+<rect width="1280" height="250" rx="22" fill="#0e1016"/><rect width="1280" height="250" rx="22" fill="url(#b)"/>
+<rect x=".5" y=".5" width="1279" height="249" rx="21.5" fill="none" stroke="#7c7bff" stroke-opacity=".4"/>
+<text x="56" y="52" style="font-size:13px;font-weight:600;letter-spacing:1.2px">RAM: FIVE SESSIONS × FOUR SERVERS (ONE WINDOWS MACHINE, 2026-11-30, NOT A BENCHMARK)</text>
+<text x="56" y="132" style="fill:#eef0f6;font-weight:600;font-size:16px">Without</text>
+<rect x="170" y="112" width="760" height="26" rx="13" fill="#5c6275"/>
+<text x="950" y="132" style="fill:#eef0f6;font-weight:600">≈ 1.6 GB</text>
+<text x="56" y="190" style="fill:#eef0f6;font-weight:600;font-size:16px">With</text>
+<rect x="170" y="170" width="760" height="26" rx="13" fill="#1d212c"/><rect x="170" y="170" width="152" height="26" rx="13" fill="url(#g)"/>
+<text x="342" y="190" style="fill:#eef0f6;font-weight:600">≈ 320 MB</text><text x="430" y="190">+ 13–24 MB for the relay; a sleeping server uses 0 MB</text>
+<text x="1060" y="136" style="font-size:60px;font-weight:700;letter-spacing:-2px;fill:#67e8f9">5×</text>
+<text x="1064" y="166" style="font-size:14px">less memory</text>
+</svg>

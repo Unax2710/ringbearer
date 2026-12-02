@@ -4,6 +4,10 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- The README is redesigned to match the dashboard: a banner, feature cards, a RAM comparison, an architecture diagram (SVG files in `docs/assets/`), collapsible install variants and a documentation table. The content is unchanged.
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
