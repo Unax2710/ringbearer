@@ -451,7 +451,9 @@ func (c *statsCache) overview(dir string, now time.Time, period, client string) 
 	for s, n := range calls {
 		o.Servers = append(o.Servers, serverCalls{s, n})
 	}
-	slices.SortFunc(o.Servers, func(a, b serverCalls) int { return cmp.Or(cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Server, b.Server)) })
+	slices.SortFunc(o.Servers, func(a, b serverCalls) int {
+		return cmp.Or(cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Server, b.Server))
+	})
 	return o, nil
 }
 
@@ -482,7 +484,9 @@ type heavyCall struct {
 }
 
 // heavier orders by size, the most recent first at equal size.
-func heavier(a, b heavyCall) int { return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), b.Time.Compare(a.Time)) }
+func heavier(a, b heavyCall) int {
+	return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), b.Time.Compare(a.Time))
+}
 
 // toolDetail is the Analysis tab's detail of one tool: why it fails, who calls it, how often with the same arguments.
 type toolDetail struct {
@@ -556,7 +560,9 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 	for name, n := range clients {
 		t.Clients = append(t.Clients, clientCalls{name, n})
 	}
-	slices.SortFunc(t.Clients, func(a, b clientCalls) int { return cmp.Or(cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Client, b.Client)) })
+	slices.SortFunc(t.Clients, func(a, b clientCalls) int {
+		return cmp.Or(cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Client, b.Client))
+	})
 	return t, nil
 }
 
