@@ -104,7 +104,7 @@
   .card.sel { border-color:var(--accent); outline:1px solid var(--accent); box-shadow:var(--glow); }
   .card-head { display:flex; align-items:center; gap:12px; }
   .card-head > div { flex:1; min-width:0; }
-  .av { flex:none; display:grid; place-items:center; width:38px; height:38px; border-radius:12px; font-size:15px; font-weight:700; color:hsl(var(--h, 240) 60% 30%); background:hsl(var(--h, 240) 70% 92%); }
+  .av { flex:none; display:grid; place-items:center; width:38px; height:38px; border-radius:12px; font-size:15px; font-weight:700; color:hsl(var(--h, 240) 60% 24%); background:hsl(var(--h, 240) 70% 92%); }
   @media (prefers-color-scheme: dark) { .av { color:hsl(var(--h, 240) 70% 78%); background:hsl(var(--h, 240) 35% 22%); } }
   .name { display:block; max-width:100%; padding:0; border:0; background:none; font-size:15px; font-weight:600; text-align:left; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sub { min-height:18px; font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -200,7 +200,8 @@
   #act tbody tr:hover td { background:var(--sunken); }
   #act td.call { white-space:normal; word-break:break-all; }
   #act td.r, #act th.r { text-align:right; }
-  .cb { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; color:hsl(var(--h) 60% 30%); background:hsl(var(--h) 70% 92%); white-space:nowrap; }
+  /* Light badge text at 24 %: worst hue (60, yellow) about 6:1 on its background, every hue above 4.5:1. */
+  .cb { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; color:hsl(var(--h) 60% 24%); background:hsl(var(--h) 70% 92%); white-space:nowrap; }
   @media (prefers-color-scheme: dark) { .cb { color:hsl(var(--h) 70% 78%); background:hsl(var(--h) 35% 22%); } }
   .st-ok { color:var(--ok); } .st-replayed { color:var(--muted); } .st-error, .st-tool { color:var(--err); } .st-cancelled { color:var(--muted); }
   .snip { margin:0; padding:14px; overflow:auto; font:12px/1.6 var(--mono); white-space:pre-wrap; word-break:break-all; color:var(--term-text); background:var(--term); border:1px solid var(--line); border-radius:12px; }
@@ -240,6 +241,8 @@
   .an-chart g:hover .hit { fill:var(--sunken); }
   .an-chart .ax { stroke:var(--line2); }
   .an-line { margin:8px 0 0; font-size:13px; color:var(--muted); }
+  .an-title { margin:0; font-size:16px; font-weight:650; overflow-wrap:anywhere; }
+  .an-box td .more { margin-left:8px; padding:2px 10px; font-size:12px; }
   .an-box td.call { min-width:220px; }
   .an-box td.who { min-width:140px; }
   .who > span { display:inline-flex; align-items:center; gap:4px; margin:0 8px 4px 0; }
@@ -294,7 +297,7 @@
     <div><h1>ringbearer</h1><p>One MCP to rule them all</p></div>
   </div>
   <p class="nav-label" id="nav-views">Views</p>
-  <div id="tabs" role="tablist" aria-labelledby="nav-views">
+  <div id="tabs" role="tablist" aria-labelledby="nav-views" aria-orientation="vertical">
     <button type="button" class="nav-btn" role="tab" id="tab-s" aria-controls="tab-servers" aria-selected="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Servers</button>
     <button type="button" class="nav-btn" role="tab" id="tab-a" aria-controls="tab-analysis" aria-selected="false" tabindex="-1"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Analysis</button>
   </div>
@@ -381,7 +384,7 @@
       <p class="hint" id="an-lempty" hidden>No configured servers.</p></div>
   </div>
   <div id="an-det" hidden>
-    <div class="an-ctl"><button class="btn" id="an-back" type="button">Back</button><b id="an-dtitle"></b></div>
+    <div class="an-ctl"><button class="btn" id="an-back" type="button">Back</button><h2 class="an-title" id="an-dtitle" tabindex="-1"></h2></div>
     <p class="an-line" id="an-dsum"></p>
     <div class="an-box"><h3>Calls and errors</h3><div id="an-dchart"></div></div>
     <div class="an-box"><h3>Why it fails</h3><table><tbody id="an-derr"></tbody></table><p class="hint" id="an-derr-e" hidden>No errors.</p></div>
@@ -1182,6 +1185,10 @@ $('tabs').onkeydown = e => {
   const to = document.activeElement === $('tab-s') ? 'a' : 's';
   anShow(to); $('tab-' + to).focus();
 };
+// The tabs stand in a column beside the content, in a row above it at the CSS breakpoint: say so to assistive technology.
+const narrow = matchMedia('(max-width:900px)');
+const orient = () => $('tabs').setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
+orient(); narrow.addEventListener('change', orient);
 
 function anParams(extra) {
   return new URLSearchParams({ period: $('an-period').value, client: $('an-client').value, ...extra }).toString();
@@ -1214,7 +1221,16 @@ async function anLoad() {
   } catch (e) { if (seq === anSeq) set($('an-err'), 'Analysis failed: ' + e.message); }
 }
 $('an-period').onchange = $('an-client').onchange = $('an-refresh').onclick = anLoad;
-$('an-back').onclick = () => { anTool = null; $('an-det').hidden = true; $('an-over').hidden = false; anLoad(); };
+// Focus goes back to the tool's row in the overview, now (the old table is still shown) and again once it is rebuilt.
+const toolKey = t => JSON.stringify([t.server, t.method, t.name || '']);
+let anRefocus = null, anFocusDetail = false;
+const focusTool = key => { const tr = [...$('an-rows').children].find(r => r.dataset.k === key); (tr ? tr.querySelector('button') : $('an-refresh')).focus(); };
+$('an-back').onclick = () => {
+  anRefocus = toolKey(anTool); anTool = null; $('an-det').hidden = true; $('an-over').hidden = false;
+  focusTool(anRefocus); anLoad();
+};
+// After a sort the header buttons are rebuilt: focus the active one again.
+const sortFocus = row => { const b = $(row).querySelector('th:not([aria-sort=none]) button'); if (b) b.focus(); };
 
 // ---- Compare two periods ----
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1226,7 +1242,7 @@ $('an-compare').onclick = () => {
   if (!$('an-af').value) { $('an-bf').value = daysAgo(13); $('an-bt').value = daysAgo(7); $('an-af').value = daysAgo(6); $('an-at').value = daysAgo(0); }
   anLoad();
 };
-$('an-cback').onclick = () => { anCmp = false; $('an-cmp').hidden = true; $('an-over').hidden = false; anLoad(); };
+$('an-cback').onclick = () => { anCmp = false; $('an-cmp').hidden = true; $('an-over').hidden = false; $('an-compare').focus(); anLoad(); };
 $('an-cgo').onclick = anLoad;
 
 // ---- Cleanup ----
@@ -1236,7 +1252,7 @@ $('an-cleanup').onclick = () => {
   set($('an-notes'), '');
   anLoad();
 };
-$('an-lback').onclick = () => { anCln = false; $('an-cln').hidden = true; $('an-over').hidden = false; anLoad(); };
+$('an-lback').onclick = () => { anCln = false; $('an-cln').hidden = true; $('an-over').hidden = false; $('an-cleanup').focus(); anLoad(); };
 
 // ---- Errors: failed calls grouped by tool and normalized message, and repeated attempts. For reading only. ----
 $('an-errors').onclick = () => {
@@ -1245,7 +1261,7 @@ $('an-errors').onclick = () => {
   set($('an-notes'), '');
   anLoad();
 };
-$('an-eback').onclick = () => { anErrs = false; $('an-errs').hidden = true; $('an-over').hidden = false; anLoad(); };
+$('an-eback').onclick = () => { anErrs = false; $('an-errs').hidden = true; $('an-over').hidden = false; $('an-errors').focus(); anLoad(); };
 $('an-within').onchange = anLoad;
 // unknown: no message was kept for these calls (older history, or a message over 64 KB): a gap, never "no error".
 const KINDS = { invalid: 'invalid arguments', guard: 'guard refusal', timeout: 'timeout', cancelled: 'cancelled', crash: 'crash', other: 'other', unknown: 'no message kept' };
@@ -1288,12 +1304,16 @@ function errShow(d) {
     td().textContent = g.argNames.map(a => `${a.names.length ? a.names.join(', ') : '(none)'} ×${fmtN(a.count)}`).join(' · ') || '–';
     return tr;
   }));
-  set($('an-ereps-h'), `The same tool failing again in the same session less than ${fmtN(d.within)} s after the previous failure: probably turns spent on a retry. Newest first.`);
+  // Without a session (older history, some clients) the relay pairs failures by client name: two clients of the same name can look like a retry.
+  set($('an-ereps-h'), `The same tool failing again less than ${fmtN(d.within)} s after the previous failure, in the same session; `
+    + 'for calls without a session, from a client of the same name, which makes those an estimate (marked "no session"). Probably turns spent on a retry. Newest first.'
+    + (d.repeated > d.repeats.length ? ` Showing the newest ${fmtN(d.repeats.length)} of ${fmtN(d.repeated)}.` : ''));
   $('an-ereps-e').hidden = d.repeats.length > 0;
   $('an-ereps').replaceChildren(...d.repeats.map(r => {
     const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
     td('num').textContent = new Date(r.time).toLocaleString();
-    td().append(badge(r.client));
+    const who = td(); who.append(badge(r.client));
+    if (!r.session) who.append(el('small', 'method', ' no session'));
     const t = td(); t.textContent = toolOf(r); if (r.name) t.title = r.method;
     td('r num').textContent = fmtMs(r.afterMs);
     td().append(kindBadge(r.kind));
@@ -1314,7 +1334,7 @@ function clnHead() {
     const th = el('th', num ? 'r' : ''), b = el('button', '', label + (clnSort.k === k ? (clnSort.dir > 0 ? ' ▲' : ' ▼') : ''));
     b.type = 'button';
     th.setAttribute('aria-sort', clnSort.k === k ? (clnSort.dir > 0 ? 'ascending' : 'descending') : 'none');
-    b.onclick = () => { clnSort = { k, dir: clnSort.k === k ? -clnSort.dir : (num ? -1 : 1) }; clnTable(); };
+    b.onclick = () => { clnSort = { k, dir: clnSort.k === k ? -clnSort.dir : (num ? -1 : 1) }; clnTable(); sortFocus('an-lth'); };
     th.append(b);
     return th;
   }));
@@ -1326,9 +1346,16 @@ function clnUnused(s) {
   td.textContent = `${s.server}: never used (${fmtN(n)}): ` + (open || n <= shown ? s.unused.join(', ') : s.unused.slice(0, shown).join(', ') + ' …');
   if (s.partial) td.textContent += ' (first page only)';
   if (n > shown) {
-    td.style.cursor = 'pointer';
-    td.title = open ? 'Click to collapse' : 'Click to show all';
-    td.onclick = () => { if (open) clnOpen.delete(s.server); else clnOpen.add(s.server); clnTable(); };
+    // A real button, so the keyboard can expand the list too; focus follows it through the rebuild.
+    const b = el('button', 'btn more', open ? 'Show fewer' : `Show all ${fmtN(n)}`);
+    b.type = 'button'; b.dataset.server = s.server; b.setAttribute('aria-expanded', open);
+    b.onclick = () => {
+      if (open) clnOpen.delete(s.server); else clnOpen.add(s.server);
+      clnTable();
+      const nb = [...$('an-lrows').querySelectorAll('button.more')].find(x => x.dataset.server === s.server);
+      if (nb) nb.focus();
+    };
+    td.append(b);
   }
   return tr;
 }
@@ -1456,7 +1483,7 @@ function cmpTable() {
     b.type = 'button';
     if (perday && (k === 'cb' || k === 'ca' || k === 'chg')) th.title = 'per day';
     th.setAttribute('aria-sort', cmpSort.k === k ? (cmpSort.dir > 0 ? 'ascending' : 'descending') : 'none');
-    b.onclick = () => { cmpSort = { k, dir: cmpSort.k === k ? -cmpSort.dir : (num ? -1 : 1) }; cmpTable(); };
+    b.onclick = () => { cmpSort = { k, dir: cmpSort.k === k ? -cmpSort.dir : (num ? -1 : 1) }; cmpTable(); sortFocus('an-cth'); };
     th.append(b);
     return th;
   }));
@@ -1478,11 +1505,10 @@ function cmpTable() {
     td('r num').textContent = cmpPair(errOf(r.b), errOf(r.a), v => v.toFixed(1) + ' %');
     td('r num').textContent = cmpPair(r.b && r.b.p50Ms, r.a && r.a.p50Ms, fmtMs);
     const a = td('r num');
-    if (r.method !== 'tools/call') { a.textContent = dash; a.title = 'tools/call only'; } // not "≈ 0 → ≈ 0"
-    else {
-      a.textContent = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, fmtTok);
-      a.title = cmpPair(r.b && r.b.avgBytes, r.a && r.a.avgBytes, fmtKB);
-    }
+    // An average of 0 means no response was sized (other methods, or calls that all ended without one): a dash, never "≈ 0".
+    const ab = r.b && r.b.avgBytes || undefined, aa = r.a && r.a.avgBytes || undefined;
+    if (r.method !== 'tools/call' || (!ab && !aa)) { a.textContent = dash; a.title = r.method !== 'tools/call' ? 'tools/call only' : 'no response sized'; }
+    else { a.textContent = cmpPair(ab, aa, fmtTok); a.title = cmpPair(ab, aa, fmtKB); }
     return tr;
   }));
 }
@@ -1562,7 +1588,7 @@ function anHead() {
     const th = el('th', num ? 'r' : ''), b = el('button', '', label + (anSort.k === k ? (anSort.dir > 0 ? ' ▲' : ' ▼') : ''));
     b.type = 'button';
     th.setAttribute('aria-sort', anSort.k === k ? (anSort.dir > 0 ? 'ascending' : 'descending') : 'none');
-    b.onclick = () => { anSort = { k, dir: anSort.k === k ? -anSort.dir : (num ? -1 : 1) }; anTable(); };
+    b.onclick = () => { anSort = { k, dir: anSort.k === k ? -anSort.dir : (num ? -1 : 1) }; anTable(); sortFocus('an-th'); };
     th.append(b);
     return th;
   }));
@@ -1577,6 +1603,7 @@ function anTable() {
   $('an-empty').hidden = rows.length > 0;
   $('an-rows').replaceChildren(...rows.map(t => {
     const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    tr.dataset.k = toolKey(t);
     td().textContent = t.server;
     const c = td(), b = el('button', t.name ? '' : 'method', t.name || t.method);
     b.type = 'button';
@@ -1592,15 +1619,19 @@ function anTable() {
     td('r num').textContent = fmtMs(t.p90Ms);
     const a = td('r num'), m = td('r num');
     // Sizes count tools/call only: other methods (tools/list, prompts/get…) get a dash, not "≈ 0".
-    if (t.method !== 'tools/call') { a.textContent = m.textContent = '–'; a.title = m.title = 'tools/call only'; }
+    a.textContent = m.textContent = '–'; // replaced below when a response was sized
+    if (t.method !== 'tools/call') a.title = m.title = 'tools/call only';
     if (t.avgBytes) { a.textContent = fmtTok(t.avgBytes); a.title = fmtKB(t.avgBytes); }
     if (t.maxBytes) { m.textContent = fmtTok(t.maxBytes); m.title = fmtKB(t.maxBytes); }
     td('r num').textContent = fmtN(t.replayed);
-    const open = () => { anTool = { server: t.server, method: t.method, name: t.name || '' }; anLoad(); };
+    const open = () => { anTool = { server: t.server, method: t.method, name: t.name || '' }; anFocusDetail = true; anLoad(); };
     tr.onclick = open;
     b.onclick = ev => { ev.stopPropagation(); open(); };
     return tr;
   }));
+  // Back from a tool detail: the rebuilt table dropped the focused button. Not when the user has moved on meanwhile.
+  const k = anRefocus; anRefocus = null;
+  if (k && (document.activeElement === document.body || $('an-tools').contains(document.activeElement))) focusTool(k);
 }
 
 function anOverview(d) {
@@ -1625,6 +1656,8 @@ function anDetail(d) {
   set($('an-dsum'), `${fmtN(t.calls)} calls · ${rate(t).toFixed(1)} % errors · usual ${fmtMs(d.p50Ms)} · slowest 10 % ${fmtMs(d.p90Ms)} · size delivered ${fmtTok(t.bytes)}`);
   $('an-dsum').title = SIZE_TIP;
   $('an-dheavy-n').hidden = anTool.method === 'tools/call';
+  // Opened from the tools table: its row button is now hidden, so focus the detail's title.
+  if (anFocusDetail) { anFocusDetail = false; $('an-dtitle').focus(); }
   $('an-dchart').replaceChildren(anChart(d));
   const errs = d.errors || [];
   $('an-derr-e').hidden = errs.length > 0;
