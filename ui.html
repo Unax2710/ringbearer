@@ -149,6 +149,37 @@
   select.in { padding:4px 8px; }
   #cx-doc { color:var(--accent); }
 
+  /* Tabs and Analysis */
+  #tabs { display:flex; gap:4px; padding:8px 32px 0; background:var(--surface); border-bottom:1px solid var(--line); }
+  #tabs button { padding:8px 16px; margin-bottom:-1px; border:0; border-bottom:2px solid transparent; background:none; color:var(--muted); cursor:pointer; }
+  #tabs button[aria-selected=true] { color:var(--text); font-weight:600; border-bottom-color:var(--accent); }
+  .an-ctl { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-bottom:16px; }
+  .an-ctl label { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+  .an-ctl select { width:auto; }
+  .an-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; margin-bottom:16px; }
+  .an-card { padding:16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .an-card dt { font-size:12px; color:var(--muted); }
+  .an-card dd { margin:0; font-size:16px; font-weight:600; }
+  .an-card dd small { margin-left:8px; font-size:12px; font-weight:400; color:var(--muted); }
+  .an-card .spark { margin-top:8px; }
+  .an-box { padding:16px; margin-bottom:16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .an-box h3 { margin:0 0 8px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .an-box table td { width:auto; text-align:left; padding:4px 16px 4px 0; }
+  .an-box th { padding:4px 16px 4px 0; font-size:12px; font-weight:600; text-align:left; color:var(--muted); border-bottom:1px solid var(--line); white-space:nowrap; }
+  .an-box th button { padding:0; border:0; background:none; font:inherit; color:inherit; cursor:pointer; }
+  .an-box th.r, .an-box td.r { text-align:right; }
+  #an-tools tbody tr { cursor:pointer; }
+  #an-tools tbody tr:hover { background:var(--sunken); }
+  #an-tools td button { padding:0; border:0; background:none; font-weight:600; text-align:left; cursor:pointer; }
+  .an-chart { width:100%; height:auto; display:block; }
+  .an-chart text { font-size:11px; fill:var(--muted); }
+  .an-chart .c { fill:var(--accent); } .an-chart .e { fill:var(--err); }
+  .an-chart .ev { stroke:var(--warn); stroke-width:2; }
+  .an-chart .hit { fill:transparent; }
+  .an-chart .ax { stroke:var(--line); }
+  .an-line { margin:8px 0 0; font-size:13px; color:var(--muted); }
+
+  @media (max-width:640px) { #tabs { padding-left:16px; padding-right:16px; } }
   @media (max-width:640px) { header, main, #banner { padding-left:16px; padding-right:16px; } }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
@@ -175,7 +206,11 @@
   </div>
 </header>
 <div id="banner" role="alert" hidden></div>
-<main>
+<div id="tabs" role="tablist">
+  <button type="button" role="tab" id="tab-s" aria-controls="tab-servers" aria-selected="true">Servers</button>
+  <button type="button" role="tab" id="tab-a" aria-controls="tab-analysis" aria-selected="false" tabindex="-1">Analysis</button>
+</div>
+<main id="tab-servers" role="tabpanel" aria-labelledby="tab-s">
   <div id="grid"></div>
   <div class="empty" id="empty" hidden>
     <h2>No server configured</h2>
@@ -193,6 +228,31 @@
     <div class="act-wrap"><table id="act"><thead><tr><th>Time</th><th>Client</th><th>Server</th><th>Call</th><th class="r">Duration</th><th class="r">Tokens</th><th>Status</th></tr></thead><tbody id="act-rows"></tbody></table></div>
     <p class="hint" id="act-empty">No calls yet. Requests from every client show up here as they happen (arguments and results are never recorded).</p>
   </section>
+</main>
+<main id="tab-analysis" role="tabpanel" aria-labelledby="tab-a" hidden>
+  <div class="an-ctl">
+    <label>Period <select class="in" id="an-period"><option value="24h">24 hours</option><option value="7d" selected>7 days</option><option value="30d">30 days</option><option value="45d">45 days</option></select></label>
+    <label>Client <select class="in" id="an-client"><option value="">All</option></select></label>
+    <button class="btn" id="an-refresh" type="button">Refresh</button>
+  </div>
+  <p class="ferr" id="an-err" role="alert"></p>
+  <p class="hint" id="an-notes"></p>
+  <div id="an-over">
+    <dl class="an-cards" id="an-cards"></dl>
+    <div class="an-box"><h3>Calls and errors</h3><div id="an-chart"></div><p class="an-line" id="an-servers"></p></div>
+    <div class="an-box"><h3>Tools</h3>
+      <table id="an-tools"><thead><tr id="an-th"></tr></thead><tbody id="an-rows"></tbody></table>
+      <p class="hint" id="an-empty" hidden>No calls in this period.</p></div>
+  </div>
+  <div id="an-det" hidden>
+    <div class="an-ctl"><button class="btn" id="an-back" type="button">Back</button><b id="an-dtitle"></b></div>
+    <p class="an-line" id="an-dsum"></p>
+    <div class="an-box"><h3>Calls and errors</h3><div id="an-dchart"></div></div>
+    <div class="an-box"><h3>Why it fails</h3><table><tbody id="an-derr"></tbody></table><p class="hint" id="an-derr-e" hidden>No errors.</p></div>
+    <div class="an-box"><h3>Who calls it</h3><ul id="an-dcli" style="margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px 24px"></ul></div>
+    <div class="an-box"><h3>Repeated calls</h3><p class="hint" id="an-ddup"></p></div>
+    <div class="an-box"><h3>Heaviest responses</h3><table><thead><tr><th>Time</th><th>Client</th><th class="r">Tokens</th><th class="r">Duration</th></tr></thead><tbody id="an-dheavy"></tbody></table></div>
+  </div>
 </main>
 <p class="sr" id="live" aria-live="polite"></p>
 
@@ -926,6 +986,221 @@ $('f-env-add').onclick = () => envRow().querySelector('input').focus();
 $('p-edit').onclick = () => edit(selected);
 $('p-remove').onclick = () => askRemove(selected);
 $('tokbtn').onclick = () => askToken(true);
+// ---- Analysis ----
+// Loaded on tab open, filter change and Refresh only: never from poll(), it reads the day files on disk.
+// Names, error texts and event details come from MCP servers and clients: textContent / title / SVG <title> only.
+const SVGNS = 'http://www.w3.org/2000/svg';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const sv = (tag, attrs, title) => {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (title) { const t = document.createElementNS(SVGNS, 'title'); t.textContent = title; e.append(t); }
+  return e;
+};
+const fmtMs = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+const fmtTok = b => '≈ ' + Math.round(b / 4).toLocaleString('en-US');
+const fmtN = n => n.toLocaleString('en-US');
+const rate = t => t.requests ? 100 * t.errors / t.requests : 0;
+let anSeq = 0, anData = null, anTool = null, anSort = { k: 'calls', dir: -1 };
+
+function anShow(tab) {
+  const a = tab === 'a';
+  $('tab-servers').hidden = a; $('tab-analysis').hidden = !a;
+  for (const [id, on] of [['tab-s', !a], ['tab-a', a]]) { $(id).setAttribute('aria-selected', on); $(id).tabIndex = on ? 0 : -1; }
+  if (a) anLoad();
+}
+$('tab-s').onclick = () => anShow('s');
+$('tab-a').onclick = () => anShow('a');
+$('tabs').onkeydown = e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const to = document.activeElement === $('tab-s') ? 'a' : 's';
+  anShow(to); $('tab-' + to).focus();
+};
+
+function anParams(extra) {
+  return new URLSearchParams({ period: $('an-period').value, client: $('an-client').value, ...extra }).toString();
+}
+async function anFetch(url) {
+  const r = await api(url, { signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text()).trim().slice(0, 200)}`);
+  return r.json();
+}
+// A newer request supersedes an older one still in flight.
+async function anLoad() {
+  const seq = ++anSeq;
+  set($('an-err'), '');
+  try {
+    if (anTool) {
+      const d = await anFetch('/admin/analysis/tool?' + anParams({ server: anTool.server, method: anTool.method, name: anTool.name }));
+      if (seq === anSeq) anDetail(d);
+    } else {
+      const d = await anFetch('/admin/analysis?' + anParams({}));
+      if (seq === anSeq) anOverview(d);
+    }
+  } catch (e) { if (seq === anSeq) set($('an-err'), 'Analysis failed: ' + e.message); }
+}
+$('an-period').onchange = $('an-client').onchange = $('an-refresh').onclick = anLoad;
+$('an-back').onclick = () => { anTool = null; $('an-det').hidden = true; $('an-over').hidden = false; anLoad(); };
+
+function anNotes(d, hasFirst) {
+  const n = [];
+  if (hasFirst && d.first && new Date(d.first) > new Date(d.from)) n.push(`History starts ${new Date(d.first).toLocaleString()}.`);
+  if (d.truncated) n.push('Too many calls to read: the oldest days are left out.');
+  set($('an-notes'), n.join(' '));
+}
+
+// One bar pair per bucket (calls, errors in front); events are vertical lines placed by time.
+function anChart(d) {
+  const W = 720, H = 170, L = 40, R = 8, T = 10, B = 22, ph = H - T - B, n = d.buckets.length;
+  const svg = sv('svg', { class: 'an-chart', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Calls and errors per ' + d.bucket });
+  if (!n) return svg;
+  const slot = (W - L - R) / n, bw = Math.max(1, slot * 0.7), max = Math.max(1, ...d.buckets.map(b => b.calls));
+  const bms = d.bucket === 'hour' ? 3600e3 : 86400e3, t0 = new Date(d.buckets[0].start).getTime();
+  const y = v => T + ph - v / max * ph, step = Math.ceil(n / 12);
+  svg.append(sv('line', { class: 'ax', x1: L, x2: W - R, y1: T + ph, y2: T + ph }));
+  const top = sv('text', { x: L - 4, y: T + 8, 'text-anchor': 'end' }); top.textContent = fmtN(max); svg.append(top);
+  d.buckets.forEach((b, i) => {
+    const s = new Date(b.start), x = L + i * slot, lbl = d.bucket === 'hour' ? `${s.getHours()}h` : s.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const g = sv('g', {}, `${lbl}: ${fmtN(b.calls)} calls, ${fmtN(b.errors)} errors`);
+    g.append(sv('rect', { class: 'hit', x, y: T, width: slot, height: ph }));
+    g.append(sv('rect', { class: 'c', x: x + (slot - bw) / 2, y: y(b.calls), width: bw, height: T + ph - y(b.calls) }));
+    if (b.errors) g.append(sv('rect', { class: 'e', x: x + (slot - bw) / 2, y: y(b.errors), width: bw, height: T + ph - y(b.errors) }));
+    svg.append(g);
+    if (i % step === 0) { const t = sv('text', { x: x + slot / 2, y: H - 6, 'text-anchor': 'middle' }); t.textContent = lbl; svg.append(t); }
+  });
+  for (const ev of d.events || []) {
+    const x = L + (new Date(ev.time).getTime() - t0) / bms * slot;
+    if (!(x >= L && x <= W - R)) continue;
+    const tip = [new Date(ev.time).toLocaleString(), ev.server, ev.event, ev.detail].filter(Boolean).join(' · ');
+    svg.append(sv('line', { class: 'ev', x1: x, x2: x, y1: T, y2: T + ph }, tip));
+  }
+  return svg;
+}
+
+function anSpark(values) {
+  const svg = sv('svg', { class: 'spark', viewBox: '0 0 100 24', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+  if (values.length < 2) return svg;
+  const max = Math.max(1, ...values), x = i => (i / (values.length - 1) * 100).toFixed(1), y = v => (23 - v / max * 21).toFixed(1);
+  svg.append(sv('path', { class: 'l', d: 'M' + values.map((v, i) => `${x(i)},${y(v)}`).join(' L') }));
+  return svg;
+}
+
+const signed = (n, unit) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + unit;
+const pct = (cur, prev) => signed(Math.round(100 * (cur - prev) / prev), ' %');
+function anCards(d) {
+  const t = d.totals, p = d.prev, b = d.buckets;
+  const defs = [
+    ['Calls', fmtN(t.calls), p && p.calls ? pct(t.calls, p.calls) : '', null, b.map(x => x.calls)],
+    ['Errors', `${rate(t).toFixed(1)} %`, p && p.requests ? signed(Math.round(rate(t) - rate(p)), ' pts') : '', `${fmtN(t.errors)} errors out of ${fmtN(t.requests)} requests`, b.map(x => x.requests ? x.errors / x.requests : 0)],
+    ['Tokens', fmtTok(t.bytes), p && p.bytes ? pct(t.bytes, p.bytes) : '', `${(t.bytes / 1024).toFixed(1)} KB`, b.map(x => x.bytes)],
+    ['Replays', fmtN(t.replayed), p && p.replayed ? pct(t.replayed, p.replayed) : '', null, b.map(x => x.replayed)],
+  ];
+  $('an-cards').replaceChildren(...defs.map(([name, val, delta, tip, series]) => {
+    const c = el('div', 'an-card'), dd = el('dd', 'num', val);
+    if (tip) dd.title = tip;
+    if (delta) dd.append(el('small', '', delta + ' vs previous'));
+    c.append(el('dt', '', name), dd, anSpark(series));
+    return c;
+  }));
+}
+
+const anCols = [
+  ['server', 'Server', t => t.server, 0], ['tool', 'Tool', t => t.name || t.method, 0],
+  ['calls', 'Calls', t => t.calls, 1], ['err', 'Errors %', t => t.requests ? 100 * t.errors / t.requests : -1, 1],
+  ['p50', 'Usual (p50)', t => t.p50Ms, 1], ['p90', 'Slowest 10 % (p90)', t => t.p90Ms, 1],
+  ['avg', 'Avg tokens', t => t.avgBytes, 1], ['max', 'Max tokens', t => t.maxBytes, 1], ['rep', 'Replays', t => t.replayed, 1],
+];
+function anHead() {
+  $('an-th').replaceChildren(...anCols.map(([k, label, , num]) => {
+    const th = el('th', num ? 'r' : ''), b = el('button', '', label + (anSort.k === k ? (anSort.dir > 0 ? ' ▲' : ' ▼') : ''));
+    b.type = 'button';
+    th.setAttribute('aria-sort', anSort.k === k ? (anSort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    b.onclick = () => { anSort = { k, dir: anSort.k === k ? -anSort.dir : (num ? -1 : 1) }; anTable(); };
+    th.append(b);
+    return th;
+  }));
+}
+function anTable() {
+  anHead();
+  const col = anCols.find(c => c[0] === anSort.k)[2], rows = [...anData.tools];
+  rows.sort((a, b) => {
+    const x = col(a), y = col(b);
+    return anSort.dir * (typeof x === 'string' ? x.localeCompare(y) : x - y);
+  });
+  $('an-empty').hidden = rows.length > 0;
+  $('an-rows').replaceChildren(...rows.map(t => {
+    const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    td().textContent = t.server;
+    const c = td(), b = el('button', t.name ? '' : 'method', t.name || t.method);
+    b.type = 'button';
+    if (t.name) c.title = t.method;
+    c.append(b);
+    td('r num').textContent = fmtN(t.calls);
+    const e = td('r num');
+    if (t.requests) {
+      e.textContent = (100 * t.errors / t.requests).toFixed(1) + ' %';
+      if (t.errors) { e.title = `${fmtN(t.errors)} errors`; e.classList.add('bad'); }
+    } else e.textContent = '–';
+    td('r num').textContent = fmtMs(t.p50Ms);
+    td('r num').textContent = fmtMs(t.p90Ms);
+    const a = td('r num'), m = td('r num');
+    if (t.avgBytes) { a.textContent = fmtTok(t.avgBytes); a.title = `${(t.avgBytes / 1024).toFixed(1)} KB`; }
+    if (t.maxBytes) { m.textContent = fmtTok(t.maxBytes); m.title = `${(t.maxBytes / 1024).toFixed(1)} KB`; }
+    td('r num').textContent = fmtN(t.replayed);
+    const open = () => { anTool = { server: t.server, method: t.method, name: t.name || '' }; anLoad(); };
+    tr.onclick = open;
+    b.onclick = ev => { ev.stopPropagation(); open(); };
+    return tr;
+  }));
+}
+
+function anOverview(d) {
+  anData = d;
+  $('an-det').hidden = true; $('an-over').hidden = false;
+  // The selected client stays offered when the period has no call of it: the figures shown are still filtered on it.
+  const cl = d.clients || [], sc = $('an-client').value;
+  options($('an-client'), sc && !cl.includes(sc) ? [...cl, sc].sort() : cl, clientName);
+  anNotes(d, true);
+  anCards(d);
+  $('an-chart').replaceChildren(anChart(d));
+  const all = d.servers.reduce((a, s) => a + s.calls, 0);
+  set($('an-servers'), all ? 'Servers: ' + d.servers.map(s => `${s.server} ${Math.round(100 * s.calls / all)} %`).join(' · ') : '');
+  anTable();
+}
+
+function anDetail(d) {
+  $('an-over').hidden = true; $('an-det').hidden = false;
+  anNotes(d, false);
+  set($('an-dtitle'), `${anTool.server} · ${anTool.name || anTool.method}`);
+  const t = d.totals;
+  set($('an-dsum'), `${fmtN(t.calls)} calls · ${rate(t).toFixed(1)} % errors · usual ${fmtMs(d.p50Ms)} · slowest 10 % ${fmtMs(d.p90Ms)} · ${fmtTok(t.bytes)} tokens`);
+  $('an-dchart').replaceChildren(anChart(d));
+  const errs = d.errors || [];
+  $('an-derr-e').hidden = errs.length > 0;
+  $('an-derr').replaceChildren(...errs.map(e => {
+    const tr = el('tr'), a = tr.appendChild(el('td', 'call', e.text || '(no message)'));
+    a.style.wordBreak = 'break-word';
+    tr.appendChild(el('td', 'r num', fmtN(e.count)));
+    return tr;
+  }));
+  const cl = d.clients || [], all = cl.reduce((a, c) => a + c.calls, 0);
+  $('an-dcli').replaceChildren(...cl.map(c => {
+    const li = el('li'), s = el('span', 'num', ` ${all ? Math.round(100 * c.calls / all) : 0} %`);
+    li.append(badge(c.client), s);
+    return li;
+  }));
+  const u = d.duplicates;
+  set($('an-ddup'), u && u.repeated ? `${u.repeated} repeated calls, ${u.groups} argument sets, up to ${u.top} times` : 'No repeated calls.');
+  $('an-dheavy').replaceChildren(...(d.heaviest || []).map(h => {
+    const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    td().textContent = new Date(h.time).toLocaleString();
+    td().append(badge(h.client));
+    const k = td('r num'); k.textContent = fmtTok(h.bytes); k.title = `${(h.bytes / 1024).toFixed(1)} KB`;
+    td('r num').textContent = fmtMs(h.ms);
+    return tr;
+  }));
+}
+
 poll();
 setInterval(loadLog, 3000);
 </script>

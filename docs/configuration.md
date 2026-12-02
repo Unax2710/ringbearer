@@ -123,6 +123,50 @@ Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 
 **With a token**, the page loads without it (it contains no data) and asks for it: press **Enter token** and paste it. It is kept in that browser tab only (`sessionStorage`). A link ending in `#token=<token>` also works and is removed from the address bar right away, but the token may still end up in your browser or shell history, so pasting it is the better habit.
 
+## Analysis
+
+The dashboard's **Analysis** tab reads the calls history (the day files above) and shows how the servers are used. It has three views:
+
+- **Overview**: four counters (Calls, Errors as a share of requests, Tokens, Replays) with the change against the previous period of the same length, and a chart per hour (24 h) or per day (7 d, 30 d, 45 d) with calls and errors. Vertical markers show `relay start`, `crash`, `restart` and `config` events. A line gives each server's share of the calls.
+- **Tools table**: one row per server, method and tool, with calls, error rate, the usual time, the slowest 10 % time, average and maximum tokens, and replays. Click a header to sort.
+- **Tool detail** (click a row): chart per bucket, the error messages grouped by text ("Why it fails"), who calls it per client, repeated calls, and the 5 heaviest responses.
+
+Pick the period (24 h, 7 d, 30 d, 45 d) and a client at the top. Data loads when you open the tab, change a filter or press **Refresh**, never with the 2 s refresh of the Servers tab.
+
+### Endpoints
+
+Both answer JSON and, like the other `/admin` endpoints, need the token when the relay has one.
+
+| Endpoint | Parameters |
+|---|---|
+| `GET /admin/analysis` | `period` (`24h`, `7d`, `30d` or `45d`, required), `client` (optional, exact name) |
+| `GET /admin/analysis/tool` | the same, plus `server` and `method` (required) and `name` (may be empty, for methods with no name such as `tools/list`) |
+
+An invalid period or a missing `server` or `method` answers 400 with a text. The overview returns `period`, `bucket` (`hour` or `day`), `from`, `to`, `first` (time of the oldest call read, left out when there is none), `truncated`, `clients` (all clients seen in the period, before the client filter), `totals`, `prev` (left out when the previous period has no call, or when the oldest day file is dated after the previous period's start: a partly deleted period would show a false rise; with the default 45 days of history, always for `30d` and `45d`), `buckets`, `events`, `servers` and `tools`. The tool detail returns `period`, `bucket`, `from`, `to`, `truncated`, `totals`, `buckets`, `events`, `errors` (`text`, `count`), `duplicates` (`repeated`, `groups`, `top`), `clients`, `heaviest` and `p50Ms`, `p90Ms`.
+
+### What is counted
+
+| Figure | Rule |
+|---|---|
+| Period | `24h` is the last 24 hours, in 24 hourly buckets. `7d`, `30d` and `45d` are that many calendar days in local time, today included, in daily buckets. The previous period is the same length just before. |
+| Placement | A call is placed by its start time (`time`), not by the day file it was written in. A call started at 23:59 counts that day. |
+| Calls | Every call line except `replayed` ones. |
+| Replays | The number of `replayed` lines. |
+| Requests | Calls without `initialize` and `notifications/*`. This is the base of the error rate. |
+| Errors | Status `error` or `tool error`. `cancelled` is not an error. |
+| Tokens | About bytes / 4 of the counted responses. |
+| Usual time | The median (50th percentile) duration, without `cancelled` calls. |
+| Slowest 10 % | The 90th percentile duration, without `cancelled` calls. |
+| Duplicates | For one tool, calls with the same `argsHash`. `repeated` is the calls minus the distinct hashes, `groups` the hashes seen at least twice, `top` the most calls with one hash. |
+| Error messages | Grouped by exact text, the 20 most frequent. A call with no message is shown as "(no message)". |
+| Markers | `relay start`, `crash`, `restart` and `config` events (200 at most). The client filter does not apply to them. |
+
+### Cost
+
+Nothing is computed during an MCP call. The relay reads the day files only when the tab asks, in the dashboard's own request, and closes each file right after reading it. Finished days are kept in memory and read again only if their file changed. The current day is read every time. Files removed by the purge or by **Clear history** leave the memory too.
+
+The analysis keeps at most 2 million call lines. Past that, the oldest days are skipped; `truncated` is `true` when a skipped day falls in the period or the previous one, and the tab says so. When the history starts after the start of the period, the tab shows the date it starts.
+
 ## Saving RAM
 
 ### Idle servers
