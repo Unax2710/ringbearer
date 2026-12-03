@@ -206,6 +206,7 @@
   .spark { width:100%; height:34px; display:block; }
   .spark .l { fill:none; stroke:url(#rb-line) var(--accent); stroke-width:1.8; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
   .spark .a { fill:url(#rb-area) var(--accent-soft); }
+  .spark.empty .l { stroke:var(--line2); stroke-dasharray:4 4; }
   .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
   .menu { position:relative; }
   .menu summary { list-style:none; }
@@ -306,7 +307,9 @@
   .an-card .spark { margin-top:8px; height:28px; }
   .an-box { padding:18px; margin-bottom:16px; overflow-x:auto; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); }
   .an-box h3 { margin:0 0 12px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
-  .an-box table td { width:auto; text-align:left; padding:8px 16px 8px 0; }
+  .an-box table td { width:auto; text-align:left; padding:8px 12px 8px 0; }
+  /* Long column names wrap on two lines: the tools tables fit in the page. */
+  #an-th th, #an-cth th, #an-lth th { white-space:normal; vertical-align:bottom; padding-right:12px; }
   .an-box th { padding:6px 16px 6px 0; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; text-align:left; color:var(--muted); border-bottom:1px solid var(--line); white-space:nowrap; }
   .an-box th button { padding:0; border:0; background:none; font:inherit; color:inherit; text-transform:inherit; letter-spacing:inherit; cursor:pointer; }
   .an-box th button:hover { color:var(--accent); }
@@ -375,7 +378,7 @@
   #cl-seg { margin-bottom:12px; }
   .cl-srv { margin-bottom:10px; }
   .snipbox { position:relative; margin:6px 0 10px; }
-  .snipbox .snip { min-height:70px; padding-right:84px; }
+  .snipbox .snip { min-height:70px; padding-right:112px; white-space:pre; word-break:normal; overflow:auto; }
   .snipbox .btn { position:absolute; top:10px; right:10px; }
   .cl-foot { margin-top:10px; }
   #cl-doc, .setrow a { color:var(--accent); }
@@ -579,7 +582,6 @@
   </div>
   <div id="an-cmp" hidden>
     <div class="an-ctl">
-      <button class="btn" id="an-cback" type="button" data-i18n="back"></button>
       <label><span data-i18n="cmp.bf"></span> <input type="date" class="in" id="an-bf"></label>
       <label><span data-i18n="cmp.to"></span> <input type="date" class="in" id="an-bt"></label>
       <label><span data-i18n="cmp.af"></span> <input type="date" class="in" id="an-af"></label>
@@ -593,7 +595,6 @@
       <p class="hint" id="an-cempty" data-i18n="cmp.empty" hidden></p></div>
   </div>
   <div id="an-cln" hidden>
-    <div class="an-ctl"><button class="btn" id="an-lback" type="button" data-i18n="back"></button></div>
     <p class="hint" id="an-lnotes"></p>
     <div class="an-box"><h3 data-i18n="an.seg.cln"></h3>
       <table><thead><tr id="an-lth"></tr></thead><tbody id="an-lrows"></tbody></table>
@@ -611,7 +612,6 @@
   </div>
   <div id="an-errs" hidden>
     <div class="an-ctl">
-      <button class="btn" id="an-eback" type="button" data-i18n="back"></button>
       <label><span data-i18n="err.within"></span> <select class="in" id="an-within"><option value="10">10 s</option><option value="30">30 s</option><option value="60" selected>1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
     </div>
     <p class="hint" id="an-enotes"></p>
@@ -843,7 +843,7 @@ const I18N = {
     'empty.title': 'No server configured', 'empty.text': 'Add an entry to the mcpServers section of the relay config (relay.json by default). It is picked up within a few seconds, or press Reload config.', 'empty.add': ' Or press Add server.',
     'act.clients': 'Filter by client', 'act.allClients': 'All clients', 'act.allServers': 'All servers', 'act.errorsOnly': 'Errors only', 'act.pause': 'Pause',
     'act.paused': 'Activity paused', 'act.resumed': 'Activity resumed', 'act.clear': 'Clear history', 'act.sumLabel': 'Calls per client since the relay started',
-    'act.sum': 'calls: {c} · errors: {e} · {p}', 'act.clearConfirm': 'Delete the calls history on disk? The calls shown here and the day files in the logs folder are removed. This cannot be undone.', 'act.clearFailed': 'Clear history failed: {e}',
+    'act.sum': 'calls: {c} · errors: {e} · {p} of the calls', 'act.clearConfirm': 'Delete the calls history on disk? The calls shown here and the day files in the logs folder are removed. This cannot be undone.', 'act.clearFailed': 'Clear history failed: {e}',
     'an.views': 'Analysis views', 'an.seg.over': 'Overview', 'an.seg.cmp': 'Compare', 'an.seg.cln': 'Cleanup', 'an.seg.err': 'Errors', 'an.refresh': 'Refresh', 'an.failed': 'Analysis failed: {e}',
     'an.k.calls': 'Calls', 'an.k.errors': 'Errors', 'an.k.call': 'Size delivered · tools/call', 'an.k.list': 'Size delivered · tools/list', 'an.k.unused': 'Never-used tools', 'an.k.unusedOf': 'of {m} exposed', 'an.k.replays': 'Replays',
     'an.slow': 'Slowest tools (p90)', 'an.fail': 'Failing tools', 'an.noFail': 'No failing tool in this period.', 'an.errN': '{n} err',
@@ -954,7 +954,7 @@ const I18N = {
     'empty.title': 'Aucun serveur configuré', 'empty.text': 'Ajoutez une entrée dans la section mcpServers de la config du relais (relay.json par défaut). Elle est prise en compte en quelques secondes, ou appuyez sur Recharger la config.', 'empty.add': ' Ou appuyez sur Ajouter un serveur.',
     'act.clients': 'Filtrer par client', 'act.allClients': 'Tous les clients', 'act.allServers': 'Tous les serveurs', 'act.errorsOnly': 'Erreurs seulement', 'act.pause': 'Pause',
     'act.paused': 'Activité en pause', 'act.resumed': 'Activité reprise', 'act.clear': 'Effacer l’historique', 'act.sumLabel': 'Appels par client depuis le démarrage du relais',
-    'act.sum': 'appels : {c} · erreurs : {e} · {p}', 'act.clearConfirm': 'Supprimer l’historique des appels sur disque ? Les appels affichés ici et les fichiers du jour du dossier des journaux sont effacés. C’est irréversible.', 'act.clearFailed': 'Échec de l’effacement de l’historique : {e}',
+    'act.sum': 'appels : {c} · erreurs : {e} · {p} des appels', 'act.clearConfirm': 'Supprimer l’historique des appels sur disque ? Les appels affichés ici et les fichiers du jour du dossier des journaux sont effacés. C’est irréversible.', 'act.clearFailed': 'Échec de l’effacement de l’historique : {e}',
     'an.views': 'Vues de l’analyse', 'an.seg.over': 'Vue d’ensemble', 'an.seg.cmp': 'Comparer', 'an.seg.cln': 'Nettoyage', 'an.seg.err': 'Erreurs', 'an.refresh': 'Actualiser', 'an.failed': 'Échec de l’analyse : {e}',
     'an.k.calls': 'Appels', 'an.k.errors': 'Erreurs', 'an.k.call': 'Taille livrée · tools/call', 'an.k.list': 'Taille livrée · tools/list', 'an.k.unused': 'Outils jamais utilisés', 'an.k.unusedOf': 'sur {m} exposés', 'an.k.replays': 'Rejeux',
     'an.slow': 'Outils les plus lents (p90)', 'an.fail': 'Outils en échec', 'an.noFail': 'Aucun outil en échec sur la période.', 'an.errN': '{n} err.',
@@ -1065,7 +1065,7 @@ const I18N = {
     'empty.title': 'Kein Server konfiguriert', 'empty.text': 'Fügen Sie einen Eintrag im Abschnitt mcpServers der Relay-Konfiguration hinzu (standardmäßig relay.json). Er wird in wenigen Sekunden übernommen, oder drücken Sie „Konfiguration neu laden“.', 'empty.add': ' Oder drücken Sie „Server hinzufügen“.',
     'act.clients': 'Nach Client filtern', 'act.allClients': 'Alle Clients', 'act.allServers': 'Alle Server', 'act.errorsOnly': 'Nur Fehler', 'act.pause': 'Pause',
     'act.paused': 'Aktivität angehalten', 'act.resumed': 'Aktivität fortgesetzt', 'act.clear': 'Verlauf löschen', 'act.sumLabel': 'Aufrufe pro Client seit dem Start des Relays',
-    'act.sum': 'Aufrufe: {c} · Fehler: {e} · {p}', 'act.clearConfirm': 'Den Aufrufverlauf auf der Festplatte löschen? Die hier gezeigten Aufrufe und die Tagesdateien im Protokollordner werden entfernt. Das lässt sich nicht rückgängig machen.', 'act.clearFailed': 'Löschen des Verlaufs fehlgeschlagen: {e}',
+    'act.sum': 'Aufrufe: {c} · Fehler: {e} · {p} der Aufrufe', 'act.clearConfirm': 'Den Aufrufverlauf auf der Festplatte löschen? Die hier gezeigten Aufrufe und die Tagesdateien im Protokollordner werden entfernt. Das lässt sich nicht rückgängig machen.', 'act.clearFailed': 'Löschen des Verlaufs fehlgeschlagen: {e}',
     'an.views': 'Analyseansichten', 'an.seg.over': 'Übersicht', 'an.seg.cmp': 'Vergleich', 'an.seg.cln': 'Aufräumen', 'an.seg.err': 'Fehler', 'an.refresh': 'Aktualisieren', 'an.failed': 'Analyse fehlgeschlagen: {e}',
     'an.k.calls': 'Aufrufe', 'an.k.errors': 'Fehler', 'an.k.call': 'Gelieferte Größe · tools/call', 'an.k.list': 'Gelieferte Größe · tools/list', 'an.k.unused': 'Nie genutzte Tools', 'an.k.unusedOf': 'von {m} angebotenen', 'an.k.replays': 'Wiederholungen',
     'an.slow': 'Langsamste Tools (p90)', 'an.fail': 'Fehlschlagende Tools', 'an.noFail': 'Kein fehlschlagendes Tool im Zeitraum.', 'an.errN': '{n} Fehler',
@@ -1176,7 +1176,7 @@ const I18N = {
     'empty.title': 'Ningún servidor configurado', 'empty.text': 'Añada una entrada en la sección mcpServers de la configuración del relay (relay.json por defecto). Se aplica en unos segundos, o pulse Recargar configuración.', 'empty.add': ' O pulse Añadir servidor.',
     'act.clients': 'Filtrar por cliente', 'act.allClients': 'Todos los clientes', 'act.allServers': 'Todos los servidores', 'act.errorsOnly': 'Solo errores', 'act.pause': 'Pausa',
     'act.paused': 'Actividad en pausa', 'act.resumed': 'Actividad reanudada', 'act.clear': 'Borrar historial', 'act.sumLabel': 'Llamadas por cliente desde que arrancó el relay',
-    'act.sum': 'llamadas: {c} · errores: {e} · {p}', 'act.clearConfirm': '¿Borrar el historial de llamadas del disco? Se eliminan las llamadas mostradas aquí y los archivos diarios de la carpeta de registros. No se puede deshacer.', 'act.clearFailed': 'No se pudo borrar el historial: {e}',
+    'act.sum': 'llamadas: {c} · errores: {e} · {p} de las llamadas', 'act.clearConfirm': '¿Borrar el historial de llamadas del disco? Se eliminan las llamadas mostradas aquí y los archivos diarios de la carpeta de registros. No se puede deshacer.', 'act.clearFailed': 'No se pudo borrar el historial: {e}',
     'an.views': 'Vistas del análisis', 'an.seg.over': 'Resumen', 'an.seg.cmp': 'Comparar', 'an.seg.cln': 'Limpieza', 'an.seg.err': 'Errores', 'an.refresh': 'Actualizar', 'an.failed': 'El análisis falló: {e}',
     'an.k.calls': 'Llamadas', 'an.k.errors': 'Errores', 'an.k.call': 'Tamaño entregado · tools/call', 'an.k.list': 'Tamaño entregado · tools/list', 'an.k.unused': 'Herramientas nunca usadas', 'an.k.unusedOf': 'de {m} expuestas', 'an.k.replays': 'Repeticiones',
     'an.slow': 'Herramientas más lentas (p90)', 'an.fail': 'Herramientas con fallos', 'an.noFail': 'Ninguna herramienta falló en el periodo.', 'an.errN': '{n} err.',
@@ -1299,7 +1299,9 @@ function spark(svg, values, floor) {
     line += `M${p} `;
     area += `M${x(r[0])},24 L${p} L${x(r.at(-1))},24 Z `;
   }
-  svg.querySelector('.l').setAttribute('d', line);
+  // No sample with a pid yet (asleep, stopped): a dashed baseline keeps the card's layout.
+  svg.classList.toggle('empty', !line);
+  svg.querySelector('.l').setAttribute('d', line || 'M0,23 L100,23');
   svg.querySelector('.a').setAttribute('d', area);
 }
 
@@ -2103,17 +2105,13 @@ $('an-compare').onclick = () => {
   if (!$('an-af').value) { $('an-bf').value = daysAgo(13); $('an-bt').value = daysAgo(7); $('an-af').value = daysAgo(6); $('an-at').value = daysAgo(0); }
   anLoad();
 };
-// Back (Compare, Cleanup, Errors): the overview again, focus on the segment that opened the view.
-$('an-cback').onclick = () => { anView('an-overview'); $('an-compare').focus(); anLoad(); };
 $('an-cgo').onclick = anLoad;
 
 // ---- Cleanup ----
 $('an-cleanup').onclick = () => { anView('an-cleanup'); anLoad(); };
-$('an-lback').onclick = () => { anView('an-overview'); $('an-cleanup').focus(); anLoad(); };
 
 // ---- Errors: failed calls grouped by tool and normalized message, and repeated attempts. For reading only. ----
 $('an-errors').onclick = () => { anView('an-errors'); anLoad(); };
-$('an-eback').onclick = () => { anView('an-overview'); $('an-errors').focus(); anLoad(); };
 $('an-within').onchange = anLoad;
 // unknown: no message was kept for these calls (older history, or a message over 64 KB): a gap, never "no error".
 // unknown: no message was kept for these calls (older history, or a message over 64 KB): a gap, never "no error".
@@ -2435,7 +2433,7 @@ let unusedOpen = false;
 function anUnused(cln) {
   const box = $('an-unused'), all = [];
   for (const s of cln ? cln.servers.filter(x => x.listed) : []) for (const u of s.unused) all.push([u, s.server]);
-  const shown = unusedOpen ? all : all.slice(0, 10), tags = shown.map(([u, s]) => { const g = el('span', 'tag mono', u); g.title = s; return g; });
+  const shown = unusedOpen ? all : all.slice(0, 10), tags = shown.map(([u, s]) => el('span', 'tag mono', `${s} · ${u}`)); // a tool name alone could be another server's
   if (all.length > 10) {
     const b = el('button', 'tag more', unusedOpen ? t('an.less') : t('an.more', { n: fmtN(all.length - 10) }));
     b.type = 'button'; b.setAttribute('aria-expanded', unusedOpen);
