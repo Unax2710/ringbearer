@@ -13,7 +13,7 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ### Changed
 
-- Dashboard **Servers**: filters by state, an Add server card, and server cards with Restart (Wake for a sleeping server, Start for a stopped one), Stop, Logs and a menu for Edit and Remove; uptime, CPU, idle timeout, restarts and requests in flight moved to the details panel. **Activity** has client chips, Errors only and Pause. **Analysis** uses segments for its period and for Overview, Compare, Cleanup and Errors, and its overview adds the never-used tools, the slowest tools (p90) and the failing tools. The Add / Edit form is a side drawer.
+- Dashboard **Servers**: filters by state, an Add server card, and server cards with Restart (Wake for a sleeping server, Start for a stopped one), Stop, Logs and a menu for Edit and Remove; uptime, CPU, idle timeout, restarts and requests in flight moved to the details panel. **Activity** has client chips, Errors only and Pause. **Analysis** uses segments for its period and for Overview, Compare, Cleanup and Errors, and its overview adds the never-used tools, the slowest tools (p90) and the failing tools; replays are a column of the tools table, no longer a card. The Add / Edit form is a side drawer.
 
 ## [0.9.0] - 2026-12-02
 

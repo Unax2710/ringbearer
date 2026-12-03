@@ -425,6 +425,7 @@
     .view > h1, .vh { font-size:22px; }
     .vhead { flex-wrap:wrap; }
     .hb { grid-template-columns:minmax(60px, 110px) 1fr auto; }
+    .tbl td, .tbl td.call { white-space:nowrap; word-break:normal; }
     .p-head, .p-body, .d-body, .d-foot { padding-left:16px; padding-right:16px; }
   }
   @media (forced-colors: active) {
@@ -2361,13 +2362,14 @@ function anNotes(d, hasFirst) {
 }
 
 // One bar pair per bucket (calls, errors in front); events are vertical lines placed by time.
-function anChart(d) {
-  const W = 720, H = 170, L = 40, R = 8, T = 10, B = 22, ph = H - T - B, n = d.buckets.length;
+function anChart(d, box) {
+  // Drawn at its box's width, one SVG unit per CSS pixel: the labels keep their size.
+  const W = Math.max(320, box.clientWidth || 720), H = 200, L = 40, R = 8, T = 10, B = 22, ph = H - T - B, n = d.buckets.length;
   const svg = sv('svg', { class: 'an-chart', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t(d.bucket === 'hour' ? 'an.chartHour' : 'an.chartDay') });
   if (!n) return svg;
   const slot = (W - L - R) / n, bw = Math.max(1, slot * 0.7), max = Math.max(1, ...d.buckets.map(b => b.calls));
   const bms = d.bucket === 'hour' ? 3600e3 : 86400e3, t0 = new Date(d.buckets[0].start).getTime();
-  const y = v => T + ph - v / max * ph, step = Math.ceil(n / 12);
+  const y = v => T + ph - v / max * ph, step = Math.ceil(n / Math.max(3, Math.floor((W - L) / 70)));
   const lf = new Intl.DateTimeFormat(lang, d.bucket === 'hour' ? { hour: 'numeric' } : { month: 'short', day: 'numeric' });
   svg.append(sv('line', { class: 'ax', x1: L, x2: W - R, y1: T + ph, y2: T + ph }));
   const top = sv('text', { x: L - 4, y: T + 8, 'text-anchor': 'end' }); top.textContent = fmtN(max); svg.append(top);
@@ -2413,7 +2415,6 @@ function anCards(d, cln) {
   const listed = cln ? cln.servers.filter(s => s.listed) : [];
   const unused = listed.reduce((a, s) => a + s.unused.length, 0), exposed = listed.reduce((a, s) => a + s.tools, 0);
   cards.push(card(t('an.k.unused'), listed.length ? fmtN(unused) : '–', listed.length ? t('an.k.unusedOf', { m: fmtN(exposed) }) : t('an.noList')));
-  cards.push(card(t('an.k.replays'), fmtN(tt.replayed), p ? ch(tt.replayed, p.replayed) : null, false));
   $('an-cards').replaceChildren(...cards);
 }
 
@@ -2503,7 +2504,7 @@ function anOverview(d, cln) {
   hbars($('an-slow'), tools.filter(x => x.method === 'tools/call').sort((a, b) => b.p90Ms - a.p90Ms).slice(0, 5).map(x => [tn2(x), x.p90Ms, fmtMs(x.p90Ms), tip(x)]), false, t('kpi.noCall'));
   hbars($('an-fail'), tools.filter(x => x.errors).sort((a, b) => b.errors - a.errors).slice(0, 5).map(x => [tn2(x), x.errors, t('an.errN', { n: fmtN(x.errors) }), tip(x)]), true, t('an.noFail'));
   anUnused(cln);
-  $('an-chart').replaceChildren(anChart(d));
+  $('an-chart').replaceChildren(anChart(d, $('an-chart')));
   const all = d.servers.reduce((a, s) => a + s.calls, 0);
   set($('an-servers'), all ? t('an.servers', { list: d.servers.map(s => `${s.server} ${pctf.format(s.calls / all)}`).join(' · ') }) : '');
   anTable();
@@ -2519,7 +2520,7 @@ function anDetail(d) {
   $('an-dheavy-n').hidden = anTool.method === 'tools/call';
   // Opened from the tools table: its row button is now hidden, so focus the detail's title.
   if (anFocusDetail) { anFocusDetail = false; $('an-dtitle').focus(); }
-  $('an-dchart').replaceChildren(anChart(d));
+  $('an-dchart').replaceChildren(anChart(d, $('an-dchart')));
   const errs = d.errors || [];
   $('an-derr-e').hidden = errs.length > 0;
   $('an-derr').replaceChildren(...errs.map(e => {
@@ -2785,6 +2786,7 @@ new ResizeObserver(() => { const w = $('ov-chart').clientWidth; if (w && Math.ab
 i18n(document);
 $('lang').value = $('st-lang').value = lang;
 applyTheme(); segSync(); anSegSync(); anView('an-overview');
+options($('an-client'), [], clientName, t('act.allClients'));
 route();
 poll();
 setInterval(() => { loadLog(); logLoad(); }, 3000);
