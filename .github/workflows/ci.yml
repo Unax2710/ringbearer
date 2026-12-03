@@ -155,6 +155,8 @@ jobs:
           }
           for l in fr de; do for th in light dark; do shot overview $th $l overview; done; done
           shot overview light en overview
+          # The whole Overview (server cards and live calls are below the fold at 1000 px).
+          chrome --window-size=1400,2000 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-full.png" "$BASE/?lang=fr#overview"
           shot connect light en connect
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-360.png" "$BASE/?lang=fr#overview"
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-de-360.png" "$BASE/?lang=de#overview"

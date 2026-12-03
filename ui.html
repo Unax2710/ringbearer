@@ -106,7 +106,7 @@
   .dot.off { background:var(--idle); box-shadow:none; }
   .dot.live { animation:pulse 1.8s infinite; }
   @keyframes pulse { 50% { box-shadow:0 0 0 6px transparent; } }
-  .lang { width:auto; }
+  .in.lang { width:auto; }
 
   .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 14px; font-size:13px; font-weight:500; text-decoration:none; color:var(--text); border:1px solid var(--line2); border-radius:10px; background:var(--surface); cursor:pointer; transition:border-color .15s, color .15s, background-color .15s, box-shadow .15s; }
   .btn:hover:not([aria-disabled=true]) { border-color:var(--accent); color:var(--accent); }
@@ -146,7 +146,7 @@
 
   /* Overview */
   .kpis { grid-template-columns:repeat(5, minmax(0, 1fr)); margin-bottom:14px; }
-  .kpi h3 { margin-bottom:6px; overflow-wrap:anywhere; }
+  .kpi h3 { margin-bottom:6px; hyphens:auto; overflow-wrap:break-word; }
   .kpi .v { margin-top:2px; font-size:30px; font-weight:650; letter-spacing:-.03em; overflow-wrap:anywhere; }
   .kpi .v small { font-size:14px; font-weight:500; letter-spacing:0; color:var(--muted); }
   .kpi .d { margin-top:2px; font-size:12px; color:var(--muted); }
@@ -350,7 +350,7 @@
     .app { display:block; }
     .side { position:static; height:auto; overflow:visible; flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:12px 16px; border-right:0; border-bottom:1px solid var(--line); }
     .brand { padding:0 4px; }
-    #nav { order:3; flex:1 0 100%; flex-direction:row; overflow-x:auto; padding-bottom:2px; }
+    #nav { order:3; flex:1 0 100%; flex-direction:row; overflow-x:auto; padding-bottom:2px; scrollbar-width:thin; }
     #nav a { padding:7px 10px; }
     #nav a[aria-current=page] { box-shadow:inset 0 -2px 0 var(--accent); }
     .side-foot { margin:0 0 0 auto; padding:6px 10px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
@@ -365,6 +365,8 @@
     .search { flex-basis:100%; max-width:none; }
     .search kbd { display:none; }
     .kpi .v { font-size:24px; }
+    .card { padding:14px; }
+    .card h3 { font-size:11.5px; letter-spacing:.03em; }
     .save .big { font-size:34px; }
     .view > h1 { font-size:22px; }
     .views { margin-left:0; }
@@ -699,7 +701,7 @@ const I18N = {
     'foot.meter': "The relay's share of the RAM used by the relay and its running servers ({v} in all)",
     'search.label': 'Search servers, tools and clients', 'search.ph': 'Search a server, a tool, a client…', 'search.none': 'No match', 'search.results': 'Search results',
     'search.server': 'Server', 'search.tool': 'Tool', 'search.client': 'Client',
-    'health': '{n} of {m} servers healthy', 'health.none': 'No servers yet',
+    'health': 'Healthy servers: {n} of {m}', 'health.none': 'No servers yet',
     'theme.btn': 'Theme: {v}. Press to change', 'theme.light': 'light', 'theme.dark': 'dark', 'theme.system': 'system', 'lang.label': 'Language',
     'add': 'Add server', 'token.btn': 'Enter token',
     'banner.denied': 'Access token required: press Enter token', 'banner.down': 'Relay unreachable, retrying automatically', 'banner.since': ' · showing data from {t}',
@@ -724,7 +726,7 @@ const I18N = {
     'card.sessions': 'Sessions', 'card.calls': 'Calls', 'card.errors': 'Errors', 'card.ram': 'RAM',
     'card.restart': 'Restart', 'card.wake': 'Wake', 'card.start': 'Start', 'card.stop': 'Stop', 'card.logs': 'Logs', 'card.more': 'More actions for {name}',
     'card.edit': 'Edit', 'card.remove': 'Remove', 'card.pid': 'pid {n}', 'card.waiting': 'waiting for first client', 'card.exit': 'exit {e}',
-    'card.idle': 'sleeps after {d} idle', 'card.up': 'up {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} restarts', 'card.flight': '{n} in flight',
+    'card.idle': 'sleeps after {d} idle', 'card.up': 'up {d}', 'card.cpu': 'CPU {n}', 'card.restarts': 'restarts: {n}', 'card.flight': '{n} in flight',
     'confirm.stop': 'Stop {name}? Connected clients lose this server until it is started again.', 'err.act': '{a} {name} failed: {e}',
     'srv.title': 'Servers', 'srv.sub': 'One copy per server, shared by every session.', 'srv.reload': 'Reload config',
     'act.title': 'Activity', 'act.sub': 'Who calls what, as it happens.',
@@ -742,7 +744,7 @@ const I18N = {
     'foot.meter': 'Part du relais dans la RAM du relais et de ses serveurs actifs ({v} en tout)',
     'search.label': 'Rechercher serveurs, outils et clients', 'search.ph': 'Rechercher un serveur, un outil, un client…', 'search.none': 'Aucun résultat', 'search.results': 'Résultats de la recherche',
     'search.server': 'Serveur', 'search.tool': 'Outil', 'search.client': 'Client',
-    'health': '{n} serveurs sur {m} en bonne santé', 'health.none': 'Aucun serveur pour l’instant',
+    'health': 'Serveurs en bonne santé : {n} sur {m}', 'health.none': 'Aucun serveur pour l’instant',
     'theme.btn': 'Thème : {v}. Appuyer pour changer', 'theme.light': 'clair', 'theme.dark': 'sombre', 'theme.system': 'système', 'lang.label': 'Langue',
     'add': 'Ajouter un serveur', 'token.btn': 'Saisir le jeton',
     'banner.denied': 'Jeton d’accès requis : appuyez sur Saisir le jeton', 'banner.down': 'Relais injoignable, nouvelle tentative automatique', 'banner.since': ' · données de {t}',
@@ -767,7 +769,7 @@ const I18N = {
     'card.sessions': 'Sessions', 'card.calls': 'Appels', 'card.errors': 'Erreurs', 'card.ram': 'RAM',
     'card.restart': 'Redémarrer', 'card.wake': 'Réveiller', 'card.start': 'Démarrer', 'card.stop': 'Arrêter', 'card.logs': 'Logs', 'card.more': 'Autres actions pour {name}',
     'card.edit': 'Modifier', 'card.remove': 'Supprimer', 'card.pid': 'pid {n}', 'card.waiting': 'en attente du premier client', 'card.exit': 'sortie {e}',
-    'card.idle': 'veille après {d} d’inactivité', 'card.up': 'actif depuis {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} redémarrages', 'card.flight': '{n} en cours',
+    'card.idle': 'veille après {d} d’inactivité', 'card.up': 'actif depuis {d}', 'card.cpu': 'CPU {n}', 'card.restarts': 'redémarrages : {n}', 'card.flight': '{n} en cours',
     'confirm.stop': 'Arrêter {name} ? Les clients connectés perdent ce serveur jusqu’à son redémarrage.', 'err.act': '{a} {name} a échoué : {e}',
     'srv.title': 'Serveurs', 'srv.sub': 'Une seule copie par serveur, partagée par toutes les sessions.', 'srv.reload': 'Recharger la config',
     'act.title': 'Activité', 'act.sub': 'Qui appelle quoi, en temps réel.',
@@ -785,7 +787,7 @@ const I18N = {
     'foot.meter': 'Anteil des Relays am RAM von Relay und laufenden Servern ({v} insgesamt)',
     'search.label': 'Server, Tools und Clients suchen', 'search.ph': 'Server, Tool oder Client suchen…', 'search.none': 'Keine Treffer', 'search.results': 'Suchergebnisse',
     'search.server': 'Server', 'search.tool': 'Tool', 'search.client': 'Client',
-    'health': '{n} von {m} Servern fehlerfrei', 'health.none': 'Noch keine Server',
+    'health': 'Fehlerfreie Server: {n} von {m}', 'health.none': 'Noch keine Server',
     'theme.btn': 'Design: {v}. Zum Ändern drücken', 'theme.light': 'hell', 'theme.dark': 'dunkel', 'theme.system': 'System', 'lang.label': 'Sprache',
     'add': 'Server hinzufügen', 'token.btn': 'Token eingeben',
     'banner.denied': 'Zugriffstoken erforderlich: „Token eingeben“ drücken', 'banner.down': 'Relay nicht erreichbar, neuer Versuch läuft automatisch', 'banner.since': ' · Daten von {t}',
@@ -810,7 +812,7 @@ const I18N = {
     'card.sessions': 'Sitzungen', 'card.calls': 'Aufrufe', 'card.errors': 'Fehler', 'card.ram': 'RAM',
     'card.restart': 'Neu starten', 'card.wake': 'Aufwecken', 'card.start': 'Starten', 'card.stop': 'Stoppen', 'card.logs': 'Logs', 'card.more': 'Weitere Aktionen für {name}',
     'card.edit': 'Bearbeiten', 'card.remove': 'Entfernen', 'card.pid': 'PID {n}', 'card.waiting': 'wartet auf den ersten Client', 'card.exit': 'Exit {e}',
-    'card.idle': 'ruht nach {d} Leerlauf', 'card.up': 'läuft seit {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} Neustarts', 'card.flight': '{n} laufend',
+    'card.idle': 'ruht nach {d} Leerlauf', 'card.up': 'läuft seit {d}', 'card.cpu': 'CPU {n}', 'card.restarts': 'Neustarts: {n}', 'card.flight': '{n} laufend',
     'confirm.stop': '{name} stoppen? Verbundene Clients verlieren diesen Server, bis er wieder gestartet wird.', 'err.act': '{a} {name} fehlgeschlagen: {e}',
     'srv.title': 'Server', 'srv.sub': 'Eine Kopie pro Server, geteilt von allen Sitzungen.', 'srv.reload': 'Konfiguration neu laden',
     'act.title': 'Aktivität', 'act.sub': 'Wer was aufruft, in Echtzeit.',
@@ -828,7 +830,7 @@ const I18N = {
     'foot.meter': 'Parte del relay en la RAM del relay y de sus servidores activos ({v} en total)',
     'search.label': 'Buscar servidores, herramientas y clientes', 'search.ph': 'Buscar un servidor, una herramienta, un cliente…', 'search.none': 'Sin resultados', 'search.results': 'Resultados de la búsqueda',
     'search.server': 'Servidor', 'search.tool': 'Herramienta', 'search.client': 'Cliente',
-    'health': '{n} de {m} servidores en buen estado', 'health.none': 'Aún no hay servidores',
+    'health': 'Servidores en buen estado: {n} de {m}', 'health.none': 'Aún no hay servidores',
     'theme.btn': 'Tema: {v}. Pulse para cambiar', 'theme.light': 'claro', 'theme.dark': 'oscuro', 'theme.system': 'sistema', 'lang.label': 'Idioma',
     'add': 'Añadir servidor', 'token.btn': 'Introducir token',
     'banner.denied': 'Se requiere un token de acceso: pulse Introducir token', 'banner.down': 'Relay inaccesible, reintentando automáticamente', 'banner.since': ' · datos de {t}',
@@ -853,7 +855,7 @@ const I18N = {
     'card.sessions': 'Sesiones', 'card.calls': 'Llamadas', 'card.errors': 'Errores', 'card.ram': 'RAM',
     'card.restart': 'Reiniciar', 'card.wake': 'Despertar', 'card.start': 'Iniciar', 'card.stop': 'Detener', 'card.logs': 'Logs', 'card.more': 'Más acciones para {name}',
     'card.edit': 'Editar', 'card.remove': 'Eliminar', 'card.pid': 'pid {n}', 'card.waiting': 'esperando al primer cliente', 'card.exit': 'salida {e}',
-    'card.idle': 'reposo tras {d} inactivo', 'card.up': 'activo desde hace {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} reinicios', 'card.flight': '{n} en curso',
+    'card.idle': 'reposo tras {d} inactivo', 'card.up': 'activo desde hace {d}', 'card.cpu': 'CPU {n}', 'card.restarts': 'reinicios: {n}', 'card.flight': '{n} en curso',
     'confirm.stop': '¿Detener {name}? Los clientes conectados pierden este servidor hasta que se vuelva a iniciar.', 'err.act': '{a} {name} falló: {e}',
     'srv.title': 'Servidores', 'srv.sub': 'Una sola copia por servidor, compartida por todas las sesiones.', 'srv.reload': 'Recargar configuración',
     'act.title': 'Actividad', 'act.sub': 'Quién llama a qué, en tiempo real.',
@@ -908,9 +910,9 @@ const stName = m => t('st.' + m) || m;
 const stale = () => document.body.classList.contains('stale');
 
 function spark(svg, values, floor) {
-  const off = HIST - values.length; // right-aligned: newest sample at the right edge
+  // The samples since the page opened (up to the last 5 minutes) span the whole width, newest at the right edge.
   const max = Math.max(floor, ...values.filter(v => v != null));
-  const x = i => ((i + off) / (HIST - 1) * 100).toFixed(1), y = v => (23 - v / max * 21).toFixed(1);
+  const x = i => (i / Math.max(values.length - 1, 1) * 100).toFixed(1), y = v => (23 - v / max * 21).toFixed(1);
   // One segment per run of samples with a pid: no line drawn across a stop or crash.
   const runs = [];
   values.forEach((v, i) => { if (v == null) return; if (i === 0 || values[i - 1] == null) runs.push([]); runs.at(-1).push(i); });
@@ -1015,10 +1017,11 @@ function render(data) {
     // Meta line: pid (or why there is none), uptime, CPU, then what needs attention.
     const meta = c.querySelector('.meta');
     const base = s.state === 'waiting' ? t('card.waiting') : mapped === 'crashed' && s.lastExit ? t('card.exit', { e: s.lastExit }) : s.pid ? t('card.pid', { n: s.pid }) : '';
-    set(meta, [base, s.pid && t('card.up', { d: dur(s.uptime) }), s.pid && t('card.cpu', { n: pctf.format(s.cpuPercent / 100) }),
-      s.inFlight && t('card.flight', { n: nf.format(s.inFlight) }), s.restarts && t('card.restarts', { n: nf.format(s.restarts) }),
-      s.idleTimeout && t('card.idle', { d: s.idleTimeout })].filter(Boolean).join(' · '));
-    meta.title = meta.textContent;
+    // Shown: pid (or why there is none) and uptime, then only what needs attention; CPU and the idle timeout in the title.
+    set(meta, [base, s.pid && dur(s.uptime), s.restarts && t('card.restarts', { n: nf.format(s.restarts) }), s.inFlight && t('card.flight', { n: nf.format(s.inFlight) })].filter(Boolean).join(' · ')
+      || (s.idleTimeout ? t('card.idle', { d: s.idleTimeout }) : ''));
+    meta.title = [meta.textContent, s.pid && t('card.up', { d: dur(s.uptime) }), s.pid && t('card.cpu', { n: pctf.format(s.cpuPercent / 100) }),
+      s.idleTimeout && t('card.idle', { d: s.idleTimeout })].filter(Boolean).join(' · ');
     c.classList.toggle('sel', s.name === selected);
     c.querySelector('.name').setAttribute('aria-expanded', s.name === selected);
     const calls = total(s.calls), reqs = requests(s.calls);
@@ -2254,6 +2257,12 @@ function route() {
   if (h === 'connect' && !first) openConnect();
 }
 window.addEventListener('hashchange', route);
+// A card's "⋯" menu closes on a click elsewhere, or on Escape (focus back on its button).
+document.addEventListener('click', e => { for (const m of document.querySelectorAll('details.menu[open]')) if (!m.contains(e.target)) m.open = false; });
+document.addEventListener('keydown', e => {
+  const m = e.key === 'Escape' && document.activeElement && document.activeElement.closest('details.menu[open]');
+  if (m) { e.stopPropagation(); m.open = false; m.querySelector('summary').focus(); }
+}, true);
 
 i18n(document);
 $('lang').value = lang;
