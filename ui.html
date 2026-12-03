@@ -206,7 +206,7 @@
   .spark { width:100%; height:34px; display:block; }
   .spark .l { fill:none; stroke:url(#rb-line) var(--accent); stroke-width:1.8; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
   .spark .a { fill:url(#rb-area) var(--accent-soft); }
-  .spark.empty .l { stroke:var(--line2); stroke-dasharray:4 4; }
+  .spark.nodata .l { stroke:var(--line2); stroke-dasharray:4 4; }
   .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
   .menu { position:relative; }
   .menu summary { list-style:none; }
@@ -377,9 +377,8 @@
   .cli .who b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #cl-seg { margin-bottom:12px; }
   .cl-srv { margin-bottom:10px; }
-  .snipbox { position:relative; margin:6px 0 10px; }
-  .snipbox .snip { min-height:70px; padding-right:112px; white-space:pre; word-break:normal; overflow:auto; }
-  .snipbox .btn { position:absolute; top:10px; right:10px; }
+  .snipbox { display:flex; align-items:flex-start; gap:8px; margin:6px 0 10px; }
+  .snipbox .snip { flex:1; min-width:0; min-height:70px; white-space:pre; word-break:normal; overflow:auto; }
   .cl-foot { margin-top:10px; }
   #cl-doc, .setrow a { color:var(--accent); }
   .logv { height:min(560px, 65vh); overflow:auto; padding:16px; font:12.5px/1.7 var(--mono); white-space:pre-wrap; word-break:break-word; color:var(--term-text); background:var(--term); border:1px solid var(--line); border-radius:var(--radius); }
@@ -1300,7 +1299,7 @@ function spark(svg, values, floor) {
     area += `M${x(r[0])},24 L${p} L${x(r.at(-1))},24 Z `;
   }
   // No sample with a pid yet (asleep, stopped): a dashed baseline keeps the card's layout.
-  svg.classList.toggle('empty', !line);
+  svg.classList.toggle('nodata', !line);
   svg.querySelector('.l').setAttribute('d', line || 'M0,23 L100,23');
   svg.querySelector('.a').setAttribute('d', area);
 }
