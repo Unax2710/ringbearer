@@ -385,6 +385,7 @@
   .logv .lw .tg, .logv .lw .msg { color:#fbbf24; } .logv .le .tg, .logv .le .msg { color:#fb8a98; }
   .setrow { display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid var(--line); }
   .setrow:last-child { border-bottom:0; }
+  .setrow .btn, .setrow select { flex:none; white-space:nowrap; }
   .setrow > div { min-width:0; }
   .setrow small { display:block; margin-top:2px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   .setrow .mono { overflow-wrap:anywhere; }
@@ -431,7 +432,7 @@
   @media (forced-colors: active) {
     input[role=switch] { appearance:auto; }
     input[role=switch]::before { display:none; }
-    #nav a[aria-current=page], .seg button[aria-pressed=true] { border:1px solid Highlight; }
+    #nav a[aria-current=page], .seg button[aria-pressed=true], .f[aria-pressed=true] { border:1px solid Highlight; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition:none !important; animation:none !important; }
@@ -645,7 +646,7 @@
   <div class="row vhead wrap"><div><h1 class="vh" id="h-logs" tabindex="-1" data-i18n="log.title"></h1><p class="sub" data-i18n="log.sub"></p></div><span class="sp"></span>
     <div class="seg" id="lg-seg" role="group" data-i18n-aria-label="log.files"></div></div>
   <div class="filters"><label class="check"><input type="checkbox" role="switch" id="lg-follow" checked> <span data-i18n="log.follow"></span></label><span class="sp"></span><button class="btn sm" id="lg-refresh" type="button" data-i18n="an.refresh"></button></div>
-  <div class="logv mono" id="lg" tabindex="0" role="log"></div>
+  <div class="logv mono" id="lg" tabindex="0" role="log" aria-live="off"></div>
 </section>
 <section class="view" id="v-settings" aria-labelledby="h-settings" hidden>
   <h1 id="h-settings" tabindex="-1" data-i18n="set.title"></h1>
@@ -911,7 +912,7 @@ const I18N = {
     'nav.nServers': '{n} serveurs en marche ou en veille', 'nav.nServers.one': '{n} serveur en marche ou en veille', 'nav.nClients': '{n} clients vus depuis le démarrage du relais', 'nav.nClients.one': '{n} client vu depuis le démarrage du relais',
     'foot.running': 'Relais actif', 'foot.down': 'Relais injoignable', 'foot.mem': 'Relais {mem} · {ver}', 'foot.up': 'actif depuis {d}',
     'foot.meter': 'Part du relais dans la RAM du relais et de ses serveurs actifs ({v} en tout)',
-    'search.label': 'Rechercher serveurs, outils et clients', 'search.ph': 'Rechercher un serveur, un outil, un client…', 'search.none': 'Aucun résultat', 'search.results': 'Résultats de la recherche',
+    'search.label': 'Rechercher serveurs, outils et clients', 'search.ph': 'Rechercher serveur, outil, client…', 'search.none': 'Aucun résultat', 'search.results': 'Résultats de la recherche',
     'search.server': 'Serveur', 'search.tool': 'Outil', 'search.client': 'Client',
     'health': '{n} serveurs sur {m} en bonne santé', 'health.one': '{n} serveur sur {m} en bonne santé', 'health.none': 'Aucun serveur pour l’instant',
     'theme.btn': 'Thème : {v}. Appuyer pour changer', 'theme.light': 'clair', 'theme.dark': 'sombre', 'theme.system': 'système', 'lang.label': 'Langue',

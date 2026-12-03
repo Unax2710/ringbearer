@@ -157,7 +157,7 @@ ringbearer import desktop    # copy Desktop's own stdio servers into relay.json
 ringbearer connect desktop   # point Desktop's entries at the relay
 ```
 
-**Other clients** (Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline and more): the dashboard's **Connect a client** button shows the snippet for each. Details, tokens and the full list: [docs/clients.md](https://github.com/Unax2710/ringbearer/blob/main/docs/clients.md).
+**Other clients** (Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline and more): the dashboard's **Clients** view (and its **More clients** button) shows the snippet for each. Details, tokens and the full list: [docs/clients.md](https://github.com/Unax2710/ringbearer/blob/main/docs/clients.md).
 
 ## Documentation
 

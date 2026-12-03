@@ -51,7 +51,7 @@ Then start Claude Desktop again. The config file is `%APPDATA%\Claude\claude_des
 
 ## Works with
 
-ringbearer speaks plain MCP, so any MCP client can use it. The dashboard's **Connect a client** button shows the exact snippet for each client below, with your real URLs (open `http://127.0.0.1:8802/#connect` to go straight there).
+ringbearer speaks plain MCP, so any MCP client can use it. The dashboard's **Clients** view shows the snippet for Claude Code, Codex, Claude Desktop, Cursor and VS Code, and its **More clients** button the exact snippet for each client below, with your real URLs (open `http://127.0.0.1:8802/#connect` to go straight there).
 
 | Client | Transport | How to connect |
 |---|---|---|

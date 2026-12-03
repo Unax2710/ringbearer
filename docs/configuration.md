@@ -183,7 +183,7 @@ In both answers, `totals`, `prev` (overview only) and each bucket have `calls`, 
 
 ### Cost
 
-Nothing is computed during an MCP call. The relay reads the day files only when the tab asks, in the dashboard's own request, and closes each file right after reading it. Finished days are kept in memory and read again only if their file changed. The current day is read every time. Files removed by the purge or by **Clear history** leave the memory too.
+Nothing is computed during an MCP call. The relay reads the day files only when the dashboard asks, in the dashboard's own request, and closes each file right after reading it. Finished days are kept in memory and read again only if their file changed. The current day is read every time. Files removed by the purge or by **Clear history** leave the memory too.
 
 The analysis keeps at most 2 million call lines. Past that, the oldest days are skipped; `truncated` is `true` when a skipped day falls in the period or the previous one, and the tab says so. When the history starts after the start of the period, the tab shows the date it starts.
 
