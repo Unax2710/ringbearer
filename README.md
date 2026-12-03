@@ -47,7 +47,7 @@ With `idleTimeout`, a server starts on first use and stops after a quiet period.
 <td valign="top">
 
 ### A real dashboard
-State, RAM, CPU, logs and who calls what (per client). Start, stop, restart, add and edit servers. An **Analysis** tab shows 24 hours to 45 days of usage: calls, errors, the size delivered by tool calls and by tool lists, slow and failing tools. It can compare two periods, list the tools never used, or group the failures by tool and message, with the repeated attempts.
+An overview at a glance, then one view each for servers, activity, analysis, clients, logs and settings, in English, French, German or Spanish, light or dark. State, RAM, CPU, logs and who calls what (per client). Start, stop, restart, add and edit servers. The **Analysis** view shows 24 hours to 45 days of usage: calls, errors, the size delivered by tool calls and by tool lists, slow and failing tools. It can compare two periods, list the tools never used, or group the failures by tool and message, with the repeated attempts.
 
 </td>
 </tr>
@@ -67,9 +67,9 @@ No runtime dependencies, for Windows and Linux. It installs as a per-user autost
 
 <br>
 
-<img src="https://raw.githubusercontent.com/Unax2710/ringbearer/main/docs/dashboard.png" alt="ringbearer dashboard: sidebar with the views and relay tools, relay status cards, a server card with sessions, calls, RAM and CPU, and the live activity list per client" width="100%">
+<img src="https://raw.githubusercontent.com/Unax2710/ringbearer/main/docs/dashboard.png" alt="ringbearer dashboard overview: sidebar with the views, cards for servers, sessions, calls, error rate and latency, a chart of calls per hour, the RAM saved, a server card and the live calls" width="100%">
 
-<sub>The dashboard during a CI run: one test server, called by test clients built on the official TypeScript and Python MCP SDKs.</sub>
+<sub>The dashboard during a CI run: two test servers, called by test clients built on the official TypeScript and Python MCP SDKs.</sub>
 
 ## How it works
 
