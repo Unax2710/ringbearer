@@ -152,6 +152,8 @@
   .kpi .d { margin-top:2px; font-size:12px; color:var(--muted); }
   .kpi .cl { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
   .kpi .cl .lbl { flex-basis:100%; }
+  .kc { display:inline-flex; align-items:center; gap:3px; }
+  .kc .num { font-size:11.5px; font-weight:600; color:var(--text); }
   .up { color:var(--ok); } .down { color:var(--err); }
   .hero { grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); margin-bottom:14px; }
   .ch { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
@@ -372,6 +374,7 @@
   .tag.more { cursor:pointer; color:var(--accent); }
   .cli { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); }
   .cli:last-child { border-bottom:0; }
+  .cl-sub { margin:16px 0 2px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
   .cli .av { width:34px; height:34px; border-radius:10px; font-size:13px; }
   .cli .who { min-width:0; }
   .cli .who b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -394,6 +397,8 @@
   .pstats { display:grid; grid-template-columns:repeat(auto-fill, minmax(100px, 1fr)); gap:12px; margin:0; padding:12px; background:var(--sunken); border-radius:12px; }
   .pstats dt { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
   .pstats dd { margin:0; font-weight:600; }
+  .pcpu { grid-column:span 2; }
+  .pcpu .spark { height:24px; margin-top:4px; }
   dialog.drawer { width:min(440px, 100vw); }
   .drawer .d-body { gap:14px; }
   .drawer .ed-sub { margin-top:-6px; font-size:13px; }
@@ -611,7 +616,7 @@
   </div>
   <div id="an-errs" hidden>
     <div class="an-ctl">
-      <label><span data-i18n="err.within"></span> <select class="in" id="an-within"><option value="10">10 s</option><option value="30">30 s</option><option value="60" selected>1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
+      <label><span data-i18n="err.within"></span> <select class="in" id="an-within"></select></label>
     </div>
     <p class="hint" id="an-enotes"></p>
     <dl class="an-cards" id="an-ecards"></dl>
@@ -685,7 +690,7 @@
     </section>
     <section id="p-stats"><dl class="pstats">
       <div><dt data-i18n="p.up"></dt><dd class="num" id="p-up"></dd></div>
-      <div><dt data-i18n="p.cpu"></dt><dd class="num" id="p-cpu"></dd></div>
+      <div class="pcpu"><dt data-i18n="p.cpu"></dt><dd class="num"><span id="p-cpu"></span><svg class="spark" id="p-cpuspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg></dd></div>
       <div><dt data-i18n="p.idle"></dt><dd class="num" id="p-idle"></dd></div>
       <div><dt data-i18n="p.restarts"></dt><dd class="num" id="p-rst"></dd></div>
       <div><dt data-i18n="p.flight"></dt><dd class="num" id="p-fl"></dd></div>
@@ -797,7 +802,7 @@ const I18N = {
   en: {
     'brand.tag': 'One MCP to rule them all', 'nav.label': 'Views',
     'nav.overview': 'Overview', 'nav.servers': 'Servers', 'nav.activity': 'Activity', 'nav.analysis': 'Analysis', 'nav.clients': 'Clients', 'nav.logs': 'Logs', 'nav.settings': 'Settings',
-    'nav.nServers': '{n} servers running or sleeping', 'nav.nServers.one': '{n} server running or sleeping', 'nav.nClients': '{n} clients seen since the relay started', 'nav.nClients.one': '{n} client seen since the relay started',
+    'nav.nServers': '{n} servers running or sleeping', 'nav.nServers.one': '{n} server running or sleeping', 'nav.nClients': '{n} clients with an open session', 'nav.nClients.one': '{n} client with an open session',
     'foot.running': 'Relay running', 'foot.down': 'Relay unreachable', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'up {d}',
     'foot.meter': "The relay's share of the RAM used by the relay and its running servers ({v} in all)",
     'search.label': 'Search servers, tools and clients', 'search.ph': 'Search a server, a tool, a client…', 'search.none': 'No match', 'search.results': 'Search results',
@@ -809,7 +814,7 @@ const I18N = {
     'say.back': 'Relay reachable again', 'say.state': '{name} is {state}',
     'ov.title': 'Overview', 'ov.sub': 'Everything running behind the relay, at a glance.',
     'kpi.servers': 'Servers', 'kpi.sleeping': '{n} sleeping', 'kpi.allRun': 'all running', 'kpi.sessions': 'Sessions',
-    'kpi.clientsTip': 'Clients seen since the relay started', 'kpi.clientsSeen': 'Clients seen:', 'kpi.noClient': 'no client yet',
+    'kpi.clientsTip': 'Clients seen since the relay started', 'kpi.clientsSeen': 'Clients seen, open sessions:', 'kpi.noClient': 'no client yet',
     'kpi.calls': 'Calls {p}', 'kpi.errRate': 'Error rate', 'kpi.errTip': '{e} errors out of {r} requests', 'kpi.lat': 'Latency p90',
     'kpi.latSub': 'tools/call, weighted by calls', 'kpi.latTip': "Each tool's p90 (90 % of its calls are faster), averaged with its number of calls as weight: not a percentile over all calls.",
     'kpi.vsPrev': 'vs previous period', 'kpi.noPrev': 'nothing to compare with', 'kpi.noCall': 'no tool call in this period', 'kpi.pt': 'pt',
@@ -872,7 +877,7 @@ const I18N = {
     'err.newest': 'Showing the newest {n} of {m}.',
     'kind.invalid': 'invalid arguments', 'kind.guard': 'guard refusal', 'kind.timeout': 'timeout', 'kind.cancelled': 'cancelled', 'kind.crash': 'crash', 'kind.other': 'other', 'kind.unknown': 'no message kept',
     'cl.connected': 'Connected', 'cl.none': 'No client yet: connect one with the card on the right.', 'cl.calls': 'calls: {c} · errors: {e}', 'cl.noRecent': 'no recent call',
-    'cl.live': 'active in the last 5 minutes', 'cl.idle': 'no call in the last 5 minutes', 'cl.client': 'Client', 'cl.server': 'Server', 'cl.more': 'More clients…', 'cl.noServer': 'No server configured yet',
+    'cl.live': 'open session', 'cl.idle': 'no open session', 'cl.client': 'Client', 'cl.server': 'Server', 'cl.more': 'More clients…', 'cl.noServer': 'No server configured yet',
     'cx.doc': 'Client documentation', 'cx.l.http': 'Any Streamable HTTP client', 'cx.l.stdio': 'Any stdio client (bridge)', 'cx.l.sse': 'Legacy SSE client',
     'cx.w.claude': 'Terminal', 'cx.w.codex': 'Terminal', 'cx.w.desktop': 'claude_desktop_config.json (Settings, Developer, Edit Config)', 'cx.w.cursor': '~/.cursor/mcp.json',
     'cx.w.vscode': 'mcp.json (command MCP: Open User Configuration)', 'cx.w.windsurf': 'mcp_config.json (Cascade, MCP servers, View raw config)', 'cx.w.gemini': '~/.gemini/settings.json',
@@ -904,11 +909,12 @@ const I18N = {
     'tok.refused': 'The stored token was refused.', 'tok.empty': 'Paste the token first.', 'tok.bad': 'This is not a valid token: it has characters an HTTP header cannot carry.',
     'say.reloaded': 'Config reloaded', 'say.saved': '{name} saved', 'say.removed': '{name} removed', 'say.ro': 'Config editing is disabled on this relay',
     'err.rejected': 'Config rejected: {e}', 'err.reload': 'Reload failed: {e}', 'err.req': 'Request failed: {e}',
+    'an.replaysN': 'replays: {n}', 'cx.cert': '<relay certificate file>', 'cx.tokFile': '<path to the token file>', 'cx.header': 'Header:', 'cl.sessions': '{n} sessions', 'cl.sessions.one': '{n} session', 'cl.recent': 'Seen, no open session', 'cl.noneConnected': 'No client has an open session.',
   },
   fr: {
     'brand.tag': 'Un MCP pour les gouverner tous', 'nav.label': 'Vues',
     'nav.overview': 'Vue d’ensemble', 'nav.servers': 'Serveurs', 'nav.activity': 'Activité', 'nav.analysis': 'Analyse', 'nav.clients': 'Clients', 'nav.logs': 'Journaux', 'nav.settings': 'Configuration',
-    'nav.nServers': '{n} serveurs en marche ou en veille', 'nav.nServers.one': '{n} serveur en marche ou en veille', 'nav.nClients': '{n} clients vus depuis le démarrage du relais', 'nav.nClients.one': '{n} client vu depuis le démarrage du relais',
+    'nav.nServers': '{n} serveurs en marche ou en veille', 'nav.nServers.one': '{n} serveur en marche ou en veille', 'nav.nClients': '{n} clients avec une session ouverte', 'nav.nClients.one': '{n} client avec une session ouverte',
     'foot.running': 'Relais actif', 'foot.down': 'Relais injoignable', 'foot.mem': 'Relais {mem} · {ver}', 'foot.up': 'actif depuis {d}',
     'foot.meter': 'Part du relais dans la RAM du relais et de ses serveurs actifs ({v} en tout)',
     'search.label': 'Rechercher serveurs, outils et clients', 'search.ph': 'Rechercher serveur, outil, client…', 'search.none': 'Aucun résultat', 'search.results': 'Résultats de la recherche',
@@ -920,7 +926,7 @@ const I18N = {
     'say.back': 'Relais de nouveau joignable', 'say.state': '{name} : {state}',
     'ov.title': 'Vue d’ensemble', 'ov.sub': 'Tout ce qui tourne derrière le relais, en un coup d’œil.',
     'kpi.servers': 'Serveurs', 'kpi.sleeping': '{n} en veille', 'kpi.allRun': 'tous en marche', 'kpi.sessions': 'Sessions',
-    'kpi.clientsTip': 'Clients vus depuis le démarrage du relais', 'kpi.clientsSeen': 'Clients vus :', 'kpi.noClient': 'aucun client pour l’instant',
+    'kpi.clientsTip': 'Clients vus depuis le démarrage du relais', 'kpi.clientsSeen': 'Clients vus, sessions ouvertes :', 'kpi.noClient': 'aucun client pour l’instant',
     'kpi.calls': 'Appels {p}', 'kpi.errRate': 'Taux d’erreur', 'kpi.errTip': '{e} erreurs sur {r} requêtes', 'kpi.lat': 'Latence p90',
     'kpi.latSub': 'tools/call, pondérée par les appels', 'kpi.latTip': 'Le p90 de chaque outil (90 % de ses appels sont plus rapides), moyenné avec son nombre d’appels pour poids : ce n’est pas un centile sur l’ensemble des appels.',
     'kpi.vsPrev': 'vs période préc.', 'kpi.noPrev': 'rien à comparer', 'kpi.noCall': 'aucun appel d’outil sur la période', 'kpi.pt': 'pt',
@@ -983,7 +989,7 @@ const I18N = {
     'err.newest': 'Les {n} plus récentes sur {m} sont affichées.',
     'kind.invalid': 'arguments invalides', 'kind.guard': 'refus de la garde', 'kind.timeout': 'délai dépassé', 'kind.cancelled': 'annulé', 'kind.crash': 'plantage', 'kind.other': 'autre', 'kind.unknown': 'aucun message gardé',
     'cl.connected': 'Connectés', 'cl.none': 'Aucun client pour l’instant : connectez-en un avec la carte de droite.', 'cl.calls': 'appels : {c} · erreurs : {e}', 'cl.noRecent': 'pas d’appel récent',
-    'cl.live': 'actif dans les 5 dernières minutes', 'cl.idle': 'aucun appel dans les 5 dernières minutes', 'cl.client': 'Client', 'cl.server': 'Serveur', 'cl.more': 'Autres clients…', 'cl.noServer': 'Aucun serveur configuré pour l’instant',
+    'cl.live': 'session ouverte', 'cl.idle': 'aucune session ouverte', 'cl.client': 'Client', 'cl.server': 'Serveur', 'cl.more': 'Autres clients…', 'cl.noServer': 'Aucun serveur configuré pour l’instant',
     'cx.doc': 'Documentation du client', 'cx.l.http': 'Tout client Streamable HTTP', 'cx.l.stdio': 'Tout client stdio (pont)', 'cx.l.sse': 'Ancien client SSE',
     'cx.w.claude': 'Terminal', 'cx.w.codex': 'Terminal', 'cx.w.desktop': 'claude_desktop_config.json (Settings, Developer, Edit Config)', 'cx.w.cursor': '~/.cursor/mcp.json',
     'cx.w.vscode': 'mcp.json (commande MCP: Open User Configuration)', 'cx.w.windsurf': 'mcp_config.json (Cascade, MCP servers, View raw config)', 'cx.w.gemini': '~/.gemini/settings.json',
@@ -1015,11 +1021,12 @@ const I18N = {
     'tok.refused': 'Le jeton enregistré a été refusé.', 'tok.empty': 'Collez d’abord le jeton.', 'tok.bad': 'Ce jeton n’est pas valide : il contient des caractères qu’un en-tête HTTP ne peut pas porter.',
     'say.reloaded': 'Config rechargée', 'say.saved': '{name} enregistré', 'say.removed': '{name} supprimé', 'say.ro': 'L’édition de la config est désactivée sur ce relais',
     'err.rejected': 'Config refusée : {e}', 'err.reload': 'Échec du rechargement : {e}', 'err.req': 'Échec de la requête : {e}',
+    'an.replaysN': 'rejeux : {n}', 'cx.cert': '<fichier du certificat du relais>', 'cx.tokFile': '<chemin du fichier du jeton>', 'cx.header': 'En-tête :', 'cl.sessions': '{n} sessions', 'cl.sessions.one': '{n} session', 'cl.recent': 'Vus, sans session ouverte', 'cl.noneConnected': 'Aucun client n’a de session ouverte.',
   },
   de: {
     'brand.tag': 'Ein MCP, sie alle zu knechten', 'nav.label': 'Ansichten',
     'nav.overview': 'Übersicht', 'nav.servers': 'Server', 'nav.activity': 'Aktivität', 'nav.analysis': 'Analyse', 'nav.clients': 'Clients', 'nav.logs': 'Protokolle', 'nav.settings': 'Einstellungen',
-    'nav.nServers': '{n} Server laufen oder ruhen', 'nav.nServers.one': '{n} Server läuft oder ruht', 'nav.nClients': '{n} Clients seit dem Start des Relays', 'nav.nClients.one': '{n} Client seit dem Start des Relays',
+    'nav.nServers': '{n} Server laufen oder ruhen', 'nav.nServers.one': '{n} Server läuft oder ruht', 'nav.nClients': '{n} Clients mit offener Sitzung', 'nav.nClients.one': '{n} Client mit offener Sitzung',
     'foot.running': 'Relay läuft', 'foot.down': 'Relay nicht erreichbar', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'läuft seit {d}',
     'foot.meter': 'Anteil des Relays am RAM von Relay und laufenden Servern ({v} insgesamt)',
     'search.label': 'Server, Tools und Clients suchen', 'search.ph': 'Server, Tool oder Client suchen…', 'search.none': 'Keine Treffer', 'search.results': 'Suchergebnisse',
@@ -1031,7 +1038,7 @@ const I18N = {
     'say.back': 'Relay wieder erreichbar', 'say.state': '{name}: {state}',
     'ov.title': 'Übersicht', 'ov.sub': 'Alles, was hinter dem Relay läuft, auf einen Blick.',
     'kpi.servers': 'Server', 'kpi.sleeping': '{n} im Ruhezustand', 'kpi.allRun': 'alle laufen', 'kpi.sessions': 'Sitzungen',
-    'kpi.clientsTip': 'Seit dem Start des Relays gesehene Clients', 'kpi.clientsSeen': 'Gesehene Clients:', 'kpi.noClient': 'noch kein Client',
+    'kpi.clientsTip': 'Seit dem Start des Relays gesehene Clients', 'kpi.clientsSeen': 'Gesehene Clients, offene Sitzungen:', 'kpi.noClient': 'noch kein Client',
     'kpi.calls': 'Aufrufe {p}', 'kpi.errRate': 'Fehlerquote', 'kpi.errTip': '{e} Fehler bei {r} Anfragen', 'kpi.lat': 'Latenz p90',
     'kpi.latSub': 'tools/call, nach Aufrufen gewichtet', 'kpi.latTip': 'Das p90 jedes Tools (90 % seiner Aufrufe sind schneller), mit seiner Zahl von Aufrufen gewichtet gemittelt: kein Perzentil über alle Aufrufe.',
     'kpi.vsPrev': 'ggü. Vorperiode', 'kpi.noPrev': 'kein Vergleich möglich', 'kpi.noCall': 'kein Tool-Aufruf im Zeitraum', 'kpi.pt': 'Pkt.',
@@ -1094,7 +1101,7 @@ const I18N = {
     'err.newest': 'Die neuesten {n} von {m} werden gezeigt.',
     'kind.invalid': 'ungültige Argumente', 'kind.guard': 'vom Schutz abgelehnt', 'kind.timeout': 'Zeitüberschreitung', 'kind.cancelled': 'abgebrochen', 'kind.crash': 'Absturz', 'kind.other': 'sonstige', 'kind.unknown': 'keine Meldung gespeichert',
     'cl.connected': 'Verbunden', 'cl.none': 'Noch kein Client: verbinden Sie einen mit der Karte rechts.', 'cl.calls': 'Aufrufe: {c} · Fehler: {e}', 'cl.noRecent': 'kein neuer Aufruf',
-    'cl.live': 'in den letzten 5 Minuten aktiv', 'cl.idle': 'kein Aufruf in den letzten 5 Minuten', 'cl.client': 'Client', 'cl.server': 'Server', 'cl.more': 'Weitere Clients…', 'cl.noServer': 'Noch kein Server konfiguriert',
+    'cl.live': 'offene Sitzung', 'cl.idle': 'keine offene Sitzung', 'cl.client': 'Client', 'cl.server': 'Server', 'cl.more': 'Weitere Clients…', 'cl.noServer': 'Noch kein Server konfiguriert',
     'cx.doc': 'Client-Dokumentation', 'cx.l.http': 'Beliebiger Streamable-HTTP-Client', 'cx.l.stdio': 'Beliebiger stdio-Client (Bridge)', 'cx.l.sse': 'Alter SSE-Client',
     'cx.w.claude': 'Terminal', 'cx.w.codex': 'Terminal', 'cx.w.desktop': 'claude_desktop_config.json (Settings, Developer, Edit Config)', 'cx.w.cursor': '~/.cursor/mcp.json',
     'cx.w.vscode': 'mcp.json (Befehl MCP: Open User Configuration)', 'cx.w.windsurf': 'mcp_config.json (Cascade, MCP servers, View raw config)', 'cx.w.gemini': '~/.gemini/settings.json',
@@ -1126,11 +1133,12 @@ const I18N = {
     'tok.refused': 'Das gespeicherte Token wurde abgelehnt.', 'tok.empty': 'Zuerst das Token einfügen.', 'tok.bad': 'Kein gültiges Token: es enthält Zeichen, die ein HTTP-Header nicht tragen kann.',
     'say.reloaded': 'Konfiguration neu geladen', 'say.saved': '{name} gespeichert', 'say.removed': '{name} entfernt', 'say.ro': 'Konfigurationsänderungen sind auf diesem Relay deaktiviert',
     'err.rejected': 'Konfiguration abgelehnt: {e}', 'err.reload': 'Neu laden fehlgeschlagen: {e}', 'err.req': 'Anfrage fehlgeschlagen: {e}',
+    'an.replaysN': 'Wiederholungen: {n}', 'cx.cert': '<Zertifikatsdatei des Relays>', 'cx.tokFile': '<Pfad zur Token-Datei>', 'cx.header': 'Header:', 'cl.sessions': '{n} Sitzungen', 'cl.sessions.one': '{n} Sitzung', 'cl.recent': 'Gesehen, ohne offene Sitzung', 'cl.noneConnected': 'Kein Client hat eine offene Sitzung.',
   },
   es: {
     'brand.tag': 'Un MCP para gobernarlos a todos', 'nav.label': 'Vistas',
     'nav.overview': 'Resumen', 'nav.servers': 'Servidores', 'nav.activity': 'Actividad', 'nav.analysis': 'Análisis', 'nav.clients': 'Clientes', 'nav.logs': 'Registros', 'nav.settings': 'Ajustes',
-    'nav.nServers': '{n} servidores en marcha o en reposo', 'nav.nServers.one': '{n} servidor en marcha o en reposo', 'nav.nClients': '{n} clientes vistos desde que arrancó el relay', 'nav.nClients.one': '{n} cliente visto desde que arrancó el relay',
+    'nav.nServers': '{n} servidores en marcha o en reposo', 'nav.nServers.one': '{n} servidor en marcha o en reposo', 'nav.nClients': '{n} clientes con una sesión abierta', 'nav.nClients.one': '{n} cliente con una sesión abierta',
     'foot.running': 'Relay activo', 'foot.down': 'Relay inaccesible', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'activo desde hace {d}',
     'foot.meter': 'Parte del relay en la RAM del relay y de sus servidores activos ({v} en total)',
     'search.label': 'Buscar servidores, herramientas y clientes', 'search.ph': 'Buscar servidor, herramienta, cliente…', 'search.none': 'Sin resultados', 'search.results': 'Resultados de la búsqueda',
@@ -1142,7 +1150,7 @@ const I18N = {
     'say.back': 'Relay accesible de nuevo', 'say.state': '{name}: {state}',
     'ov.title': 'Resumen', 'ov.sub': 'Todo lo que funciona detrás del relay, de un vistazo.',
     'kpi.servers': 'Servidores', 'kpi.sleeping': '{n} en reposo', 'kpi.allRun': 'todos en marcha', 'kpi.sessions': 'Sesiones',
-    'kpi.clientsTip': 'Clientes vistos desde que arrancó el relay', 'kpi.clientsSeen': 'Clientes vistos:', 'kpi.noClient': 'aún no hay clientes',
+    'kpi.clientsTip': 'Clientes vistos desde que arrancó el relay', 'kpi.clientsSeen': 'Clientes vistos, sesiones abiertas:', 'kpi.noClient': 'aún no hay clientes',
     'kpi.calls': 'Llamadas {p}', 'kpi.errRate': 'Tasa de errores', 'kpi.errTip': '{e} errores de {r} solicitudes', 'kpi.lat': 'Latencia p90',
     'kpi.latSub': 'tools/call, ponderada por llamadas', 'kpi.latTip': 'El p90 de cada herramienta (el 90 % de sus llamadas son más rápidas), promediado con su número de llamadas como peso: no es un percentil sobre todas las llamadas.',
     'kpi.vsPrev': 'vs periodo anterior', 'kpi.noPrev': 'nada con qué comparar', 'kpi.noCall': 'ninguna llamada a herramientas en el periodo', 'kpi.pt': 'pt',
@@ -1205,7 +1213,7 @@ const I18N = {
     'err.newest': 'Se muestran los {n} más recientes de {m}.',
     'kind.invalid': 'argumentos no válidos', 'kind.guard': 'rechazo de la protección', 'kind.timeout': 'tiempo agotado', 'kind.cancelled': 'cancelada', 'kind.crash': 'caída', 'kind.other': 'otro', 'kind.unknown': 'ningún mensaje guardado',
     'cl.connected': 'Conectados', 'cl.none': 'Aún no hay clientes: conecte uno con la tarjeta de la derecha.', 'cl.calls': 'llamadas: {c} · errores: {e}', 'cl.noRecent': 'sin llamadas recientes',
-    'cl.live': 'activo en los últimos 5 minutos', 'cl.idle': 'sin llamadas en los últimos 5 minutos', 'cl.client': 'Cliente', 'cl.server': 'Servidor', 'cl.more': 'Más clientes…', 'cl.noServer': 'Aún no hay servidores configurados',
+    'cl.live': 'sesión abierta', 'cl.idle': 'ninguna sesión abierta', 'cl.client': 'Cliente', 'cl.server': 'Servidor', 'cl.more': 'Más clientes…', 'cl.noServer': 'Aún no hay servidores configurados',
     'cx.doc': 'Documentación del cliente', 'cx.l.http': 'Cualquier cliente Streamable HTTP', 'cx.l.stdio': 'Cualquier cliente stdio (puente)', 'cx.l.sse': 'Cliente SSE antiguo',
     'cx.w.claude': 'Terminal', 'cx.w.codex': 'Terminal', 'cx.w.desktop': 'claude_desktop_config.json (Settings, Developer, Edit Config)', 'cx.w.cursor': '~/.cursor/mcp.json',
     'cx.w.vscode': 'mcp.json (comando MCP: Open User Configuration)', 'cx.w.windsurf': 'mcp_config.json (Cascade, MCP servers, View raw config)', 'cx.w.gemini': '~/.gemini/settings.json',
@@ -1237,6 +1245,7 @@ const I18N = {
     'tok.refused': 'El token guardado fue rechazado.', 'tok.empty': 'Pegue primero el token.', 'tok.bad': 'Este token no es válido: tiene caracteres que una cabecera HTTP no puede llevar.',
     'say.reloaded': 'Configuración recargada', 'say.saved': '{name} guardado', 'say.removed': '{name} eliminado', 'say.ro': 'La edición de la configuración está desactivada en este relay',
     'err.rejected': 'Configuración rechazada: {e}', 'err.reload': 'La recarga falló: {e}', 'err.req': 'La solicitud falló: {e}',
+    'an.replaysN': 'repeticiones: {n}', 'cx.cert': '<archivo del certificado del relay>', 'cx.tokFile': '<ruta del archivo del token>', 'cx.header': 'Cabecera:', 'cl.sessions': '{n} sesiones', 'cl.sessions.one': '{n} sesión', 'cl.recent': 'Vistos, sin sesión abierta', 'cl.noneConnected': 'Ningún cliente tiene una sesión abierta.',
   },
 };
 // ?lang=xx wins for this page only (not stored: CI shots use it), then the stored choice, then the browser's, else English.
@@ -1322,6 +1331,8 @@ function makeCard(name) {
   for (const b of c.querySelectorAll('.actions button')) b.onclick = () => {
     const a = b.dataset.a;
     menu.open = false;
+    // Edit and Remove come from the closed menu: their dialog gives the focus back to its visible "⋯" button.
+    if (a === 'edit' || a === 'remove') menu.querySelector('summary').focus();
     if (a === 'logs') { if (selected !== name) open(name); }
     else if (a === 'edit') edit(name);
     else if (a === 'remove') askRemove(name);
@@ -1494,6 +1505,7 @@ function renderPanel() {
   const mapped = mapState(s);
   $('p-state').className = 'pill s-' + mapped; set($('p-state'), stName(mapped));
   set($('p-up'), s.pid ? dur(s.uptime) : '–'); set($('p-cpu'), s.pid ? pctf.format(s.cpuPercent / 100) : '–');
+  spark($('p-cpuspark'), (hist.get(s.name) || { cpu: [] }).cpu, 5); // the last 5 minutes, as the card's RAM line
   set($('p-idle'), s.idleTimeout || t('p.never')); set($('p-rst'), nf.format(s.restarts)); set($('p-fl'), nf.format(s.inFlight));
   const url = `${location.protocol}//${location.host}/servers/${encodeURIComponent(s.name)}/mcp`;
   if ($('url').value !== url) $('url').value = url;
@@ -1810,10 +1822,10 @@ function renderActivity() {
   // Per-client figures: the relay's counters since it started (all servers for the clients list, the selected one for the summary).
   const sum = Object.create(null), allSum = Object.create(null); // keys are client names: no prototype to collide with
   for (const s of servers) for (const [c, v] of Object.entries(s.clients || {})) {
-    for (const m of fs && s.name !== fs ? [allSum] : [allSum, sum]) { const x = m[c] || (m[c] = { calls: 0, errors: 0 }); x.calls += v.calls; x.errors += v.errors; }
+    for (const m of fs && s.name !== fs ? [allSum] : [allSum, sum]) { const x = m[c] || (m[c] = { calls: 0, errors: 0, sessions: 0 }); x.calls += v.calls; x.errors += v.errors; x.sessions += v.sessions || 0; }
   }
   const names = [...new Set([...Object.keys(allSum), ...calls.map(c => c.client)])].sort();
-  renderLive(names);
+  renderLive(names, allSum);
   renderClients(names, allSum);
   options($('act-server'), servers.map(s => s.name), v => v, t('act.allServers'));
   const cf = $('act-cf');
@@ -1863,39 +1875,45 @@ function actRow(c, size) {
   return tr;
 }
 
-// Overview: newest calls, and every client seen as its own badge (names untruncated: the CI looks for them in the DOM).
-function renderLive(names) {
-  const box = $('k-cli');
-  if (box.dataset.v !== names.join('\n')) {
-    box.dataset.v = names.join('\n');
+// Overview: newest calls, and every client seen as its own badge (names untruncated: the CI looks for them in the DOM),
+// followed by its open sessions when it has some.
+function renderLive(names, sums) {
+  const box = $('k-cli'), ses = c => (sums[c] || {}).sessions || 0, key = names.map(c => c + ':' + ses(c)).join('\n');
+  if (box.dataset.v !== key) {
+    box.dataset.v = key;
     box.title = t('kpi.clientsTip');
-    // Sessions per client are not in the API: the names are the clients seen, and the label says so.
-    box.replaceChildren(...names.length ? [el('span', 'lbl', t('kpi.clientsSeen')), ...names.map(c => badge(c))] : [t('kpi.noClient')]);
-    set($('n-clients'), names.length ? nf.format(names.length) : '');
-    $('n-clients').title = tn('nav.nClients', names.length, { n: nf.format(names.length) });
+    box.replaceChildren(...names.length ? [el('span', 'lbl', t('kpi.clientsSeen')), ...names.map(c => {
+      const w = el('span', 'kc'); w.append(badge(c));
+      if (ses(c)) { const n = el('span', 'num', nf.format(ses(c))); n.title = tn('cl.sessions', ses(c), { n: nf.format(ses(c)) }); w.append(n); }
+      return w;
+    })] : [t('kpi.noClient')]);
+    const on = names.filter(ses).length;
+    set($('n-clients'), on ? nf.format(on) : '');
+    $('n-clients').title = tn('nav.nClients', on, { n: nf.format(on) });
   }
   const recent = calls.slice(-8).reverse();
   $('ov-act-e').hidden = recent.length > 0;
   $('ov-act').replaceChildren(...recent.map(c => actRow(c, false)));
 }
 
-// Clients view: one row per client seen, its counters since the relay started and its newest call in the recent history.
+// Clients view: the clients with an open session, then the others seen since the relay started; their counters and newest call.
 const initials = s => { const w = s.split(/[^\p{L}\p{N}]+/u).filter(Boolean); return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || s).slice(0, 2)).toUpperCase(); };
 function renderClients(names, sums) {
-  const lastAt = Object.create(null);
+  const lastAt = Object.create(null), now = Date.now(), zero = { calls: 0, errors: 0, sessions: 0 };
   for (const c of calls) lastAt[c.client] = Math.max(lastAt[c.client] || 0, new Date(c.time).getTime());
-  $('cl-empty').hidden = names.length > 0;
-  const now = Date.now();
-  $('cl-list').replaceChildren(...names.map(c => {
-    const row = el('div', 'cli'), av = el('span', 'av', initials(clientName(c))), who = el('div', 'who'), s = sums[c] || { calls: 0, errors: 0 };
+  const row = c => {
+    const s = sums[c] || zero, on = s.sessions > 0, r = el('div', 'cli'), av = el('span', 'av', initials(clientName(c))), who = el('div', 'who');
     av.setAttribute('aria-hidden', 'true'); av.style.setProperty('--h', hue(c));
     const nm = el('b', '', clientName(c)); nm.title = c;
-    who.append(nm, el('div', 'hint', t('cl.calls', { c: fmtN(s.calls), e: fmtN(s.errors) })));
-    const at = lastAt[c], live = at && now - at < 300e3;
-    const dot = el('span', 'dot' + (live ? '' : ' off')); dot.setAttribute('aria-hidden', 'true');
-    row.append(av, who, el('span', 'sp'), el('span', 'hint', at ? ago(now - at) : t('cl.noRecent')), dot, el('span', 'sr', t(live ? 'cl.live' : 'cl.idle')));
-    return row;
-  }));
+    who.append(nm, el('div', 'hint', [on && tn('cl.sessions', s.sessions, { n: nf.format(s.sessions) }), t('cl.calls', { c: fmtN(s.calls), e: fmtN(s.errors) })].filter(Boolean).join(' · ')));
+    const dot = el('span', 'dot' + (on ? '' : ' off')); dot.setAttribute('aria-hidden', 'true');
+    r.append(av, who, el('span', 'sp'), el('span', 'hint', lastAt[c] ? ago(now - lastAt[c]) : t('cl.noRecent')), dot, el('span', 'sr', t(on ? 'cl.live' : 'cl.idle')));
+    return r;
+  };
+  const connected = names.filter(c => (sums[c] || zero).sessions > 0), others = names.filter(c => !connected.includes(c));
+  $('cl-empty').hidden = names.length > 0;
+  $('cl-list').replaceChildren(...connected.map(row), ...names.length && !connected.length ? [el('p', 'hint', t('cl.noneConnected'))] : [],
+    ...others.length ? [el('h4', 'cl-sub', t('cl.recent')), ...others.map(row)] : []);
 }
 $('act-server').onchange = renderActivity;
 $('act-err').onclick = () => { actErr = !actErr; pressed($('act-err'), actErr); renderActivity(); };
@@ -1934,8 +1952,8 @@ function bridgeArgs(n, tok) {
   if (proxied) throw new Error(t('cx.proxy'));
   const a = ['bridge'];
   if (pageHost !== '127.0.0.1:8802') a.push('-addr', pageHost);
-  if (location.protocol === 'https:') a.push('-tls-cert', '<relay certificate file>');
-  if (tok) a.push('-token-file', '<path to the token file>');
+  if (location.protocol === 'https:') a.push('-tls-cert', t('cx.cert'));
+  if (tok) a.push('-token-file', t('cx.tokFile'));
   return [...a, n];
 }
 const auth = (tok, v) => tok ? { headers: { Authorization: 'Bearer ' + v } } : {};
@@ -1949,9 +1967,9 @@ const CLIENTS = [
   ['windsurf', 'Windsurf', (u, n, tk) => js({ mcpServers: { [n]: { serverUrl: u, ...auth(tk, TVE) } } }), 'https://docs.devin.ai/windsurf/plugins/cascade/mcp'],
   ['gemini', 'Gemini CLI', (u, n, tk) => js({ mcpServers: { [n]: { httpUrl: u, ...auth(tk, TV) } } }), 'https://geminicli.com/docs/tools/mcp-server/'],
   ['zed', 'Zed', (u, n, tk) => js({ context_servers: { [n]: tk ? { command: 'ringbearer', args: bridgeArgs(n, tk) } : { url: u } } }), 'https://zed.dev/docs/ai/mcp'],
-  ['http', '', (u, n, tk) => u + (tk ? `\nHeader: Authorization: Bearer ${TV}` : ''), 'https://modelcontextprotocol.io/specification/2025-11-25/basic/transports'],
+  ['http', '', (u, n, tk) => u + (tk ? `\n${t('cx.header')} Authorization: Bearer ${TV}` : ''), 'https://modelcontextprotocol.io/specification/2025-11-25/basic/transports'],
   ['stdio', '', (u, n, tk) => ['ringbearer', ...bridgeArgs(n, tk)].map(sh).join(' '), ''],
-  ['sse', '', (u, n, tk) => u.replace(/\/mcp$/, '/sse') + (tk ? `\nHeader: Authorization: Bearer ${TV}` : ''), 'https://modelcontextprotocol.io/specification/2024-11-05/basic/transports'],
+  ['sse', '', (u, n, tk) => u.replace(/\/mcp$/, '/sse') + (tk ? `\n${t('cx.header')} Authorization: Bearer ${TV}` : ''), 'https://modelcontextprotocol.io/specification/2024-11-05/basic/transports'],
 ];
 const cxLabel = i => CLIENTS[i][1] || t('cx.l.' + CLIENTS[i][0]);
 // The snippet of client i for server n into a set of elements: the Connect dialog (cx-*) and the Clients view card (cl-*).
@@ -2026,10 +2044,13 @@ const sv = (tag, attrs, title) => {
 };
 // A decorative glyph: the text next to it says the same.
 const deco = cls => { const e = el('span', cls, '● '); e.setAttribute('aria-hidden', 'true'); return e; };
-const fmtMs = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${nf.format(Math.round(ms))} ms` : `${nf1.format(ms / 1000)} s`;
+// Units through Intl: "ms", "s", "kB" as the language writes them.
+const unit = (u, d) => new Intl.NumberFormat(lang, { style: 'unit', unit: u, unitDisplay: 'short', maximumFractionDigits: d });
+const ufMs = unit('millisecond', 0), ufS = unit('second', 1), ufKB = unit('kilobyte', 1);
+const fmtMs = ms => ms < 1 ? '<' + ufMs.format(1) : ms < 1000 ? ufMs.format(Math.round(ms)) : ufS.format(ms / 1000);
 const fmtTok = b => '≈ ' + nf.format(Math.round(b / 4));
 const fmtN = n => nf.format(n);
-const fmtKB = b => `${nf1.format(b / 1024)} KB`;
+const fmtKB = b => ufKB.format(b / 1024);
 const SIZE_TIP = t('size.tip');
 const rate = t => t.requests ? 100 * t.errors / t.requests : 0;
 let anErrs = false;
@@ -2112,6 +2133,9 @@ $('an-cleanup').onclick = () => { anView('an-cleanup'); anLoad(); };
 // ---- Errors: failed calls grouped by tool and normalized message, and repeated attempts. For reading only. ----
 $('an-errors').onclick = () => { anView('an-errors'); anLoad(); };
 $('an-within').onchange = anLoad;
+// The "repeated within" choices (seconds), written by Intl in the page's language; 1 min by default.
+$('an-within').replaceChildren(...[10, 30, 60, 300, 900, 3600].map(v =>
+  new Option(v < 60 ? unit('second', 0).format(v) : v < 3600 ? unit('minute', 0).format(v / 60) : unit('hour', 0).format(v / 3600), v, v === 60, v === 60)));
 // unknown: no message was kept for these calls (older history, or a message over 64 KB): a gap, never "no error".
 // unknown: no message was kept for these calls (older history, or a message over 64 KB): a gap, never "no error".
 const KINDS = ['invalid', 'guard', 'timeout', 'cancelled', 'crash', 'other', 'unknown'];
@@ -2410,6 +2434,11 @@ function anCards(d, cln) {
     card(t('an.k.call'), fmtTok(tt.callBytes), p ? ch(tt.callBytes, p.callBytes) : null, false, `${fmtKB(tt.callBytes)}. ${SIZE_TIP}`),
     card(t('an.k.list'), fmtTok(tt.listBytes), p ? ch(tt.listBytes, p.listBytes) : null, false, `${fmtKB(tt.listBytes)}. ${SIZE_TIP}`),
   ];
+  // Replays of the period, with their change, under the calls: the tools table has them per tool.
+  const rp = el('div', 'd'), rpc = p ? ch(tt.replayed, p.replayed) : null;
+  rp.textContent = t('an.replaysN', { n: fmtN(tt.replayed) });
+  if (rpc !== null) { const s = el('span'); kpiDelta(s, rpc, x => pctf.format(x), false); rp.append(' · ', s); }
+  cards[0].append(rp);
   const listed = cln ? cln.servers.filter(s => s.listed) : [];
   const unused = listed.reduce((a, s) => a + s.unused.length, 0), exposed = listed.reduce((a, s) => a + s.tools, 0);
   cards.push(card(t('an.k.unused'), listed.length ? fmtN(unused) : '–', listed.length ? t('an.k.unusedOf', { m: fmtN(exposed) }) : t('an.noList')));
@@ -2629,7 +2658,7 @@ function searchItems(s) {
     anTool = { server: x.server, method: x.method, name: x.name }; anFocusDetail = true;
     go('analysis'); anLoad();
   }]);
-  for (const c of ($('k-cli').dataset.v || '').split('\n')) if (c && (has(c) || has(clientName(c)))) out.push(['search.client', clientName(c), () => {
+  for (const c of ($('k-cli').dataset.v || '').split('\n').map(x => x.replace(/:\d+$/, ''))) if (c && (has(c) || has(clientName(c)))) out.push(['search.client', clientName(c), () => {
     go('activity'); actClient = c; renderActivity();
   }]);
   return out.slice(0, 8);

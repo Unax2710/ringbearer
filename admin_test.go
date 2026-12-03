@@ -187,3 +187,28 @@ func TestStatusReportsVersion(t *testing.T) {
 		t.Errorf("status version %q, want 1.2.3-test", st.Version)
 	}
 }
+
+// The dashboard shows how many sessions each client has open: /admin/status counts them per clientInfo name.
+func TestStatusCountsSessionsPerClient(t *testing.T) {
+	s, base := newTestServer(t)
+	newSession(t, base)
+	newSession(t, base)
+	if got := s.status().Clients["test"].Sessions; got != 2 {
+		t.Errorf("two sessions of client test: %d", got)
+	}
+	var st struct {
+		Servers []struct {
+			Clients map[string]struct {
+				Sessions int `json:"sessions"`
+			} `json:"clients"`
+		} `json:"servers"`
+	}
+	resp, err := http.Get(base + "/admin/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil || len(st.Servers) != 1 || st.Servers[0].Clients["test"].Sessions != 2 {
+		t.Errorf("status JSON: %+v (%v)", st, err)
+	}
+}
