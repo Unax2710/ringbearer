@@ -4,6 +4,17 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `GET /admin/status` reports the relay's `version`, and `sessions` (open sessions) next to `calls` and `errors` for each client of each server.
+- The dashboard opens on an **Overview**: servers running and sleeping, sessions and the clients seen, calls, error rate and tool-call latency (each tool's p90, weighted by its calls) over 24 hours, 7 or 30 days with the change against the previous period, calls per hour or per day, the RAM the shared servers save (an estimate), the server cards and the live calls. One view per sidebar entry (Overview, Servers, Activity, Analysis, Clients, Logs, Settings), each with its own address (`#overview`, `#servers`, … and `#errors` for the Errors view); back and forward follow them.
+- Dashboard search (Ctrl K) across servers, tools and clients; a health pill; a light / dark / system theme switch; the dashboard in English, French, German and Spanish (browser language by default, `?lang=en|fr|de|es` for one page). Both choices are kept in the browser.
+- Dashboard views of their own: **Clients** (the clients seen with their calls and newest call, and the snippets for Claude Code, Codex, Claude Desktop, Cursor and VS Code), **Logs** (`relay.log` and each server's log, colored by level, following the end) and **Settings** (address, config file, editing allowed or not, version, servers, theme, language, token). `#servers/add` opens the Add server form.
+
+### Changed
+
+- Dashboard **Servers**: filters by state, an Add server card, and server cards with Restart (Wake for a sleeping server, Start for a stopped one), Stop, Logs and a menu for Edit and Remove; uptime, CPU (with its 5-minute history), idle timeout, restarts and requests in flight moved to the details panel. **Activity** has client chips, Errors only and Pause. **Analysis** uses segments for its period and for Overview, Compare, Cleanup and Errors, and its overview adds the never-used tools, the slowest tools (p90) and the failing tools; the replays of the period, with their change, show under the Calls card. The Add / Edit form is a side drawer.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

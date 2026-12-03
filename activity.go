@@ -61,8 +61,9 @@ type histLine struct {
 }
 
 type clientCount struct {
-	Calls  int64 `json:"calls"`
-	Errors int64 `json:"errors"`
+	Calls    int64 `json:"calls"`
+	Errors   int64 `json:"errors"`
+	Sessions int   `json:"sessions"` // open sessions, filled by status() only
 }
 
 const ringSize = 500

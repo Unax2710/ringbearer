@@ -125,6 +125,20 @@ func (s *server) status() serverStatus {
 	for k, v := range s.clients {
 		st.Clients[k] = v
 	}
+	// Open sessions by clientInfo name: a client shows as connected even before its first counted call.
+	count := func(sess *session) {
+		if sess.client != "" {
+			c := st.Clients[sess.client]
+			c.Sessions++
+			st.Clients[sess.client] = c
+		}
+	}
+	for _, sess := range s.sessions {
+		count(sess)
+	}
+	for sess := range s.listeners {
+		count(sess)
+	}
 	return st
 }
 
