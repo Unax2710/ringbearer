@@ -170,3 +170,20 @@ func TestHistoryClearEndpoint(t *testing.T) {
 		}
 	}
 }
+
+// The dashboard footer shows the relay's version: /admin/status reports the build's version variable.
+func TestStatusReportsVersion(t *testing.T) {
+	old := version
+	version = "1.2.3-test"
+	defer func() { version = old }()
+	base := guardedRelay(t, newGuard(defaultAddr, nil, ""))
+	var st struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal([]byte(expect(t, base, adminStatus, http.StatusOK)), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Version != "1.2.3-test" {
+		t.Errorf("status version %q, want 1.2.3-test", st.Version)
+	}
+}

@@ -4,6 +4,12 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `GET /admin/status` reports the relay's `version`.
+- The dashboard opens on an **Overview**: servers running and sleeping, sessions and the clients seen, calls, error rate and tool-call latency (each tool's p90, weighted by its calls) over 24 hours, 7 or 30 days with the change against the previous period, calls per hour or per day, the RAM the shared servers save (an estimate), the server cards and the live calls. One view per sidebar entry (Overview, Servers, Activity, Analysis, Clients, Logs, Settings), each with its own address (`#overview`, `#servers`, … and `#errors` for the Errors view); back and forward follow them.
+- Dashboard search (Ctrl K) across servers, tools and clients; a health pill; a light / dark / system theme switch; the dashboard in English, French, German and Spanish (browser language by default, `?lang=en|fr|de|es` for one page). Both choices are kept in the browser.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

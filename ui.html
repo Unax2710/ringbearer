@@ -6,12 +6,14 @@
 <meta name="color-scheme" content="light dark">
 <title>ringbearer</title>
 <style>
-  /* Scales: space 4/8/12/16/24/32, radius 10/12/16, type 11/12/13/14/16/22.
+  /* Scales: space 4/8/12/14/16/24/32, radius 10/12/16, type 11/12/13/14/18/26/30.
      Text colors are checked for WCAG AA (4.5:1) on --surface, --sunken and --bg in both themes;
-     --field (input borders) and the switch track reach 3:1. The gradient is never used behind small text but dark/white --on-grad. */
+     --field (input borders) and the switch track reach 3:1. The gradient is never used behind small text but dark/white --on-grad.
+     Theme: light by default, dark from the system unless data-theme=light, or forced by data-theme=dark (the toggle). */
   :root {
+    color-scheme:light;
     --bg:#f4f5f9; --surface:#fff; --sunken:#f1f3f8; --line:#e3e6ee; --line2:#cfd3de; --field:#8b93a6; --field-bg:#fff;
-    --text:#0f1222; --muted:#576074; --faint:#8a91a3;
+    --text:#0f1222; --muted:#576074;
     --accent:#4f46e5; --accent-soft:#eceafd; --g1:#4f46e5; --g2:#0e7490; --on-grad:#fff;
     --ok:#16703c; --ok-soft:#e5f4eb; --warn:#935300; --warn-soft:#fbf0dc; --err:#c2312b; --err-soft:#fbe9e8; --idle:#5f6672; --idle-soft:#eef0f2;
     --term:#0d1017; --term-text:#d5d9e5; --side:rgb(255 255 255 / .75);
@@ -19,22 +21,37 @@
     --glow:0 0 0 1px rgb(79 70 229 / .45), 0 10px 30px -10px rgb(79 70 229 / .35);
     --halo1:rgb(79 70 229 / .08); --halo2:rgb(14 116 144 / .06);
     --radius:16px; --mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
+    --badge-l:24%; --badge-bg:70% 92%;
   }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme=light]) {
+      color-scheme:dark;
       --bg:#0a0c11; --surface:#12151c; --sunken:#0e1016; --line:#232835; --line2:#323949; --field:#5d6578; --field-bg:#0e1016;
-      --text:#eceef5; --muted:#a0a7b8; --faint:#6b7386;
+      --text:#eceef5; --muted:#a0a7b8;
       --accent:#9b9aff; --accent-soft:#25264a; --g1:#7c7bff; --g2:#22d3ee; --on-grad:#07080c;
       --ok:#4cc38a; --ok-soft:#173226; --warn:#f0b357; --warn-soft:#3a2c14; --err:#ff7b72; --err-soft:#3d1d1c; --idle:#a0a7b3; --idle-soft:#262a31;
       --term:#07080c; --side:rgb(18 21 28 / .75);
       --shadow:0 1px 2px rgb(0 0 0 / .3), 0 8px 24px -12px rgb(0 0 0 / .6);
       --glow:0 0 0 1px rgb(124 123 255 / .5), 0 10px 32px -10px rgb(124 123 255 / .45);
       --halo1:rgb(124 123 255 / .13); --halo2:rgb(34 211 238 / .07);
+      --badge-l:78%; --badge-bg:35% 22%;
     }
+  }
+  :root[data-theme=dark] {
+    color-scheme:dark;
+    --bg:#0a0c11; --surface:#12151c; --sunken:#0e1016; --line:#232835; --line2:#323949; --field:#5d6578; --field-bg:#0e1016;
+    --text:#eceef5; --muted:#a0a7b8;
+    --accent:#9b9aff; --accent-soft:#25264a; --g1:#7c7bff; --g2:#22d3ee; --on-grad:#07080c;
+    --ok:#4cc38a; --ok-soft:#173226; --warn:#f0b357; --warn-soft:#3a2c14; --err:#ff7b72; --err-soft:#3d1d1c; --idle:#a0a7b3; --idle-soft:#262a31;
+    --term:#07080c; --side:rgb(18 21 28 / .75);
+    --shadow:0 1px 2px rgb(0 0 0 / .3), 0 8px 24px -12px rgb(0 0 0 / .6);
+    --glow:0 0 0 1px rgb(124 123 255 / .5), 0 10px 32px -10px rgb(124 123 255 / .45);
+    --halo1:rgb(124 123 255 / .13); --halo2:rgb(34 211 238 / .07);
+    --badge-l:78%; --badge-bg:35% 22%;
   }
   * { box-sizing:border-box; }
   body {
-    margin:0; font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif; color:var(--text);
+    margin:0; font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif; color:var(--text);
     background-color:var(--bg); background-attachment:fixed;
     background-image:radial-gradient(900px 420px at 90% -10%, var(--halo1), transparent 70%), radial-gradient(700px 420px at 0% 110%, var(--halo2), transparent 70%);
   }
@@ -46,32 +63,52 @@
   [hidden] { display:none !important; }
   .defs { position:absolute; width:0; height:0; overflow:hidden; }
   .g1 { stop-color:var(--g1); } .g2 { stop-color:var(--g2); }
-  svg.i { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  svg.i { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  .sp { flex:1; }
+  .row { display:flex; align-items:center; gap:14px; }
 
-  /* Layout: a sidebar (brand, views, relay tools) and the content column. */
-  .app { display:grid; grid-template-columns:232px minmax(0, 1fr); min-height:100vh; }
-  .side { position:sticky; top:0; height:100vh; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:20px 12px; background:var(--side); border-right:1px solid var(--line); backdrop-filter:blur(14px); }
-  .brand { display:flex; align-items:center; gap:12px; padding:4px 8px 16px; }
-  .logo { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:12px; color:var(--on-grad); background:linear-gradient(135deg, var(--g1), var(--g2)); box-shadow:0 6px 18px -6px var(--g1); }
-  .brand h1 { margin:0; font-size:16px; font-weight:650; letter-spacing:-.01em; }
-  .brand p { margin:0; font-size:12px; color:var(--muted); }
-  .nav-label { margin:12px 12px 4px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
-  #tabs, .tools { display:flex; flex-direction:column; gap:2px; }
-  .nav-btn { display:flex; align-items:center; gap:12px; width:100%; padding:8px 12px; border:1px solid transparent; border-radius:10px; background:none; color:var(--muted); font-size:14px; text-align:left; cursor:pointer; transition:background-color .15s, color .15s; }
-  .nav-btn:hover { background:var(--sunken); color:var(--text); }
-  #tabs [aria-selected=true] { background:var(--accent-soft); color:var(--text); font-weight:600; box-shadow:inset 3px 0 0 var(--accent); }
+  /* Layout: the sidebar (brand, views, relay card) and the content column. */
+  .app { display:grid; grid-template-columns:236px minmax(0, 1fr); min-height:100vh; }
+  .side { position:sticky; top:0; height:100vh; overflow:auto; display:flex; flex-direction:column; gap:6px; padding:20px 14px; background:var(--side); border-right:1px solid var(--line); backdrop-filter:blur(14px); }
+  .brand { display:flex; align-items:center; gap:11px; padding:4px 10px 18px; }
+  .logo { flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:11px; color:var(--on-grad); background:linear-gradient(135deg, var(--g1), var(--g2)); box-shadow:0 6px 20px -4px var(--g1); }
+  .brand b { display:block; font-size:16px; letter-spacing:-.02em; }
+  .brand small { display:block; margin-top:-1px; font-size:11.5px; color:var(--muted); }
+  #nav { display:flex; flex-direction:column; gap:2px; }
+  #nav a { display:flex; align-items:center; gap:11px; padding:9px 12px; border-radius:10px; color:var(--muted); text-decoration:none; white-space:nowrap; transition:background-color .15s, color .15s; }
+  #nav a:hover { background:var(--sunken); color:var(--text); }
+  #nav a[aria-current=page] { background:var(--sunken); color:var(--text); font-weight:600; box-shadow:inset 2px 0 0 var(--accent); }
+  #nav .n { margin-left:auto; padding:1px 7px; font-size:11px; font-weight:500; color:var(--muted); background:var(--line); border-radius:99px; }
+  #nav .n:empty { display:none; }
+  .side-foot { margin-top:auto; padding:14px; background:var(--surface); border:1px solid var(--line); border-radius:14px; }
+  .side-foot small { display:block; font-size:11.5px; color:var(--muted); }
+  .side-foot .row { gap:8px; }
+  .meter { height:6px; margin:8px 0 6px; overflow:hidden; background:var(--line); border-radius:9px; }
+  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg, var(--g1), var(--g2)); border-radius:9px; }
   .content { min-width:0; display:flex; flex-direction:column; }
 
-  .top { display:flex; flex-wrap:wrap; align-items:center; gap:16px; padding:24px 32px 0; }
-  .stats { flex:1; display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:12px; margin:0; min-width:min(100%, 480px); }
-  .stats > div { min-width:0; padding:12px 16px; background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
-  .stats dt { font-size:12px; color:var(--muted); }
-  .stats dd { margin:2px 0 0; font-size:18px; font-weight:650; letter-spacing:-.01em; overflow-wrap:anywhere; }
-  #health { display:flex; align-items:center; gap:8px; }
-  #health::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px var(--ok-soft); }
-  #health.bad::before { background:var(--err); box-shadow:0 0 0 3px var(--err-soft); }
+  /* Top bar */
+  .top { display:flex; flex-wrap:wrap; align-items:center; gap:12px 14px; padding:22px 32px 0; }
+  .search { position:relative; flex:1 1 280px; max-width:420px; display:flex; align-items:center; gap:10px; padding:0 12px 0 14px; color:var(--muted); background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+  .search:focus-within { border-color:var(--accent); }
+  .search input { flex:1; min-width:0; padding:9px 0; border:0; background:none; outline:0; color:var(--text); }
+  .search kbd { flex:none; padding:1px 6px; font:11px var(--mono); border:1px solid var(--line2); border-radius:6px; }
+  .q-res { position:absolute; top:calc(100% + 6px); left:0; right:0; z-index:5; display:flex; flex-direction:column; padding:6px; background:var(--surface); border:1px solid var(--line2); border-radius:12px; box-shadow:var(--shadow); }
+  .q-res button { display:flex; align-items:baseline; gap:10px; padding:7px 10px; border:0; border-radius:8px; background:none; text-align:left; cursor:pointer; }
+  .q-res button:hover, .q-res button:focus-visible { background:var(--sunken); }
+  .q-res small { flex:none; min-width:64px; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .q-res span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .q-res p { margin:4px 8px; font-size:13px; color:var(--muted); }
+  .tpill { display:inline-flex; align-items:center; gap:7px; padding:5px 11px; font-size:12px; font-weight:500; white-space:nowrap; background:var(--surface); border:1px solid var(--line); border-radius:99px; }
+  .dot { flex:none; width:7px; height:7px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px var(--ok-soft); }
+  .dot.warn { background:var(--warn); box-shadow:0 0 0 3px var(--warn-soft); }
+  .dot.err { background:var(--err); box-shadow:0 0 0 3px var(--err-soft); }
+  .dot.off { background:var(--idle); box-shadow:none; }
+  .dot.live { animation:pulse 1.8s infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 6px transparent; } }
+  .lang { width:auto; }
 
-  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:6px 14px; font-size:13px; font-weight:500; border:1px solid var(--line2); border-radius:10px; background:var(--surface); cursor:pointer; transition:border-color .15s, color .15s, background-color .15s, box-shadow .15s; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 14px; font-size:13px; font-weight:500; text-decoration:none; color:var(--text); border:1px solid var(--line2); border-radius:10px; background:var(--surface); cursor:pointer; transition:border-color .15s, color .15s, background-color .15s, box-shadow .15s; }
   .btn:hover:not([aria-disabled=true]) { border-color:var(--accent); color:var(--accent); }
   /* Transparent border, not none: it shows in forced-colors mode. */
   .btn.pri { border-color:transparent; background:linear-gradient(120deg, var(--g1), var(--g2)); color:var(--on-grad); font-weight:600; box-shadow:0 6px 18px -8px var(--g1); }
@@ -82,45 +119,98 @@
   .btn[aria-disabled=true] { opacity:.5; cursor:default; }
   .btn.ghost { border-color:transparent; background:none; }
   .btn.ghost:hover:not([aria-disabled=true]) { border-color:transparent; background:var(--sunken); }
+  .btn.sm { padding:5px 10px; font-size:12.5px; }
+  .btn.ico { width:36px; height:36px; padding:0; }
 
+  /* State pill of the details panel */
   .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
   .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
   .s-running { color:var(--ok); background:var(--ok-soft); }
   .s-starting { color:var(--warn); background:var(--warn-soft); }
   .s-crashed { color:var(--err); background:var(--err-soft); }
   .s-stopped { color:var(--idle); background:var(--idle-soft); }
-  .s-idle { color:var(--muted); background:var(--sunken); }
+  .s-idle { color:var(--warn); background:var(--warn-soft); }
 
   #banner { margin:16px 32px 0; padding:10px 16px; font-size:13px; text-align:center; color:var(--err); background:var(--err-soft); border:1px solid var(--err); border-radius:12px; }
-  main { padding:24px 32px 40px; }
-  body.stale main, body.stale .p-body, body.stale .stats { opacity:.5; filter:grayscale(1); }
-  .sec-title { margin:0 0 12px; font-size:16px; font-weight:650; }
-  .box { padding:18px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); }
+  main { padding:26px 32px 48px; }
+  body.stale main, body.stale .p-body { opacity:.5; filter:grayscale(1); }
+  .view > h1, .vh { margin:0; font-size:26px; font-weight:650; letter-spacing:-.03em; }
+  .view > h1:focus { outline:0; }
+  .view .sub { margin:2px 0 22px; color:var(--muted); }
+  .sec { margin:26px 0 12px; }
+  .sec h2 { margin:0; font-size:18px; font-weight:650; letter-spacing:-.02em; }
+  .grid { display:grid; gap:14px; }
+  .card, .box { padding:18px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); }
+  .card h3 { display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .tag { padding:2px 8px; font-size:11.5px; font-weight:500; text-transform:none; letter-spacing:0; color:var(--muted); background:var(--sunken); border:1px solid var(--line); border-radius:7px; }
 
-  /* Servers */
-  #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:16px; }
-  .card { display:flex; flex-direction:column; gap:16px; padding:18px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); cursor:pointer; transition:border-color .15s, box-shadow .2s, transform .2s; }
-  .card:hover { border-color:var(--line2); box-shadow:var(--glow); transform:translateY(-2px); }
-  .card.sel { border-color:var(--accent); outline:1px solid var(--accent); box-shadow:var(--glow); }
-  .card-head { display:flex; align-items:center; gap:12px; }
-  .card-head > div { flex:1; min-width:0; }
-  .av { flex:none; display:grid; place-items:center; width:38px; height:38px; border-radius:12px; font-size:15px; font-weight:700; color:hsl(var(--h, 240) 60% 24%); background:hsl(var(--h, 240) 70% 92%); }
-  @media (prefers-color-scheme: dark) { .av { color:hsl(var(--h, 240) 70% 78%); background:hsl(var(--h, 240) 35% 22%); } }
+  /* Overview */
+  .kpis { grid-template-columns:repeat(5, minmax(0, 1fr)); margin-bottom:14px; }
+  .kpi h3 { margin-bottom:6px; overflow-wrap:anywhere; }
+  .kpi .v { margin-top:2px; font-size:30px; font-weight:650; letter-spacing:-.03em; overflow-wrap:anywhere; }
+  .kpi .v small { font-size:14px; font-weight:500; letter-spacing:0; color:var(--muted); }
+  .kpi .d { margin-top:2px; font-size:12px; color:var(--muted); }
+  .kpi .cl { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .up { color:var(--ok); } .down { color:var(--err); }
+  .hero { grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); margin-bottom:14px; }
+  .ch { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
+  .ch h3 { margin:0; }
+  .ch .seg { margin-left:auto; }
+  .area { display:block; width:100%; height:auto; }
+  .area text { font-size:11px; fill:var(--muted); }
+  .area .gl { stroke:var(--line); }
+  .area .hit { fill:transparent; }
+  .area .hit:hover { fill:var(--accent-soft); fill-opacity:.5; }
+  .save { background:linear-gradient(160deg, var(--accent-soft), transparent 60%), var(--surface); border-color:var(--line2); }
+  .save .big { font-size:42px; font-weight:700; letter-spacing:-.04em; line-height:1.15; }
+  .save p { margin:4px 0 0; color:var(--muted); }
+  .bars2 { display:grid; gap:8px; margin:16px 0 12px; }
+  .bars2 > div { display:grid; grid-template-columns:minmax(80px, auto) 1fr auto; gap:10px; align-items:center; font-size:12px; color:var(--muted); }
+  .bars2 .bar { height:8px; overflow:hidden; background:var(--line); border-radius:9px; }
+  .bars2 .bar i { display:block; height:100%; border-radius:9px; background:var(--idle); }
+  .bars2 > div:last-child .bar i { background:linear-gradient(90deg, var(--g1), var(--g2)); }
+  .tbl-wrap { overflow-x:auto; }
+  .tbl { width:100%; border-collapse:collapse; font-size:13px; }
+  .tbl th { padding:8px 10px; font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; text-align:left; color:var(--muted); border-bottom:1px solid var(--line); white-space:nowrap; }
+  .tbl td { width:auto; padding:10px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .tbl tr:last-child td { border-bottom:0; }
+  .tbl tbody tr:hover td { background:var(--sunken); }
+  .tbl td.r, .tbl th.r { text-align:right; }
+  .tbl td.call { white-space:normal; word-break:break-all; }
+  .tbl td.t { color:var(--muted); }
+
+  /* Segmented controls: buttons with aria-pressed in a labelled group. */
+  .seg { display:inline-flex; flex-wrap:wrap; padding:3px; background:var(--surface); border:1px solid var(--line); border-radius:11px; }
+  .seg button { padding:5px 13px; font-size:12.5px; text-transform:none; letter-spacing:0; color:var(--muted); background:none; border:1px solid transparent; border-radius:8px; cursor:pointer; }
+  .seg button:hover { color:var(--text); }
+  .seg button[aria-pressed=true] { color:var(--text); font-weight:600; background:var(--sunken); border-color:var(--line2); }
+
+  /* Server cards */
+  #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:14px; }
+  .srv { display:flex; flex-direction:column; gap:12px; cursor:pointer; transition:border-color .15s, box-shadow .2s, transform .2s; }
+  .srv:hover { border-color:var(--line2); box-shadow:var(--glow); transform:translateY(-2px); }
+  .srv.sel { border-color:var(--accent); outline:1px solid var(--accent); box-shadow:var(--glow); }
+  .srv .hd { display:flex; align-items:center; gap:12px; }
+  .srv .who { flex:1; min-width:0; }
+  .av { flex:none; display:grid; place-items:center; width:38px; height:38px; border-radius:11px; font-size:15px; font-weight:700; color:hsl(var(--h, 240) 60% var(--badge-l)); background:hsl(var(--h, 240) var(--badge-bg)); }
   .name { display:block; max-width:100%; padding:0; border:0; background:none; font-size:15px; font-weight:600; text-align:left; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .sub { min-height:18px; font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .metrics { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px 8px; margin:0; padding:12px; background:var(--sunken); border-radius:12px; }
-  .metrics dt { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
-  .metrics dd { margin:0; font-size:15px; font-weight:600; }
-  .metrics small { font-weight:400; color:var(--muted); }
+  .meta { min-height:18px; font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip { display:inline-flex; flex:none; align-items:center; gap:6px; padding:3px 10px; font-size:12px; font-weight:500; border-radius:99px; background:var(--sunken); white-space:nowrap; }
+  .chip.s-running, .chip.s-idle, .chip.s-starting, .chip.s-crashed, .chip.s-stopped { background:var(--sunken); }
+  .mini { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin:0; }
+  .mini dt { font-size:11px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mini dd { margin:0; font-weight:600; white-space:nowrap; }
+  .mini small { font-weight:400; color:var(--muted); }
   .bad { color:var(--err); }
-  .res { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:8px 12px; }
-  .res span { font-size:12px; color:var(--muted); }
-  .res span b { display:inline-block; min-width:64px; margin-left:4px; font-weight:600; color:var(--text); }
-  .spark { width:100%; height:28px; display:block; }
-  .spark .l { fill:none; stroke:url(#rb-line) var(--accent); stroke-width:1.75; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+  .spark { width:100%; height:34px; display:block; }
+  .spark .l { fill:none; stroke:url(#rb-line) var(--accent); stroke-width:1.8; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
   .spark .a { fill:url(#rb-area) var(--accent-soft); }
-  .actions { display:flex; flex-wrap:wrap; gap:8px; }
-  .actions .btn { padding:4px 12px; }
+  .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .menu { position:relative; }
+  .menu summary { list-style:none; }
+  .menu summary::-webkit-details-marker { display:none; }
+  .menu-list { position:absolute; right:0; bottom:calc(100% + 4px); z-index:4; display:flex; flex-direction:column; min-width:140px; padding:6px; background:var(--surface); border:1px solid var(--line2); border-radius:12px; box-shadow:var(--shadow); }
+  .menu-list .btn { justify-content:flex-start; }
 
   .empty { max-width:520px; margin:48px auto; padding:32px; text-align:center; background:var(--surface); border:1px dashed var(--line2); border-radius:var(--radius); }
   .empty h2 { margin:0 0 8px; font-size:16px; }
@@ -143,7 +233,7 @@
   .exit { margin:0; padding:10px 12px; font:12px/1.5 var(--mono); color:var(--muted); background:var(--sunken); border:1px solid var(--line); border-radius:10px; word-break:break-word; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
   td { padding:6px 0; border-bottom:1px solid var(--line); }
-  td:last-child { width:56px; text-align:right; }
+  #calls td:last-child { width:56px; text-align:right; }
   td.bar { width:30%; padding-left:12px; }
   td.bar i { display:block; height:6px; border-radius:3px; background:linear-gradient(90deg, var(--g1), var(--g2)); }
   .method { color:var(--muted); }
@@ -187,7 +277,6 @@
   input[role=switch]:checked::before { transform:translateX(16px); background:var(--on-grad); }
 
   /* Activity */
-  #activity { margin-top:24px; }
   .sec-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-bottom:12px; }
   .sec-head h2 { margin:0; font-size:16px; font-weight:650; flex:1; }
   .sec-head label { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
@@ -201,8 +290,7 @@
   #act td.call { white-space:normal; word-break:break-all; }
   #act td.r, #act th.r { text-align:right; }
   /* Light badge text at 24 %: worst hue (60, yellow) about 6:1 on its background, every hue above 4.5:1. */
-  .cb { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; color:hsl(var(--h) 60% 24%); background:hsl(var(--h) 70% 92%); white-space:nowrap; }
-  @media (prefers-color-scheme: dark) { .cb { color:hsl(var(--h) 70% 78%); background:hsl(var(--h) 35% 22%); } }
+  .cb { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; color:hsl(var(--h) 60% var(--badge-l)); background:hsl(var(--h) var(--badge-bg)); white-space:nowrap; }
   .st-ok { color:var(--ok); } .st-replayed { color:var(--muted); } .st-error, .st-tool { color:var(--err); } .st-cancelled { color:var(--muted); }
   .snip { margin:0; padding:14px; overflow:auto; font:12px/1.6 var(--mono); white-space:pre-wrap; word-break:break-all; color:var(--term-text); background:var(--term); border:1px solid var(--line); border-radius:12px; }
   #cx-doc { color:var(--accent); }
@@ -222,7 +310,7 @@
   .an-card dt { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
   .an-card dd { margin:4px 0 0; font-size:22px; font-weight:650; letter-spacing:-.02em; }
   .an-card dd small { display:block; font-size:12px; font-weight:400; letter-spacing:0; color:var(--muted); }
-  .an-card .spark { margin-top:8px; }
+  .an-card .spark { margin-top:8px; height:28px; }
   .an-box { padding:18px; margin-bottom:16px; overflow-x:auto; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); }
   .an-box h3 { margin:0 0 12px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
   .an-box table td { width:auto; text-align:left; padding:8px 16px 8px 0; }
@@ -248,7 +336,7 @@
   .an-box td .more { margin-left:8px; padding:2px 10px; font-size:12px; }
   .an-box td.call { min-width:220px; }
   .an-box td.who { min-width:140px; }
-  .who > span { display:inline-flex; align-items:center; gap:4px; margin:0 8px 4px 0; }
+  td.who > span { display:inline-flex; align-items:center; gap:4px; margin:0 8px 4px 0; }
   .an-box .hint + .hint, .an-box table + .hint { margin-top:8px; }
   /* Kind of failure: the label is the text, the color only repeats it. */
   .kind { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; color:var(--muted); background:var(--sunken); border:1px solid var(--line); }
@@ -257,33 +345,39 @@
   .k-guard { color:var(--accent); background:var(--accent-soft); border-color:transparent; }
   .k-unknown { border-style:dashed; border-color:var(--field); }
 
-  /* The sidebar folds into a bar above the content; every button stays visible (focus falls back to Relay log). */
-  @media (max-width:900px) {
+  /* Under 1100 px the sidebar becomes a bar above the content: the views scroll sideways, nothing is hidden. */
+  @media (max-width:1100px) {
     .app { display:block; }
-    .side { position:static; height:auto; flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 16px; border-right:0; border-bottom:1px solid var(--line); }
-    .brand { flex:1 0 100%; padding:0 4px 4px; }
-    .nav-label { display:none; }
-    #tabs, .tools { flex-direction:row; flex-wrap:wrap; }
-    .nav-btn { width:auto; padding:6px 10px; }
-    #tabs [aria-selected=true] { box-shadow:inset 0 -2px 0 var(--accent); }
-    .top, main { padding-left:16px; padding-right:16px; }
-    #banner { margin-left:16px; margin-right:16px; }
-    .views { margin-left:0; }
+    .side { position:static; height:auto; overflow:visible; flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:12px 16px; border-right:0; border-bottom:1px solid var(--line); }
+    .brand { padding:0 4px; }
+    #nav { order:3; flex:1 0 100%; flex-direction:row; overflow-x:auto; padding-bottom:2px; }
+    #nav a { padding:7px 10px; }
+    #nav a[aria-current=page] { box-shadow:inset 0 -2px 0 var(--accent); }
+    .side-foot { margin:0 0 0 auto; padding:6px 10px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+    .side-foot .meter { display:none; }
+    .kpis { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .hero { grid-template-columns:minmax(0, 1fr); }
   }
   @media (max-width:640px) {
-    .stats { grid-template-columns:repeat(2, minmax(0, 1fr)); min-width:100%; }
-    .stats dd { font-size:15px; }
-    .top .btn.pri { width:100%; }
+    .top, main { padding-left:16px; padding-right:16px; }
+    .top { padding-top:14px; }
+    #banner { margin-left:16px; margin-right:16px; }
+    .search { flex-basis:100%; max-width:none; }
+    .search kbd { display:none; }
+    .kpi .v { font-size:24px; }
+    .save .big { font-size:34px; }
+    .view > h1 { font-size:22px; }
+    .views { margin-left:0; }
     .p-head, .p-body, .d-body, .d-foot { padding-left:16px; padding-right:16px; }
   }
   @media (forced-colors: active) {
     input[role=switch] { appearance:auto; }
     input[role=switch]::before { display:none; }
-    #tabs [aria-selected=true] { border-color:Highlight; }
+    #nav a[aria-current=page], .seg button[aria-pressed=true] { border:1px solid Highlight; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition:none !important; animation:none !important; }
-    .card:hover { transform:none; }
+    .srv:hover { transform:none; }
   }
 </style>
 </head>
@@ -294,56 +388,106 @@
   <linearGradient id="rb-bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g1"/><stop offset="1" class="g2"/></linearGradient>
 </svg>
 <div class="app">
-<header class="side">
+<aside class="side">
   <div class="brand">
     <span class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg></span>
-    <div><h1>ringbearer</h1><p>One MCP to rule them all</p></div>
+    <div><b>ringbearer</b><small data-i18n="brand.tag"></small></div>
   </div>
-  <p class="nav-label" id="nav-views">Views</p>
-  <div id="tabs" role="tablist" aria-labelledby="nav-views" aria-orientation="vertical">
-    <button type="button" class="nav-btn" role="tab" id="tab-s" aria-controls="tab-servers" aria-selected="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Servers</button>
-    <button type="button" class="nav-btn" role="tab" id="tab-a" aria-controls="tab-analysis" aria-selected="false" tabindex="-1"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Analysis</button>
+  <nav id="nav" data-i18n-aria-label="nav.label">
+    <a href="#overview" data-v="overview"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg><span data-i18n="nav.overview"></span></a>
+    <a href="#servers" data-v="servers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><span data-i18n="nav.servers"></span><span class="n num" id="n-servers"></span></a>
+    <a href="#activity" data-v="activity"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span data-i18n="nav.activity"></span></a>
+    <a href="#analysis" data-v="analysis"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-i18n="nav.analysis"></span></a>
+    <a href="#clients" data-v="clients"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span data-i18n="nav.clients"></span><span class="n num" id="n-clients"></span></a>
+    <a href="#logs" data-v="logs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg><span data-i18n="nav.logs"></span></a>
+    <a href="#settings" data-v="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.3l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2.2-1.3L14 3h-4l-.4 2.4a7 7 0 0 0-2.2 1.3l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .9.1 1.3l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2.2 1.3L10 21h4l.4-2.4a7 7 0 0 0 2.2-1.3l2.3.9 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z"/></svg><span data-i18n="nav.settings"></span></a>
+  </nav>
+  <div class="side-foot">
+    <div class="row"><span class="dot live" id="f-dot"></span><b id="f-state"></b></div>
+    <small class="mono" id="f-addr"></small>
+    <div class="meter" id="f-meter-box"><i id="f-meter"></i></div>
+    <small class="num" id="f-mem"></small>
   </div>
-  <p class="nav-label" id="nav-relay">Relay</p>
-  <div class="tools" role="group" aria-labelledby="nav-relay">
-    <button class="nav-btn" id="tokbtn" type="button" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/></svg>Enter token</button>
-    <button class="nav-btn" id="connect" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>Connect a client</button>
-    <button class="nav-btn" id="relaylog" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg>Relay log</button>
-    <button class="nav-btn" id="reload" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>Reload config</button>
-  </div>
-</header>
+</aside>
 <div class="content">
-<section class="top" aria-label="Relay status">
-  <dl class="stats">
-    <div><dt>Health</dt><dd id="health">–</dd></div>
-    <div><dt>Uptime</dt><dd id="r-uptime" class="num">–</dd></div>
-    <div><dt>Relay RAM</dt><dd id="r-mem" class="num">–</dd></div>
-    <div title="The relay plus every running MCP server"><dt>Total RAM</dt><dd id="t-mem" class="num">–</dd></div>
-    <div><dt>Sessions</dt><dd id="r-sessions" class="num">–</dd></div>
-  </dl>
-  <button class="btn pri rw" id="add" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add server</button>
-</section>
+<header class="top">
+  <div class="search" role="search">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" aria-controls="q-res" aria-expanded="false" data-i18n-aria-label="search.label" data-i18n-placeholder="search.ph">
+    <kbd aria-hidden="true">Ctrl K</kbd>
+    <div class="q-res" id="q-res" role="group" data-i18n-aria-label="search.results" hidden></div>
+  </div>
+  <span class="sp"></span>
+  <span class="tpill" id="health"><span class="dot" id="h-dot"></span><span id="h-text"></span></span>
+  <button class="btn" id="tokbtn" type="button" data-i18n="token.btn" hidden></button>
+  <button class="btn ico" id="theme" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+  <select class="in lang" id="lang" data-i18n-aria-label="lang.label"><option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select>
+  <button class="btn pri rw" id="add" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="add"></span></button>
+</header>
 <div id="banner" role="alert" hidden></div>
-<main id="tab-servers" role="tabpanel" aria-labelledby="tab-s">
-  <div id="grid"></div>
+<main id="main">
+<section class="view" id="v-overview" aria-labelledby="h-overview" hidden>
+  <h1 id="h-overview" tabindex="-1" data-i18n="ov.title"></h1>
+  <p class="sub" data-i18n="ov.sub"></p>
+  <div class="grid kpis">
+    <div class="card kpi"><h3 data-i18n="kpi.servers"></h3><div class="v num"><span id="k-run"></span><small id="k-tot"></small></div><div class="d" id="k-srv-d"></div></div>
+    <div class="card kpi"><h3 data-i18n="kpi.sessions"></h3><div class="v num" id="k-ses"></div><div class="d cl" id="k-cli"></div></div>
+    <div class="card kpi"><h3 id="k-calls-h"></h3><div class="v num" id="k-calls"></div><div class="d" id="k-calls-d"></div></div>
+    <div class="card kpi"><h3 data-i18n="kpi.errRate"></h3><div class="v num" id="k-err"></div><div class="d" id="k-err-d"></div></div>
+    <div class="card kpi"><h3 data-i18n="kpi.lat"></h3><div class="v num" id="k-lat"></div><div class="d" id="k-lat-d"></div></div>
+  </div>
+  <div class="grid hero">
+    <div class="card">
+      <div class="ch"><h3 id="ov-chart-h"></h3><div class="seg" id="ov-seg" role="group" data-i18n-aria-label="p.label"><button type="button" data-p="24h" data-i18n="p.24h"></button><button type="button" data-p="7d" data-i18n="p.7d"></button><button type="button" data-p="30d" data-i18n="p.30d"></button></div></div>
+      <div id="ov-chart"></div>
+      <p class="ferr" id="ov-err" role="alert"></p>
+    </div>
+    <div class="card save">
+      <h3><span data-i18n="ram.title"></span><span class="tag" data-i18n="ram.est"></span></h3>
+      <div class="big num" id="ram-big"></div>
+      <p id="ram-txt"></p>
+      <div class="bars2">
+        <div><span data-i18n="ram.without"></span><span class="bar"><i id="ram-wo-bar"></i></span><span class="num" id="ram-wo"></span></div>
+        <div><span data-i18n="ram.with"></span><span class="bar"><i id="ram-w-bar"></i></span><span class="num" id="ram-w"></span></div>
+      </div>
+      <p class="hint" id="ram-method"></p>
+    </div>
+  </div>
+  <div class="row sec"><h2 data-i18n="ov.servers"></h2><span class="sp"></span><a class="btn sm" href="#servers" data-i18n="ov.seeAll"></a></div>
+  <div id="ov-slot"></div>
+  <div class="row sec"><h2 data-i18n="ov.live"></h2><span class="tpill"><span class="dot live"></span><span data-i18n="ov.liveTag"></span></span></div>
+  <div class="card tbl-wrap">
+    <table class="tbl"><thead><tr><th data-i18n="col.time"></th><th data-i18n="col.client"></th><th data-i18n="col.server"></th><th data-i18n="col.call"></th><th class="r" data-i18n="col.duration"></th><th class="r" data-i18n="col.status"></th></tr></thead><tbody id="ov-act"></tbody></table>
+    <p class="hint" id="ov-act-e" data-i18n="act.none"></p>
+  </div>
+</section>
+<section class="view" id="v-servers" aria-labelledby="h-servers" hidden>
+  <div class="row"><div><h1 class="vh" id="h-servers" tabindex="-1" data-i18n="srv.title"></h1><p class="sub" data-i18n="srv.sub"></p></div><span class="sp"></span><button class="btn" id="reload" type="button" data-i18n="srv.reload"></button></div>
+  <div id="srv-slot"><div id="grid"></div></div>
   <div class="empty" id="empty" hidden>
     <h2>No server configured</h2>
     <p>Add an entry to the <code>mcpServers</code> section of the relay config (<code>relay.json</code> by default). It is picked up automatically within a few seconds, or press <b>Reload config</b>.<span class="rw"> Or press <b>Add server</b>.</span></p>
   </div>
   <section id="disabled" hidden><h2>Disabled</h2><ul id="dis-list"></ul></section>
-  <section id="activity" class="box" aria-labelledby="act-title">
+</section>
+<section class="view" id="v-activity" aria-labelledby="h-activity" hidden>
+  <h1 id="h-activity" tabindex="-1" data-i18n="act.title"></h1>
+  <p class="sub" data-i18n="act.sub"></p>
+  <section id="activity" class="box" aria-labelledby="h-activity">
     <div class="sec-head">
-      <h2 id="act-title">Activity</h2>
       <label>Client <select class="in" id="act-client"><option value="">All</option></select></label>
       <label>Server <select class="in" id="act-server"><option value="">All</option></select></label>
+      <span class="sp"></span>
       <button class="btn" id="act-clear" type="button">Clear history</button>
     </div>
     <ul id="act-sum" aria-label="Calls per client since the relay started"></ul>
     <div class="act-wrap"><table id="act"><thead><tr><th>Time</th><th>Client</th><th>Server</th><th>Call</th><th class="r">Duration</th><th class="r" title="Response bytes / 4: an estimate of what the server sent back, not of what the model consumes">Size delivered</th><th>Status</th></tr></thead><tbody id="act-rows"></tbody></table></div>
     <p class="hint" id="act-empty">No calls yet. Requests from every client show up here as they happen (arguments and results are never recorded).</p>
   </section>
-</main>
-<main id="tab-analysis" role="tabpanel" aria-labelledby="tab-a" hidden>
+</section>
+<section class="view" id="v-analysis" aria-labelledby="h-analysis" hidden>
+  <h1 id="h-analysis" tabindex="-1" data-i18n="an.title"></h1>
+  <p class="sub" data-i18n="an.sub"></p>
   <div class="an-ctl an-bar">
     <label>Period <select class="in" id="an-period"><option value="24h">24 hours</option><option value="7d" selected>7 days</option><option value="30d">30 days</option><option value="45d">45 days</option></select></label>
     <label>Client <select class="in" id="an-client"><option value="">All</option></select></label>
@@ -412,6 +556,21 @@
       <table><thead><tr><th>Time</th><th>Client</th><th>Tool</th><th class="r">After</th><th>Kind</th><th>Message</th></tr></thead><tbody id="an-ereps"></tbody></table>
       <p class="hint" id="an-ereps-e" hidden>No repeated attempts.</p></div>
   </div>
+</section>
+<section class="view" id="v-clients" aria-labelledby="h-clients" hidden>
+  <h1 id="h-clients" tabindex="-1" data-i18n="cl.title"></h1>
+  <p class="sub" data-i18n="cl.sub"></p>
+  <button class="btn" id="connect" type="button" data-i18n="cl.connect"></button>
+</section>
+<section class="view" id="v-logs" aria-labelledby="h-logs" hidden>
+  <h1 id="h-logs" tabindex="-1" data-i18n="log.title"></h1>
+  <p class="sub" data-i18n="log.sub"></p>
+  <button class="btn" id="relaylog" type="button" data-i18n="log.relay"></button>
+</section>
+<section class="view" id="v-settings" aria-labelledby="h-settings" hidden>
+  <h1 id="h-settings" tabindex="-1" data-i18n="set.title"></h1>
+  <p class="sub" data-i18n="set.sub"></p>
+</section>
 </main>
 </div>
 </div>
@@ -503,30 +662,224 @@
 </template>
 
 <template id="tpl">
-  <article class="card">
-    <div class="card-head">
+  <article class="card srv">
+    <div class="hd">
       <span class="av" aria-hidden="true"></span>
-      <div><button class="name" type="button" aria-expanded="false"></button><div class="sub"></div></div>
-      <span class="pill"></span>
+      <div class="who"><button class="name" type="button" aria-expanded="false"></button><div class="meta mono"></div></div>
+      <span class="chip"><span class="dot"></span><span class="stt"></span></span>
     </div>
-    <dl class="metrics">
-      <div><dt>Sessions</dt><dd class="num" data-k="sessions"></dd></div>
-      <div><dt>In flight</dt><dd class="num" data-k="inFlight"></dd></div>
-      <div><dt>Calls</dt><dd class="num" data-k="calls"></dd></div>
-      <div><dt>Errors</dt><dd class="num" data-k="errors"></dd></div>
-      <div><dt>Restarts</dt><dd class="num" data-k="restarts"></dd></div>
-      <div><dt>Uptime</dt><dd class="num" data-k="uptime"></dd></div>
+    <svg class="spark" data-k="memspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg>
+    <dl class="mini">
+      <div><dt data-i18n="card.sessions"></dt><dd class="num" data-k="sessions"></dd></div>
+      <div><dt data-i18n="card.calls"></dt><dd class="num" data-k="calls"></dd></div>
+      <div><dt data-i18n="card.errors"></dt><dd class="num" data-k="errors"></dd></div>
+      <div><dt data-i18n="card.ram"></dt><dd class="num" data-k="mem"></dd></div>
     </dl>
-    <div class="res">
-      <span>RAM<b class="num" data-k="mem"></b></span><svg class="spark" data-k="memspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg>
-      <span>CPU<b class="num" data-k="cpu"></b></span><svg class="spark" data-k="cpuspark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg>
+    <div class="actions">
+      <button class="btn sm life" type="button" data-a="restart" data-i18n="card.restart"></button>
+      <button class="btn sm life" type="button" data-a="start" hidden></button>
+      <button class="btn sm danger life" type="button" data-a="stop" data-i18n="card.stop"></button>
+      <span class="sp"></span>
+      <button class="btn sm" type="button" data-a="logs" data-i18n="card.logs"></button>
+      <details class="menu rw"><summary class="btn sm">⋯</summary><div class="menu-list"><button class="btn ghost sm" type="button" data-a="edit" data-i18n="card.edit"></button><button class="btn ghost sm danger" type="button" data-a="remove" data-i18n="card.remove"></button></div></details>
     </div>
-    <div class="actions"><button class="btn" type="button" data-a="restart">Restart</button><button class="btn danger" type="button" data-a="stop">Stop</button><button class="btn" type="button" data-a="start" hidden>Start</button></div>
   </article>
 </template>
 
 <script>
 const $ = id => document.getElementById(id);
+
+// ---- Languages: every UI text comes from this dictionary. Data (server, tool, client names, messages) is never translated. ----
+const I18N = {
+  en: {
+    'brand.tag': 'One MCP to rule them all', 'nav.label': 'Views',
+    'nav.overview': 'Overview', 'nav.servers': 'Servers', 'nav.activity': 'Activity', 'nav.analysis': 'Analysis', 'nav.clients': 'Clients', 'nav.logs': 'Logs', 'nav.settings': 'Settings',
+    'nav.nServers': '{n} servers running or sleeping', 'nav.nClients': '{n} clients seen since the relay started',
+    'foot.running': 'Relay running', 'foot.down': 'Relay unreachable', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'up {d}',
+    'foot.meter': "The relay's share of the RAM used by the relay and its running servers ({v} in all)",
+    'search.label': 'Search servers, tools and clients', 'search.ph': 'Search a server, a tool, a client…', 'search.none': 'No match', 'search.results': 'Search results',
+    'search.server': 'Server', 'search.tool': 'Tool', 'search.client': 'Client',
+    'health': '{n} of {m} servers healthy', 'health.none': 'No servers yet',
+    'theme.btn': 'Theme: {v}. Press to change', 'theme.light': 'light', 'theme.dark': 'dark', 'theme.system': 'system', 'lang.label': 'Language',
+    'add': 'Add server', 'token.btn': 'Enter token',
+    'banner.denied': 'Access token required: press Enter token', 'banner.down': 'Relay unreachable, retrying automatically', 'banner.since': ' · showing data from {t}',
+    'say.back': 'Relay reachable again', 'say.state': '{name} is {state}',
+    'ov.title': 'Overview', 'ov.sub': 'Everything running behind the relay, at a glance.',
+    'kpi.servers': 'Servers', 'kpi.sleeping': '{n} sleeping', 'kpi.allRun': 'all running', 'kpi.sessions': 'Sessions',
+    'kpi.clientsTip': 'Clients seen since the relay started', 'kpi.noClient': 'no client yet',
+    'kpi.calls': 'Calls {p}', 'kpi.errRate': 'Error rate', 'kpi.errTip': '{e} errors out of {r} requests', 'kpi.lat': 'Latency p90',
+    'kpi.latSub': 'tools/call, weighted by calls', 'kpi.latTip': "Each tool's p90 (90 % of its calls are faster), averaged with its number of calls as weight: not a percentile over all calls.",
+    'kpi.vsPrev': 'vs previous period', 'kpi.noPrev': 'nothing to compare with', 'kpi.noCall': 'no tool call in this period', 'kpi.pt': 'pt',
+    'p.label': 'Period', 'p.24h': '24 h', 'p.7d': '7 d', 'p.30d': '30 d', 'p.45d': '45 d',
+    'chart.hour': 'Calls per hour', 'chart.day': 'Calls per day', 'chart.aria': '{title}: {total} calls in all, at most {max}',
+    'chart.tip': '{when}: {n} calls, {e} errors', 'chart.failed': 'Calls history unavailable: {e}',
+    'ram.title': 'RAM saved', 'ram.est': 'estimate', 'ram.share': 'With the relay, {s} sessions share {n} server processes.',
+    'ram.none': 'No server is shared by two sessions right now.', 'ram.without': 'Without relay', 'ram.with': 'With relay',
+    'ram.method': 'From the current figures: each running server × (its sessions − 1), the copies the clients would otherwise start each on their own. The relay itself uses {r}.',
+    'ov.servers': 'Servers', 'ov.seeAll': 'See all →', 'ov.live': 'Live activity', 'ov.liveTag': 'live',
+    'col.time': 'Time', 'col.client': 'Client', 'col.server': 'Server', 'col.call': 'Call', 'col.duration': 'Duration', 'col.status': 'Status',
+    'act.none': 'No calls yet. Requests from every client show up here as they happen (arguments and results are never recorded).',
+    'st.running': 'Running', 'st.idle': 'Sleeping', 'st.starting': 'Starting', 'st.crashed': 'Crashed', 'st.stopped': 'Stopped',
+    'status.ok': 'ok', 'status.error': 'error', 'status.tool error': 'tool error', 'status.cancelled': 'cancelled', 'status.replayed': 'replayed',
+    'card.sessions': 'Sessions', 'card.calls': 'Calls', 'card.errors': 'Errors', 'card.ram': 'RAM',
+    'card.restart': 'Restart', 'card.wake': 'Wake', 'card.start': 'Start', 'card.stop': 'Stop', 'card.logs': 'Logs', 'card.more': 'More actions for {name}',
+    'card.edit': 'Edit', 'card.remove': 'Remove', 'card.pid': 'pid {n}', 'card.waiting': 'waiting for first client', 'card.exit': 'exit {e}',
+    'card.idle': 'sleeps after {d} idle', 'card.up': 'up {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} restarts', 'card.flight': '{n} in flight',
+    'confirm.stop': 'Stop {name}? Connected clients lose this server until it is started again.', 'err.act': '{a} {name} failed: {e}',
+    'srv.title': 'Servers', 'srv.sub': 'One copy per server, shared by every session.', 'srv.reload': 'Reload config',
+    'act.title': 'Activity', 'act.sub': 'Who calls what, as it happens.',
+    'an.title': 'Analysis', 'an.sub': 'Usage, errors and tools to clean up.',
+    'cl.title': 'Clients', 'cl.sub': 'The apps plugged into the relay.', 'cl.connect': 'Connect a client',
+    'log.title': 'Logs', 'log.sub': 'Relay events and the stderr of each server.', 'log.relay': 'Relay log',
+    'set.title': 'Settings', 'set.sub': 'Relay and security settings.',
+    'u.mb': 'MB', 'u.gb': 'GB', 'u.d': 'd', 'u.h': 'h', 'u.m': 'm', 'u.s': 's',
+  },
+  fr: {
+    'brand.tag': 'Un MCP pour les gouverner tous', 'nav.label': 'Vues',
+    'nav.overview': 'Vue d’ensemble', 'nav.servers': 'Serveurs', 'nav.activity': 'Activité', 'nav.analysis': 'Analyse', 'nav.clients': 'Clients', 'nav.logs': 'Journaux', 'nav.settings': 'Configuration',
+    'nav.nServers': '{n} serveurs en marche ou en veille', 'nav.nClients': '{n} clients vus depuis le démarrage du relais',
+    'foot.running': 'Relais actif', 'foot.down': 'Relais injoignable', 'foot.mem': 'Relais {mem} · {ver}', 'foot.up': 'actif depuis {d}',
+    'foot.meter': 'Part du relais dans la RAM du relais et de ses serveurs actifs ({v} en tout)',
+    'search.label': 'Rechercher serveurs, outils et clients', 'search.ph': 'Rechercher un serveur, un outil, un client…', 'search.none': 'Aucun résultat', 'search.results': 'Résultats de la recherche',
+    'search.server': 'Serveur', 'search.tool': 'Outil', 'search.client': 'Client',
+    'health': '{n} serveurs sur {m} en bonne santé', 'health.none': 'Aucun serveur pour l’instant',
+    'theme.btn': 'Thème : {v}. Appuyer pour changer', 'theme.light': 'clair', 'theme.dark': 'sombre', 'theme.system': 'système', 'lang.label': 'Langue',
+    'add': 'Ajouter un serveur', 'token.btn': 'Saisir le jeton',
+    'banner.denied': 'Jeton d’accès requis : appuyez sur Saisir le jeton', 'banner.down': 'Relais injoignable, nouvelle tentative automatique', 'banner.since': ' · données de {t}',
+    'say.back': 'Relais de nouveau joignable', 'say.state': '{name} : {state}',
+    'ov.title': 'Vue d’ensemble', 'ov.sub': 'Tout ce qui tourne derrière le relais, en un coup d’œil.',
+    'kpi.servers': 'Serveurs', 'kpi.sleeping': '{n} en veille', 'kpi.allRun': 'tous en marche', 'kpi.sessions': 'Sessions',
+    'kpi.clientsTip': 'Clients vus depuis le démarrage du relais', 'kpi.noClient': 'aucun client pour l’instant',
+    'kpi.calls': 'Appels {p}', 'kpi.errRate': 'Taux d’erreur', 'kpi.errTip': '{e} erreurs sur {r} requêtes', 'kpi.lat': 'Latence p90',
+    'kpi.latSub': 'tools/call, pondérée par les appels', 'kpi.latTip': 'Le p90 de chaque outil (90 % de ses appels sont plus rapides), moyenné avec son nombre d’appels pour poids : ce n’est pas un centile sur l’ensemble des appels.',
+    'kpi.vsPrev': 'vs période préc.', 'kpi.noPrev': 'rien à comparer', 'kpi.noCall': 'aucun appel d’outil sur la période', 'kpi.pt': 'pt',
+    'p.label': 'Période', 'p.24h': '24 h', 'p.7d': '7 j', 'p.30d': '30 j', 'p.45d': '45 j',
+    'chart.hour': 'Appels par heure', 'chart.day': 'Appels par jour', 'chart.aria': '{title} : {total} appels en tout, au plus {max}',
+    'chart.tip': '{when} : {n} appels, {e} erreurs', 'chart.failed': 'Historique des appels indisponible : {e}',
+    'ram.title': 'RAM économisée', 'ram.est': 'estimation', 'ram.share': 'Avec le relais, {s} sessions partagent {n} processus serveur.',
+    'ram.none': 'Aucun serveur n’est partagé par deux sessions en ce moment.', 'ram.without': 'Sans relais', 'ram.with': 'Avec relais',
+    'ram.method': 'D’après les chiffres actuels : chaque serveur actif × (ses sessions − 1), les copies que les clients lanceraient sinon chacun de leur côté. Le relais lui-même utilise {r}.',
+    'ov.servers': 'Serveurs', 'ov.seeAll': 'Tout voir →', 'ov.live': 'Activité en direct', 'ov.liveTag': 'en direct',
+    'col.time': 'Heure', 'col.client': 'Client', 'col.server': 'Serveur', 'col.call': 'Appel', 'col.duration': 'Durée', 'col.status': 'Statut',
+    'act.none': 'Aucun appel pour l’instant. Les requêtes de chaque client s’affichent ici en temps réel (arguments et résultats ne sont jamais enregistrés).',
+    'st.running': 'En marche', 'st.idle': 'En veille', 'st.starting': 'Démarrage', 'st.crashed': 'En panne', 'st.stopped': 'Arrêté',
+    'status.ok': 'ok', 'status.error': 'erreur', 'status.tool error': 'erreur d’outil', 'status.cancelled': 'annulé', 'status.replayed': 'rejoué',
+    'card.sessions': 'Sessions', 'card.calls': 'Appels', 'card.errors': 'Erreurs', 'card.ram': 'RAM',
+    'card.restart': 'Redémarrer', 'card.wake': 'Réveiller', 'card.start': 'Démarrer', 'card.stop': 'Arrêter', 'card.logs': 'Logs', 'card.more': 'Autres actions pour {name}',
+    'card.edit': 'Modifier', 'card.remove': 'Supprimer', 'card.pid': 'pid {n}', 'card.waiting': 'en attente du premier client', 'card.exit': 'sortie {e}',
+    'card.idle': 'veille après {d} d’inactivité', 'card.up': 'actif depuis {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} redémarrages', 'card.flight': '{n} en cours',
+    'confirm.stop': 'Arrêter {name} ? Les clients connectés perdent ce serveur jusqu’à son redémarrage.', 'err.act': '{a} {name} a échoué : {e}',
+    'srv.title': 'Serveurs', 'srv.sub': 'Une seule copie par serveur, partagée par toutes les sessions.', 'srv.reload': 'Recharger la config',
+    'act.title': 'Activité', 'act.sub': 'Qui appelle quoi, en temps réel.',
+    'an.title': 'Analyse', 'an.sub': 'Usage, erreurs et outils à nettoyer.',
+    'cl.title': 'Clients', 'cl.sub': 'Les applications branchées sur le relais.', 'cl.connect': 'Connecter un client',
+    'log.title': 'Journaux', 'log.sub': 'Événements du relais et stderr de chaque serveur.', 'log.relay': 'Journal du relais',
+    'set.title': 'Configuration', 'set.sub': 'Réglages du relais et de la sécurité.',
+    'u.mb': 'Mo', 'u.gb': 'Go', 'u.d': 'j', 'u.h': 'h', 'u.m': 'min', 'u.s': 's',
+  },
+  de: {
+    'brand.tag': 'Ein MCP, sie alle zu knechten', 'nav.label': 'Ansichten',
+    'nav.overview': 'Übersicht', 'nav.servers': 'Server', 'nav.activity': 'Aktivität', 'nav.analysis': 'Analyse', 'nav.clients': 'Clients', 'nav.logs': 'Protokolle', 'nav.settings': 'Einstellungen',
+    'nav.nServers': '{n} Server laufen oder ruhen', 'nav.nClients': '{n} Clients seit dem Start des Relays',
+    'foot.running': 'Relay läuft', 'foot.down': 'Relay nicht erreichbar', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'läuft seit {d}',
+    'foot.meter': 'Anteil des Relays am RAM von Relay und laufenden Servern ({v} insgesamt)',
+    'search.label': 'Server, Tools und Clients suchen', 'search.ph': 'Server, Tool oder Client suchen…', 'search.none': 'Keine Treffer', 'search.results': 'Suchergebnisse',
+    'search.server': 'Server', 'search.tool': 'Tool', 'search.client': 'Client',
+    'health': '{n} von {m} Servern fehlerfrei', 'health.none': 'Noch keine Server',
+    'theme.btn': 'Design: {v}. Zum Ändern drücken', 'theme.light': 'hell', 'theme.dark': 'dunkel', 'theme.system': 'System', 'lang.label': 'Sprache',
+    'add': 'Server hinzufügen', 'token.btn': 'Token eingeben',
+    'banner.denied': 'Zugriffstoken erforderlich: „Token eingeben“ drücken', 'banner.down': 'Relay nicht erreichbar, neuer Versuch läuft automatisch', 'banner.since': ' · Daten von {t}',
+    'say.back': 'Relay wieder erreichbar', 'say.state': '{name}: {state}',
+    'ov.title': 'Übersicht', 'ov.sub': 'Alles, was hinter dem Relay läuft, auf einen Blick.',
+    'kpi.servers': 'Server', 'kpi.sleeping': '{n} im Ruhezustand', 'kpi.allRun': 'alle laufen', 'kpi.sessions': 'Sitzungen',
+    'kpi.clientsTip': 'Seit dem Start des Relays gesehene Clients', 'kpi.noClient': 'noch kein Client',
+    'kpi.calls': 'Aufrufe {p}', 'kpi.errRate': 'Fehlerquote', 'kpi.errTip': '{e} Fehler bei {r} Anfragen', 'kpi.lat': 'Latenz p90',
+    'kpi.latSub': 'tools/call, nach Aufrufen gewichtet', 'kpi.latTip': 'Das p90 jedes Tools (90 % seiner Aufrufe sind schneller), mit seiner Zahl von Aufrufen gewichtet gemittelt: kein Perzentil über alle Aufrufe.',
+    'kpi.vsPrev': 'ggü. Vorperiode', 'kpi.noPrev': 'kein Vergleich möglich', 'kpi.noCall': 'kein Tool-Aufruf im Zeitraum', 'kpi.pt': 'Pkt.',
+    'p.label': 'Zeitraum', 'p.24h': '24 Std.', 'p.7d': '7 T.', 'p.30d': '30 T.', 'p.45d': '45 T.',
+    'chart.hour': 'Aufrufe pro Stunde', 'chart.day': 'Aufrufe pro Tag', 'chart.aria': '{title}: {total} Aufrufe insgesamt, höchstens {max}',
+    'chart.tip': '{when}: {n} Aufrufe, {e} Fehler', 'chart.failed': 'Aufrufverlauf nicht verfügbar: {e}',
+    'ram.title': 'Eingesparter RAM', 'ram.est': 'Schätzung', 'ram.share': 'Mit dem Relay teilen sich {s} Sitzungen {n} Serverprozesse.',
+    'ram.none': 'Derzeit teilen sich keine zwei Sitzungen einen Server.', 'ram.without': 'Ohne Relay', 'ram.with': 'Mit Relay',
+    'ram.method': 'Aus den aktuellen Werten: jeder laufende Server × (seine Sitzungen − 1), die Kopien, die sonst jeder Client selbst starten würde. Das Relay selbst belegt {r}.',
+    'ov.servers': 'Server', 'ov.seeAll': 'Alle anzeigen →', 'ov.live': 'Live-Aktivität', 'ov.liveTag': 'live',
+    'col.time': 'Zeit', 'col.client': 'Client', 'col.server': 'Server', 'col.call': 'Aufruf', 'col.duration': 'Dauer', 'col.status': 'Status',
+    'act.none': 'Noch keine Aufrufe. Anfragen aller Clients erscheinen hier in Echtzeit (Argumente und Ergebnisse werden nie gespeichert).',
+    'st.running': 'Läuft', 'st.idle': 'Ruht', 'st.starting': 'Startet', 'st.crashed': 'Abgestürzt', 'st.stopped': 'Gestoppt',
+    'status.ok': 'ok', 'status.error': 'Fehler', 'status.tool error': 'Tool-Fehler', 'status.cancelled': 'abgebrochen', 'status.replayed': 'wiederholt',
+    'card.sessions': 'Sitzungen', 'card.calls': 'Aufrufe', 'card.errors': 'Fehler', 'card.ram': 'RAM',
+    'card.restart': 'Neu starten', 'card.wake': 'Aufwecken', 'card.start': 'Starten', 'card.stop': 'Stoppen', 'card.logs': 'Logs', 'card.more': 'Weitere Aktionen für {name}',
+    'card.edit': 'Bearbeiten', 'card.remove': 'Entfernen', 'card.pid': 'PID {n}', 'card.waiting': 'wartet auf den ersten Client', 'card.exit': 'Exit {e}',
+    'card.idle': 'ruht nach {d} Leerlauf', 'card.up': 'läuft seit {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} Neustarts', 'card.flight': '{n} laufend',
+    'confirm.stop': '{name} stoppen? Verbundene Clients verlieren diesen Server, bis er wieder gestartet wird.', 'err.act': '{a} {name} fehlgeschlagen: {e}',
+    'srv.title': 'Server', 'srv.sub': 'Eine Kopie pro Server, geteilt von allen Sitzungen.', 'srv.reload': 'Konfiguration neu laden',
+    'act.title': 'Aktivität', 'act.sub': 'Wer was aufruft, in Echtzeit.',
+    'an.title': 'Analyse', 'an.sub': 'Nutzung, Fehler und Tools zum Aufräumen.',
+    'cl.title': 'Clients', 'cl.sub': 'Die mit dem Relay verbundenen Anwendungen.', 'cl.connect': 'Client verbinden',
+    'log.title': 'Protokolle', 'log.sub': 'Relay-Ereignisse und stderr jedes Servers.', 'log.relay': 'Relay-Protokoll',
+    'set.title': 'Einstellungen', 'set.sub': 'Relay- und Sicherheitseinstellungen.',
+    'u.mb': 'MB', 'u.gb': 'GB', 'u.d': 'T', 'u.h': 'Std', 'u.m': 'Min', 'u.s': 's',
+  },
+  es: {
+    'brand.tag': 'Un MCP para gobernarlos a todos', 'nav.label': 'Vistas',
+    'nav.overview': 'Resumen', 'nav.servers': 'Servidores', 'nav.activity': 'Actividad', 'nav.analysis': 'Análisis', 'nav.clients': 'Clientes', 'nav.logs': 'Registros', 'nav.settings': 'Ajustes',
+    'nav.nServers': '{n} servidores en marcha o en reposo', 'nav.nClients': '{n} clientes vistos desde que arrancó el relay',
+    'foot.running': 'Relay activo', 'foot.down': 'Relay inaccesible', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'activo desde hace {d}',
+    'foot.meter': 'Parte del relay en la RAM del relay y de sus servidores activos ({v} en total)',
+    'search.label': 'Buscar servidores, herramientas y clientes', 'search.ph': 'Buscar un servidor, una herramienta, un cliente…', 'search.none': 'Sin resultados', 'search.results': 'Resultados de la búsqueda',
+    'search.server': 'Servidor', 'search.tool': 'Herramienta', 'search.client': 'Cliente',
+    'health': '{n} de {m} servidores en buen estado', 'health.none': 'Aún no hay servidores',
+    'theme.btn': 'Tema: {v}. Pulse para cambiar', 'theme.light': 'claro', 'theme.dark': 'oscuro', 'theme.system': 'sistema', 'lang.label': 'Idioma',
+    'add': 'Añadir servidor', 'token.btn': 'Introducir token',
+    'banner.denied': 'Se requiere un token de acceso: pulse Introducir token', 'banner.down': 'Relay inaccesible, reintentando automáticamente', 'banner.since': ' · datos de {t}',
+    'say.back': 'Relay accesible de nuevo', 'say.state': '{name}: {state}',
+    'ov.title': 'Resumen', 'ov.sub': 'Todo lo que funciona detrás del relay, de un vistazo.',
+    'kpi.servers': 'Servidores', 'kpi.sleeping': '{n} en reposo', 'kpi.allRun': 'todos en marcha', 'kpi.sessions': 'Sesiones',
+    'kpi.clientsTip': 'Clientes vistos desde que arrancó el relay', 'kpi.noClient': 'aún no hay clientes',
+    'kpi.calls': 'Llamadas {p}', 'kpi.errRate': 'Tasa de errores', 'kpi.errTip': '{e} errores de {r} solicitudes', 'kpi.lat': 'Latencia p90',
+    'kpi.latSub': 'tools/call, ponderada por llamadas', 'kpi.latTip': 'El p90 de cada herramienta (el 90 % de sus llamadas son más rápidas), promediado con su número de llamadas como peso: no es un percentil sobre todas las llamadas.',
+    'kpi.vsPrev': 'vs periodo anterior', 'kpi.noPrev': 'nada con qué comparar', 'kpi.noCall': 'ninguna llamada a herramientas en el periodo', 'kpi.pt': 'pt',
+    'p.label': 'Periodo', 'p.24h': '24 h', 'p.7d': '7 d', 'p.30d': '30 d', 'p.45d': '45 d',
+    'chart.hour': 'Llamadas por hora', 'chart.day': 'Llamadas por día', 'chart.aria': '{title}: {total} llamadas en total, como máximo {max}',
+    'chart.tip': '{when}: {n} llamadas, {e} errores', 'chart.failed': 'Historial de llamadas no disponible: {e}',
+    'ram.title': 'RAM ahorrada', 'ram.est': 'estimación', 'ram.share': 'Con el relay, {s} sesiones comparten {n} procesos de servidor.',
+    'ram.none': 'Ningún servidor está compartido por dos sesiones ahora mismo.', 'ram.without': 'Sin relay', 'ram.with': 'Con relay',
+    'ram.method': 'Según las cifras actuales: cada servidor activo × (sus sesiones − 1), las copias que cada cliente arrancaría si no por su cuenta. El propio relay usa {r}.',
+    'ov.servers': 'Servidores', 'ov.seeAll': 'Ver todos →', 'ov.live': 'Actividad en directo', 'ov.liveTag': 'en directo',
+    'col.time': 'Hora', 'col.client': 'Cliente', 'col.server': 'Servidor', 'col.call': 'Llamada', 'col.duration': 'Duración', 'col.status': 'Estado',
+    'act.none': 'Aún no hay llamadas. Las solicitudes de cada cliente aparecen aquí en tiempo real (los argumentos y resultados nunca se guardan).',
+    'st.running': 'En marcha', 'st.idle': 'En reposo', 'st.starting': 'Arrancando', 'st.crashed': 'Caído', 'st.stopped': 'Detenido',
+    'status.ok': 'ok', 'status.error': 'error', 'status.tool error': 'error de herramienta', 'status.cancelled': 'cancelada', 'status.replayed': 'repetida',
+    'card.sessions': 'Sesiones', 'card.calls': 'Llamadas', 'card.errors': 'Errores', 'card.ram': 'RAM',
+    'card.restart': 'Reiniciar', 'card.wake': 'Despertar', 'card.start': 'Iniciar', 'card.stop': 'Detener', 'card.logs': 'Logs', 'card.more': 'Más acciones para {name}',
+    'card.edit': 'Editar', 'card.remove': 'Eliminar', 'card.pid': 'pid {n}', 'card.waiting': 'esperando al primer cliente', 'card.exit': 'salida {e}',
+    'card.idle': 'reposo tras {d} inactivo', 'card.up': 'activo desde hace {d}', 'card.cpu': 'CPU {n}', 'card.restarts': '{n} reinicios', 'card.flight': '{n} en curso',
+    'confirm.stop': '¿Detener {name}? Los clientes conectados pierden este servidor hasta que se vuelva a iniciar.', 'err.act': '{a} {name} falló: {e}',
+    'srv.title': 'Servidores', 'srv.sub': 'Una sola copia por servidor, compartida por todas las sesiones.', 'srv.reload': 'Recargar configuración',
+    'act.title': 'Actividad', 'act.sub': 'Quién llama a qué, en tiempo real.',
+    'an.title': 'Análisis', 'an.sub': 'Uso, errores y herramientas que limpiar.',
+    'cl.title': 'Clientes', 'cl.sub': 'Las aplicaciones conectadas al relay.', 'cl.connect': 'Conectar un cliente',
+    'log.title': 'Registros', 'log.sub': 'Eventos del relay y stderr de cada servidor.', 'log.relay': 'Registro del relay',
+    'set.title': 'Ajustes', 'set.sub': 'Ajustes del relay y de seguridad.',
+    'u.mb': 'MB', 'u.gb': 'GB', 'u.d': 'd', 'u.h': 'h', 'u.m': 'min', 'u.s': 's',
+  },
+};
+// ?lang=xx wins for this page only (not stored: CI shots use it), then the stored choice, then the browser's, else English.
+const LANG_KEY = 'ringbearer-lang', urlLang = new URLSearchParams(location.search).get('lang');
+const lang = [urlLang, localStorage.getItem(LANG_KEY), (navigator.language || '').slice(0, 2).toLowerCase()].find(l => Object.hasOwn(I18N, l || '')) || 'en';
+document.documentElement.lang = lang;
+// A key missing in a language falls back to English; {name} placeholders take vars.
+const t = (k, vars) => (I18N[lang][k] ?? I18N.en[k] ?? '').replace(/\{(\w+)\}/g, (m, v) => vars && v in vars ? vars[v] : m);
+// Static texts: data-i18n (text), data-i18n-<attr> (title, aria-label, placeholder).
+function i18n(root) {
+  for (const e of root.querySelectorAll('[data-i18n]')) e.textContent = t(e.dataset.i18n);
+  for (const a of ['title', 'aria-label', 'placeholder'])
+    for (const e of root.querySelectorAll(`[data-i18n-${a}]`)) e.setAttribute(a, t(e.getAttribute('data-i18n-' + a)));
+}
+const nf = new Intl.NumberFormat(lang), nf1 = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
+const pctf = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 });
+const timef = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
 const POLL = 2000, HIST = 150; // 150 samples x 2 s = the last 5 minutes
 const RELAY = Symbol('relay'); // relay log selection: cannot collide with a server name
 // waiting = process up, initialize deferred until the first client: healthy, not "starting".
@@ -534,22 +887,24 @@ const STATES = { ready: 'running', waiting: 'running', starting: 'starting', res
 const cards = new Map(), hist = new Map(), prevState = new Map(), saidAt = new Map();
 let last = null, selected = null, first = true, lastOk = null, timer, polling = false, pollAgain = false;
 
-// Go durations ("72h3m5s", "4m0s", "12s") -> "3d 0h", "4m 0s", "12s".
+// Go durations ("72h3m5s", "4m0s", "12s") -> "3d 0h", "4m 0s", "12s" (units in the page's language).
 function dur(s) {
   if (!s) return '–';
   const m = /^(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?/.exec(s), h = +(m[1] || 0), mi = +(m[2] || 0), se = Math.floor(+(m[3] || 0));
-  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
-  if (h) return `${h}h ${mi}m`;
-  if (mi) return `${mi}m ${se}s`;
-  return `${se}s`;
+  const u = k => t('u.' + k);
+  if (h >= 24) return `${Math.floor(h / 24)}${u('d')} ${h % 24}${u('h')}`;
+  if (h) return `${h}${u('h')} ${mi}${u('m')}`;
+  if (mi) return `${mi}${u('m')} ${se}${u('s')}`;
+  return `${se}${u('s')}`;
 }
 const total = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 // Error rate base: client requests only; initialize and notifications never carry tool errors.
 const requests = o => Object.entries(o || {}).reduce((a, [k, v]) => k === 'initialize' || k.startsWith('notifications/') ? a : a + v, 0);
-const mb = v => v >= 1024 ? (v / 1024).toFixed(1) + ' GB' : Math.round(v) + ' MB';
+const mb = v => v >= 1024 ? `${nf1.format(v / 1024)} ${t('u.gb')}` : `${nf.format(Math.round(v))} ${t('u.mb')}`;
 const set = (el, text) => { if (el.textContent !== String(text)) el.textContent = text; };
 const say = msg => { $('live').textContent = msg; };
 const mapState = s => STATES[s.state] || s.state;
+const stName = m => t('st.' + m) || m;
 const stale = () => document.body.classList.contains('stale');
 
 function spark(svg, values, floor) {
@@ -570,39 +925,49 @@ function spark(svg, values, floor) {
 }
 
 function syncButtons() {
-  for (const b of document.querySelectorAll('.actions .btn')) b.setAttribute('aria-disabled', stale() || !!b.dataset.busy);
+  for (const b of document.querySelectorAll('.actions .life')) b.setAttribute('aria-disabled', stale() || !!b.dataset.busy);
 }
 
 function makeCard(name) {
   const c = $('tpl').content.firstElementChild.cloneNode(true);
+  i18n(c);
   const btn = c.querySelector('.name');
   btn.textContent = name;
   const av = c.querySelector('.av'); // decorative initial, aria-hidden
   av.textContent = name.charAt(0).toUpperCase(); av.style.setProperty('--h', hue(name));
   btn.onclick = ev => { ev.stopPropagation(); open(name); };
   c.onclick = ev => { if (!ev.target.closest('.actions')) open(name); };
-  for (const b of c.querySelectorAll('.actions .btn')) {
-    b.setAttribute('aria-label', `${b.textContent} ${name}`);
-    b.onclick = () => act(name, b.dataset.a, b);
-  }
+  const menu = c.querySelector('.menu');
+  menu.querySelector('summary').setAttribute('aria-label', t('card.more', { name }));
+  for (const b of c.querySelectorAll('.actions button')) b.onclick = () => {
+    const a = b.dataset.a;
+    menu.open = false;
+    if (a === 'logs') { if (selected !== name) open(name); }
+    else if (a === 'edit') edit(name);
+    else if (a === 'remove') askRemove(name);
+    else act(name, a, b);
+  };
   return c;
 }
 
-function actions(c, mapped) {
+// Lifecycle buttons for a state: Restart + Stop when running, Wake + Stop when asleep, Start when stopped.
+function actions(c, mapped, name) {
   const box = c.querySelector('.actions'), f = document.activeElement, had = box.contains(f);
-  for (const b of box.children) b.hidden = mapped === 'idle' ? b.dataset.a === 'restart' : (b.dataset.a === 'start') !== (mapped === 'stopped');
+  for (const b of box.querySelectorAll('.life')) b.hidden = mapped === 'idle' ? b.dataset.a === 'restart' : (b.dataset.a === 'start') !== (mapped === 'stopped');
+  set(box.querySelector('[data-a=start]'), t(mapped === 'idle' ? 'card.wake' : 'card.start'));
+  for (const b of box.querySelectorAll('button')) b.setAttribute('aria-label', `${b.textContent} ${name}`);
   // Hiding the focused button (Stop -> Start) would drop keyboard focus to <body>.
-  if (had && f.hidden) box.querySelector('.btn:not([hidden])').focus();
+  if (had && f.hidden) box.querySelector('.life:not([hidden])').focus();
 }
 
 async function act(name, a, btn) {
   if (btn.getAttribute('aria-disabled') === 'true') return;
-  if (a === 'stop' && !confirm(`Stop ${name}? Connected clients lose this server until it is started again.`)) return;
+  if (a === 'stop' && !confirm(t('confirm.stop', { name }))) return;
   btn.dataset.busy = '1'; syncButtons();
   try {
     const r = await api(`/admin/servers/${encodeURIComponent(name)}/${a}`, { method: 'POST', signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(await r.text());
-  } catch (e) { alert(`${a} ${name} failed: ${e.message}`); }
+  } catch (e) { alert(t('err.act', { a: btn.textContent, name, e: e.message })); }
   delete btn.dataset.busy; syncButtons();
   poll();
 }
@@ -619,17 +984,15 @@ function sample(data) {
 function render(data) {
   last = data;
   const servers = data.servers || []; // Go encodes an empty list as null
-  set($('r-uptime'), dur(data.uptime));
-  set($('r-mem'), mb(data.memoryMB));
-  set($('t-mem'), mb(servers.reduce((a, s) => a + (s.pid ? s.memoryMB : 0), data.memoryMB)));
-  set($('r-sessions'), servers.reduce((a, s) => a + s.sessions, 0));
   const n = {};
   for (const s of servers) n[mapState(s)] = (n[mapState(s)] || 0) + 1;
-  const h = $('health');
-  h.className = n.crashed ? 'bad' : '';
-  set(h, !servers.length ? 'No servers' : n.crashed ? `${n.crashed} in trouble` : n.running === servers.length ? `All ${n.running} running`
-    : ['running', 'idle', 'starting', 'stopped'].filter(k => n[k]).map(k => `${n[k]} ${k}`).join(' · '));
+  // Healthy: running, or asleep until the next request. The pill's title spells out every state.
+  const healthy = (n.running || 0) + (n.idle || 0);
+  set($('h-text'), servers.length ? t('health', { n: nf.format(healthy), m: nf.format(servers.length) }) : t('health.none'));
+  $('h-dot').className = 'dot' + (n.crashed ? ' err' : healthy < servers.length ? ' warn' : '');
+  $('health').title = ['running', 'idle', 'starting', 'crashed', 'stopped'].filter(k => n[k]).map(k => `${stName(k)}: ${nf.format(n[k])}`).join(' · ');
   $('empty').hidden = servers.length > 0;
+  relayFigures(data, servers, n);
 
   const changes = [], seen = new Set(), grid = $('grid');
   for (const s of servers) {
@@ -639,35 +1002,37 @@ function render(data) {
     // prevState only moves on announcement, so the state current when the window ends gets announced.
     if (first || !prevState.has(s.name)) prevState.set(s.name, mapped);
     else if (prevState.get(s.name) !== mapped && !(Date.now() - saidAt.get(s.name) < 30000)) {
-      changes.push(`${s.name} is ${mapped}`); saidAt.set(s.name, Date.now()); prevState.set(s.name, mapped);
+      changes.push(t('say.state', { name: s.name, state: stName(mapped) })); saidAt.set(s.name, Date.now()); prevState.set(s.name, mapped);
     }
 
     let c = cards.get(s.name);
     if (!c) { c = makeCard(s.name); cards.set(s.name, c); grid.append(c); }
     const hs = hist.get(s.name) || { mem: [], cpu: [] };
 
-    const q = k => c.querySelector(`[data-k="${k}"]`), pill = c.querySelector('.pill');
-    pill.className = 'pill s-' + mapped; set(pill, mapped);
-    const sub = c.querySelector('.sub');
-    const base = s.state === 'waiting' ? 'waiting for first client' : mapped === 'crashed' && s.lastExit ? 'exit ' + s.lastExit : s.pid ? `pid ${s.pid}` : '';
-    set(sub, [base, s.idleTimeout && `stops after ${s.idleTimeout} without requests`].filter(Boolean).join(' · '));
-    sub.title = sub.textContent;
+    const q = k => c.querySelector(`[data-k="${k}"]`), chip = c.querySelector('.chip');
+    chip.className = 'chip s-' + mapped; set(chip.lastChild, stName(mapped));
+    chip.firstChild.className = 'dot' + ({ idle: ' warn', starting: ' warn', crashed: ' err', stopped: ' off' }[mapped] || '');
+    // Meta line: pid (or why there is none), uptime, CPU, then what needs attention.
+    const meta = c.querySelector('.meta');
+    const base = s.state === 'waiting' ? t('card.waiting') : mapped === 'crashed' && s.lastExit ? t('card.exit', { e: s.lastExit }) : s.pid ? t('card.pid', { n: s.pid }) : '';
+    set(meta, [base, s.pid && t('card.up', { d: dur(s.uptime) }), s.pid && t('card.cpu', { n: pctf.format(s.cpuPercent / 100) }),
+      s.inFlight && t('card.flight', { n: nf.format(s.inFlight) }), s.restarts && t('card.restarts', { n: nf.format(s.restarts) }),
+      s.idleTimeout && t('card.idle', { d: s.idleTimeout })].filter(Boolean).join(' · '));
+    meta.title = meta.textContent;
     c.classList.toggle('sel', s.name === selected);
     c.querySelector('.name').setAttribute('aria-expanded', s.name === selected);
     const calls = total(s.calls), reqs = requests(s.calls);
-    set(q('sessions'), s.sessions); set(q('inFlight'), s.inFlight); set(q('calls'), calls);
-    set(q('restarts'), s.restarts); q('restarts').classList.toggle('bad', s.restarts > 0);
-    set(q('uptime'), dur(s.uptime));
-    const e = q('errors'), rate = reqs ? ` ${(100 * s.errors / reqs).toFixed(s.errors ? 1 : 0)}%` : '';
+    set(q('sessions'), nf.format(s.sessions)); set(q('calls'), nf.format(calls));
+    const e = q('errors'), rate = reqs ? ' ' + pctf.format(s.errors / reqs) : '';
     e.classList.toggle('bad', s.errors > 0);
     if (e.dataset.v !== s.errors + rate) {
       e.dataset.v = s.errors + rate;
       const sm = document.createElement('small'); sm.textContent = rate;
-      e.replaceChildren(String(s.errors), sm);
+      e.replaceChildren(nf.format(s.errors), sm);
     }
-    set(q('mem'), s.pid ? mb(s.memoryMB) : '–'); set(q('cpu'), s.pid ? s.cpuPercent + '%' : '–');
-    spark(q('memspark'), hs.mem, 1); spark(q('cpuspark'), hs.cpu, 5);
-    actions(c, mapped);
+    set(q('mem'), s.pid ? mb(s.memoryMB) : '–');
+    spark(q('memspark'), hs.mem, 1);
+    actions(c, mapped, s.name);
   }
   for (const [name, c] of cards) if (!seen.has(name)) { c.remove(); for (const m of [cards, hist, prevState, saidAt]) m.delete(name); }
   // Keep API (alphabetical) order without touching nodes already in place, so focus survives.
@@ -677,6 +1042,37 @@ function render(data) {
   if (changes.length) say(changes.join('. '));
   first = false;
   renderPanel();
+}
+
+// Figures from /admin/status: sidebar card, nav badge, Servers and Sessions cards, RAM saved.
+function relayFigures(data, servers, n) {
+  const run = servers.filter(s => s.pid), srvMem = run.reduce((a, s) => a + s.memoryMB, 0), all = srvMem + data.memoryMB;
+  $('f-dot').className = 'dot live'; set($('f-state'), t('foot.running'));
+  set($('f-addr'), `${location.hostname}:${data.port} · ${t('foot.up', { d: dur(data.uptime) })}`);
+  $('f-meter').style.width = (all ? 100 * data.memoryMB / all : 0) + '%';
+  $('f-meter-box').title = t('foot.meter', { v: mb(all) });
+  const ver = data.version || '';
+  set($('f-mem'), t('foot.mem', { mem: mb(data.memoryMB), ver: /^\d/.test(ver) ? 'v' + ver : ver }));
+  set($('n-servers'), servers.length ? nf.format(servers.length) : '');
+  $('n-servers').title = t('nav.nServers', { n: nf.format(servers.length) });
+
+  set($('k-run'), nf.format(n.running || 0)); set($('k-tot'), ' / ' + nf.format(servers.length));
+  const sleeping = n.idle || 0, allRun = servers.length > 0 && n.running === servers.length, kd = $('k-srv-d');
+  if (kd.dataset.v !== `${sleeping}|${allRun}`) {
+    kd.dataset.v = `${sleeping}|${allRun}`;
+    kd.replaceChildren(...sleeping ? [deco('up'), t('kpi.sleeping', { n: nf.format(sleeping) })] : allRun ? [deco('up'), t('kpi.allRun')] : []);
+  }
+  const sessions = servers.reduce((a, s) => a + s.sessions, 0);
+  set($('k-ses'), nf.format(sessions));
+
+  // RAM saved (an estimate): without the relay every session would start its own copy of each running server.
+  const saved = run.reduce((a, s) => a + s.memoryMB * Math.max(s.sessions - 1, 0), 0), without = srvMem + saved;
+  set($('ram-big'), saved ? '−' + mb(saved) : mb(0));
+  set($('ram-txt'), saved ? t('ram.share', { s: nf.format(sessions), n: nf.format(run.length) }) : t('ram.none'));
+  set($('ram-wo'), mb(without)); set($('ram-w'), mb(srvMem));
+  $('ram-wo-bar').style.width = without ? '100%' : '0';
+  $('ram-w-bar').style.width = (without ? 100 * srvMem / without : 0) + '%';
+  set($('ram-method'), t('ram.method', { r: mb(data.memoryMB) }));
 }
 
 function open(name) {
@@ -693,7 +1089,7 @@ function close() {
   const c = cards.get(selected);
   selected = null; $('panel').hidden = true;
   if (last) render(last);
-  (c ? c.querySelector('.name') : $('relaylog')).focus();
+  (c && !c.closest('[hidden]') ? c.querySelector('.name') : fallback()).focus();
 }
 
 function renderPanel() {
@@ -702,7 +1098,7 @@ function renderPanel() {
   if (!isRelay && !s) { // server removed from config while its details were open
     const focused = $('panel').contains(document.activeElement);
     selected = null; $('panel').hidden = true;
-    if (focused) $('relaylog').focus();
+    if (focused) fallback().focus();
     return;
   }
   set($('p-title'), isRelay ? 'Relay log' : s.name);
@@ -759,17 +1155,19 @@ async function poll() {
     proxied = data.port !== pagePort;
     if (proxied !== wasProxied && $('cx').open) renderConnect();
     lastOk = new Date();
-    if (stale()) say('Relay reachable again');
+    if (stale()) say(t('say.back'));
     document.body.classList.remove('stale'); $('banner').hidden = true; $('tokbtn').hidden = true;
     sample(data);
     render(data);
     configChanged(data);
     await pollCalls();
     if (connectLink) { connectLink = false; openConnect(); }
-  } catch {
+  } catch (e) {
+    if (!denied) console.error(e); // the only trace a headless CI run keeps of a script error
     document.body.classList.add('stale'); syncButtons();
+    $('f-dot').className = 'dot err'; set($('f-state'), t('foot.down'));
     $('banner').hidden = false;
-    set($('banner'), (denied ? 'Access token required: press Enter token' : 'Relay unreachable, retrying automatically') + (lastOk ? ` · showing data from ${lastOk.toLocaleTimeString()}` : ''));
+    set($('banner'), t(denied ? 'banner.denied' : 'banner.down') + (lastOk ? t('banner.since', { t: timef.format(lastOk) }) : ''));
   }
   polling = false;
   if (pollAgain) { pollAgain = false; poll(); } else timer = setTimeout(poll, POLL);
@@ -855,7 +1253,7 @@ async function loadConfig() {
       }));
       return li;
     }));
-    if (had && !list.contains(document.activeElement)) $('relaylog').focus();
+    if (had && !list.contains(document.activeElement)) fallback().focus();
   }
   return true;
 }
@@ -964,7 +1362,7 @@ for (const d of document.querySelectorAll('dialog')) {
   d.addEventListener('close', () => {
     const f = openers.get(d);
     // The opener may be gone (server removed) or hidden (editing just turned off).
-    (f && f.isConnected && !f.closest('[hidden]') && !(document.body.classList.contains('ro') && f.closest('.rw')) ? f : $('relaylog')).focus();
+    (f && f.isConnected && !f.closest('[hidden]') && !(document.body.classList.contains('ro') && f.closest('.rw')) ? f : fallback()).focus();
   });
 }
 // ---- Activity ----
@@ -1032,22 +1430,46 @@ function renderActivity() {
   }));
   const rows = calls.filter(c => (!fc || c.client === fc) && (!fs || c.server === fs)).reverse();
   $('act-empty').hidden = rows.length > 0;
-  $('act-rows').replaceChildren(...rows.map(c => {
-    const tr = document.createElement('tr'), td = () => tr.appendChild(document.createElement('td'));
-    td().textContent = new Date(c.time).toLocaleTimeString();
-    td().append(badge(c.client, c.clientVersion));
-    td().textContent = c.server;
-    const call = td(); call.className = 'call';
-    if (c.name) { const b = document.createElement('b'); b.textContent = c.name; call.append(b, ' '); }
-    const m = document.createElement('span'); m.className = 'method'; m.textContent = c.method; call.append(m);
-    const d = td(); d.className = 'r num'; d.textContent = c.ms < 1 ? '<1 ms' : c.ms < 1000 ? `${Math.round(c.ms)} ms` : `${(c.ms / 1000).toFixed(1)} s`;
-    const tk = td(); tk.className = 'r num';
-    if (c.bytes) { tk.textContent = `≈ ${Math.round(c.bytes / 4).toLocaleString('en-US')}`; tk.title = `${(c.bytes / 1024).toFixed(1)} KB`; }
-    const st = td(); st.className = 'st-' + c.status.split(' ')[0];
-    if (c.errorText) st.title = c.errorText;
-    st.textContent = c.code ? `${c.status} ${c.code}` : c.status;
-    return tr;
-  }));
+  $('act-rows').replaceChildren(...rows.map(c => actRow(c, true)));
+  renderLive(servers);
+}
+
+// One call as a table row (Activity, and Overview's live table without the size column).
+function actRow(c, size) {
+  const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+  td('t num').textContent = timef.format(new Date(c.time));
+  td().append(badge(c.client, c.clientVersion));
+  td().textContent = c.server;
+  const call = td('call');
+  if (c.name) call.append(el('b', '', c.name), ' ');
+  call.append(el('span', 'method', c.method));
+  td('r num').textContent = fmtMs(c.ms);
+  if (size) {
+    const tk = td('r num');
+    if (c.bytes) { tk.textContent = fmtTok(c.bytes); tk.title = fmtKB(c.bytes); }
+  }
+  const st = td((size ? '' : 'r ') + 'st-' + c.status.split(' ')[0]);
+  if (c.errorText) st.title = c.errorText;
+  st.textContent = (t('status.' + c.status) || c.status) + (c.code ? ' ' + c.code : '');
+  if (!size) st.prepend(deco());
+  return tr;
+}
+
+// Overview: newest calls, and every client seen as its own badge (names untruncated: the CI looks for them in the DOM).
+function renderLive(servers) {
+  const seen = new Set(calls.map(c => c.client));
+  for (const s of servers) for (const c of Object.keys(s.clients || {})) seen.add(c);
+  const names = [...seen].sort(), box = $('k-cli');
+  if (box.dataset.v !== names.join('\n')) {
+    box.dataset.v = names.join('\n');
+    box.title = t('kpi.clientsTip');
+    box.replaceChildren(...names.length ? names.map(c => badge(c)) : [t('kpi.noClient')]);
+    set($('n-clients'), names.length ? nf.format(names.length) : '');
+    $('n-clients').title = t('nav.nClients', { n: nf.format(names.length) });
+  }
+  const recent = calls.slice(-8).reverse();
+  $('ov-act-e').hidden = recent.length > 0;
+  $('ov-act').replaceChildren(...recent.map(c => actRow(c, false)));
 }
 $('act-client').onchange = $('act-server').onchange = renderActivity;
 $('act-clear').onclick = async () => {
@@ -1161,10 +1583,12 @@ const sv = (tag, attrs, title) => {
   if (title) { const t = document.createElementNS(SVGNS, 'title'); t.textContent = title; e.append(t); }
   return e;
 };
-const fmtMs = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-const fmtTok = b => '≈ ' + Math.round(b / 4).toLocaleString('en-US');
-const fmtN = n => n.toLocaleString('en-US');
-const fmtKB = b => `${(b / 1024).toFixed(1)} KB`;
+// A decorative glyph: the text next to it says the same.
+const deco = cls => { const e = el('span', cls, '● '); e.setAttribute('aria-hidden', 'true'); return e; };
+const fmtMs = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${nf.format(Math.round(ms))} ms` : `${nf1.format(ms / 1000)} s`;
+const fmtTok = b => '≈ ' + nf.format(Math.round(b / 4));
+const fmtN = n => nf.format(n);
+const fmtKB = b => `${nf1.format(b / 1024)} KB`;
 const SIZE_TIP = 'Response bytes / 4: an estimate of what the server sent back, not of what the model consumes';
 const rate = t => t.requests ? 100 * t.errors / t.requests : 0;
 let anErrs = false;
@@ -1172,26 +1596,6 @@ let anCln = false, clnData = null, clnSort = { k: 'server', dir: 1 };
 const clnOpen = new Set();
 let anCmp = false, cmpData = null, cmpSort = { k: 'ca', dir: -1 };
 let anSeq = 0, anData = null, anTool = null, anSort = { k: 'calls', dir: -1 };
-
-function anShow(tab) {
-  const a = tab === 'a';
-  $('tab-servers').hidden = a; $('tab-analysis').hidden = !a;
-  for (const [id, on] of [['tab-s', !a], ['tab-a', a]]) { $(id).setAttribute('aria-selected', on); $(id).tabIndex = on ? 0 : -1; }
-  if (a) anLoad();
-}
-$('tab-s').onclick = () => anShow('s');
-$('tab-a').onclick = () => anShow('a');
-$('tabs').onkeydown = e => {
-  // Left/Right as before; Up/Down too, since the tabs stand in a column in the sidebar.
-  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-  e.preventDefault(); // Up/Down would scroll the page
-  const to = document.activeElement === $('tab-s') ? 'a' : 's';
-  anShow(to); $('tab-' + to).focus();
-};
-// The tabs stand in a column beside the content, in a row above it at the CSS breakpoint: say so to assistive technology.
-const narrow = matchMedia('(max-width:900px)');
-const orient = () => $('tabs').setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
-orient(); narrow.addEventListener('change', orient);
 
 function anParams(extra) {
   return new URLSearchParams({ period: $('an-period').value, client: $('an-client').value, ...extra }).toString();
@@ -1302,7 +1706,7 @@ function errShow(d) {
     td().append(kindBadge(g.kind));
     const c = td('r num'); c.textContent = fmtN(g.count);
     if (g.repeated) c.append(el('small', 'method', ` (${fmtN(g.repeated)} repeated)`));
-    const f = new Date(g.first).toLocaleString(), l = new Date(g.last).toLocaleString();
+    const f = new Date(g.first).toLocaleString(lang), l = new Date(g.last).toLocaleString(lang);
     td('num').textContent = f === l ? f : `${f} → ${l}`;
     const cl = td('who');
     for (const x of g.clients) { const s = el('span', 'num', ' ' + fmtN(x.calls)); const w = el('span'); w.append(badge(x.client), s); cl.append(w); }
@@ -1316,7 +1720,7 @@ function errShow(d) {
   $('an-ereps-e').hidden = d.repeats.length > 0;
   $('an-ereps').replaceChildren(...d.repeats.map(r => {
     const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
-    td('num').textContent = new Date(r.time).toLocaleString();
+    td('num').textContent = new Date(r.time).toLocaleString(lang);
     const who = td(); who.append(badge(r.client));
     if (!r.session) who.append(el('small', 'method', ' no session'));
     const t = td(); t.textContent = toolOf(r); if (r.name) t.title = r.method;
@@ -1428,7 +1832,7 @@ function cmpRender(b, a) {
   const notes = [];
   for (const [name, d, p] of [['before', b, pb], ['after', a, pa]]) {
     if (d.truncated) notes.push(`Too many calls to read: the ${name} period is partial.`);
-    else if (p) notes.push(d.first ? `History starts on ${new Date(d.first).toLocaleDateString()}: the ${name} period is partial.` : `No history for the ${name} period.`);
+    else if (p) notes.push(d.first ? `History starts on ${new Date(d.first).toLocaleDateString(lang)}: the ${name} period is partial.` : `No history for the ${name} period.`);
     if (!d.totals.calls) notes.push(`No calls ${name}.`);
   }
   set($('an-cnotes'), notes.join(' '));
@@ -1452,7 +1856,7 @@ function cmpRender(b, a) {
   cmpTable();
 }
 
-const fmtC = (n, perday) => perday ? (Math.round(n * 10) / 10).toLocaleString('en-US') : fmtN(n);
+const fmtC = (n, perday) => perday ? (Math.round(n * 10) / 10).toLocaleString(lang) : fmtN(n);
 function cmpCards(b, a, perday, db, da, bad) {
   const tb = b.totals, ta = a.totals;
   const cb = perday ? tb.calls / db : tb.calls, ca = perday ? ta.calls / da : ta.calls;
@@ -1520,7 +1924,7 @@ function cmpTable() {
 
 function anNotes(d, hasFirst) {
   const n = [];
-  if (hasFirst && d.first && new Date(d.first) > new Date(d.from)) n.push(`History starts ${new Date(d.first).toLocaleString()}.`);
+  if (hasFirst && d.first && new Date(d.first) > new Date(d.from)) n.push(`History starts ${new Date(d.first).toLocaleString(lang)}.`);
   if (d.truncated) n.push('Too many calls to read: the oldest days are left out.');
   set($('an-notes'), n.join(' '));
 }
@@ -1536,7 +1940,7 @@ function anChart(d) {
   svg.append(sv('line', { class: 'ax', x1: L, x2: W - R, y1: T + ph, y2: T + ph }));
   const top = sv('text', { x: L - 4, y: T + 8, 'text-anchor': 'end' }); top.textContent = fmtN(max); svg.append(top);
   d.buckets.forEach((b, i) => {
-    const s = new Date(b.start), x = L + i * slot, lbl = d.bucket === 'hour' ? `${s.getHours()}h` : s.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const s = new Date(b.start), x = L + i * slot, lbl = d.bucket === 'hour' ? `${s.getHours()}h` : s.toLocaleDateString(lang, { month: 'short', day: 'numeric' });
     const g = sv('g', {}, `${lbl}: ${fmtN(b.calls)} calls, ${fmtN(b.errors)} errors`);
     g.append(sv('rect', { class: 'hit', x, y: T, width: slot, height: ph }));
     g.append(sv('rect', { class: 'c', x: x + (slot - bw) / 2, y: y(b.calls), width: bw, height: T + ph - y(b.calls) }));
@@ -1547,7 +1951,7 @@ function anChart(d) {
   for (const ev of d.events || []) {
     const x = L + (new Date(ev.time).getTime() - t0) / bms * slot;
     if (!(x >= L && x <= W - R)) continue;
-    const tip = [new Date(ev.time).toLocaleString(), ev.server, ev.event, ev.detail].filter(Boolean).join(' · ');
+    const tip = [new Date(ev.time).toLocaleString(lang), ev.server, ev.event, ev.detail].filter(Boolean).join(' · ');
     svg.append(sv('line', { class: 'ev', x1: x, x2: x, y1: T, y2: T + ph }, tip));
   }
   return svg;
@@ -1682,7 +2086,7 @@ function anDetail(d) {
   set($('an-ddup'), u && u.repeated ? `${u.repeated} repeated calls, ${u.groups} argument sets, up to ${u.top} times` : 'No repeated calls.');
   $('an-dheavy').replaceChildren(...(d.heaviest || []).map(h => {
     const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
-    td().textContent = new Date(h.time).toLocaleString();
+    td().textContent = new Date(h.time).toLocaleString(lang);
     td().append(badge(h.client));
     const k = td('r num'); k.textContent = fmtTok(h.bytes); k.title = `${(h.bytes / 1024).toFixed(1)} KB`;
     td('r num').textContent = fmtMs(h.ms);
@@ -1690,10 +2094,174 @@ function anDetail(d) {
   }));
 }
 
-// A link to <relay>/#analysis opens the Analysis tab, <relay>/#errors its Errors view (the CI screenshots use both).
-if (location.hash === '#analysis' || location.hash === '#errors') { anShow('a'); if (location.hash === '#errors') $('an-errors').click(); }
+// ---- Overview: the analysis figures of a period (24 h, 7 d, 30 d), loaded on view entry, period change and every minute. ----
+let ovPeriod = '24h', ovData = null, ovSeq = 0;
+async function ovLoad() {
+  const seq = ++ovSeq;
+  try {
+    const d = await anFetch('/admin/analysis?' + new URLSearchParams({ period: ovPeriod }).toString());
+    if (seq !== ovSeq) return;
+    set($('ov-err'), ''); ovData = d; ovShow(d);
+  } catch (e) { if (seq === ovSeq) set($('ov-err'), t('chart.failed', { e: e.message })); }
+}
+const segSync = () => { for (const b of $('ov-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.p === ovPeriod); };
+for (const b of $('ov-seg').querySelectorAll('button')) b.onclick = () => { ovPeriod = b.dataset.p; segSync(); ovLoad(); };
+
+// Change against the previous period of the same length; the color says whether it is good news, the sign says which way.
+function kpiDelta(box, v, fmt, upGood) {
+  if (v == null || !isFinite(v)) { box.replaceChildren(t('kpi.noPrev')); return; }
+  const s = el('span', v === 0 ? '' : (v > 0) === upGood ? 'up' : 'down'), a = el('span', '', (v > 0 ? '▲' : v < 0 ? '▼' : '=') + ' ');
+  a.setAttribute('aria-hidden', 'true');
+  s.append(a, (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v)));
+  box.replaceChildren(s, ' ' + t('kpi.vsPrev'));
+}
+
+function ovShow(d) {
+  const tt = d.totals, p = d.prev;
+  set($('k-calls-h'), t('kpi.calls', { p: t('p.' + ovPeriod) }));
+  set($('k-calls'), fmtN(tt.calls));
+  kpiDelta($('k-calls-d'), p && p.calls ? (tt.calls - p.calls) / p.calls : null, v => pctf.format(v), true);
+  set($('k-err'), pctf.format(rate(tt) / 100));
+  $('k-err').title = t('kpi.errTip', { e: fmtN(tt.errors), r: fmtN(tt.requests) });
+  kpiDelta($('k-err-d'), p && p.requests && tt.requests ? Math.round((rate(tt) - rate(p)) * 10) / 10 : null, v => `${nf1.format(v)} ${t('kpi.pt')}`, false);
+  // No percentile over all calls in the API: each tool's p90, weighted by its calls. The label says so; prev has no latency.
+  const tc = (d.tools || []).filter(x => x.method === 'tools/call' && x.calls), w = tc.reduce((a, x) => a + x.calls, 0);
+  set($('k-lat'), w ? fmtMs(tc.reduce((a, x) => a + x.p90Ms * x.calls, 0) / w) : '–');
+  set($('k-lat-d'), t(w ? 'kpi.latSub' : 'kpi.noCall'));
+  $('k-lat').title = t('kpi.latTip');
+  set($('ov-chart-h'), t(d.bucket === 'hour' ? 'chart.hour' : 'chart.day'));
+  $('ov-chart').replaceChildren(area(d));
+}
+
+// Area chart like the sparklines, sized to its viewBox: userSpaceOnUse gradients still draw on a flat line.
+function area(d) {
+  const W = 700, H = 220, L = 46, R = 10, T = 12, B = 24, ph = H - T - B, n = d.buckets.length;
+  const vals = d.buckets.map(b => b.calls), max = Math.max(1, ...vals), top = max * 1.1;
+  const svg = sv('svg', { class: 'area', viewBox: `0 0 ${W} ${H}`, role: 'img',
+    'aria-label': t('chart.aria', { title: t(d.bucket === 'hour' ? 'chart.hour' : 'chart.day'), total: fmtN(d.totals.calls), max: fmtN(Math.max(0, ...vals)) }) });
+  const x = i => L + (n > 1 ? i / (n - 1) * (W - L - R) : (W - L - R) / 2), y = v => T + ph - v / top * ph;
+  const defs = sv('defs');
+  const ga = sv('linearGradient', { id: 'ov-fill', gradientUnits: 'userSpaceOnUse', x1: 0, y1: T, x2: 0, y2: T + ph });
+  ga.append(sv('stop', { offset: 0, class: 'g1', 'stop-opacity': '.45' }), sv('stop', { offset: 1, class: 'g1', 'stop-opacity': 0 }));
+  const gl = sv('linearGradient', { id: 'ov-line', gradientUnits: 'userSpaceOnUse', x1: L, y1: 0, x2: W - R, y2: 0 });
+  gl.append(sv('stop', { offset: 0, class: 'g1' }), sv('stop', { offset: 1, class: 'g2' }));
+  defs.append(ga, gl); svg.append(defs);
+  for (let i = 0; i <= 3; i++) {
+    const gy = T + i * ph / 3, lb = sv('text', { x: L - 6, y: gy + 4, 'text-anchor': 'end' });
+    lb.textContent = fmtN(Math.round(top * (3 - i) / 3));
+    svg.append(sv('line', { class: 'gl', x1: L, x2: W - R, y1: gy, y2: gy }), lb);
+  }
+  if (!n) return svg;
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  svg.append(sv('polygon', { points: `${x(0).toFixed(1)},${T + ph} ${pts} ${x(n - 1).toFixed(1)},${T + ph}`, fill: 'url(#ov-fill)' }));
+  svg.append(sv('polyline', { points: pts, fill: 'none', stroke: 'url(#ov-line)', 'stroke-width': 2.4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  const hf = new Intl.DateTimeFormat(lang, d.bucket === 'hour' ? { hour: 'numeric' } : { month: 'short', day: 'numeric' });
+  const step = Math.ceil(n / 8), slot = (W - L - R) / Math.max(n - 1, 1);
+  d.buckets.forEach((b, i) => {
+    const lbl = hf.format(new Date(b.start));
+    svg.append(sv('rect', { class: 'hit', x: x(i) - slot / 2, y: T, width: slot, height: ph }, t('chart.tip', { when: lbl, n: fmtN(b.calls), e: fmtN(b.errors) })));
+    if (i % step === 0) { const tx = sv('text', { x: x(i), y: H - 6, 'text-anchor': 'middle' }); tx.textContent = lbl; svg.append(tx); }
+  });
+  return svg;
+}
+
+// ---- Search (Ctrl K): servers, tools and clients from the data already loaded. ----
+const q = $('q'), qres = $('q-res');
+function searchItems(s) {
+  const out = [], has = x => x.toLowerCase().includes(s);
+  for (const x of last ? last.servers || [] : []) if (has(x.name)) out.push(['search.server', x.name, () => { go('servers'); if (selected !== x.name) open(x.name); }]);
+  const tools = new Map();
+  for (const x of [...(ovData ? ovData.tools || [] : []), ...(anData ? anData.tools || [] : [])]) if (x.name && has(x.name)) tools.set(toolKey(x), x);
+  for (const x of tools.values()) out.push(['search.tool', `${x.name} · ${x.server}`, () => {
+    anCmp = anCln = anErrs = false; viewOn('');
+    for (const id of ['an-cmp', 'an-cln', 'an-errs']) $(id).hidden = true;
+    anTool = { server: x.server, method: x.method, name: x.name }; anFocusDetail = true;
+    go('analysis'); anLoad();
+  }]);
+  for (const c of ($('k-cli').dataset.v || '').split('\n')) if (c && (has(c) || has(clientName(c)))) out.push(['search.client', clientName(c), () => {
+    go('activity'); $('act-client').value = c; renderActivity();
+  }]);
+  return out.slice(0, 8);
+}
+function search() {
+  const s = q.value.trim().toLowerCase();
+  q.setAttribute('aria-expanded', !!s); qres.hidden = !s;
+  if (!s) return;
+  const items = searchItems(s);
+  qres.replaceChildren(...items.length ? items.map(([k, label, fn]) => {
+    const b = el('button'); b.type = 'button';
+    b.append(el('small', '', t(k)), el('span', '', label));
+    b.onclick = () => { q.value = ''; search(); fn(); };
+    return b;
+  }) : [el('p', '', t('search.none'))]);
+}
+q.oninput = search;
+q.onkeydown = e => {
+  const b = qres.querySelector('button');
+  if (e.key === 'Escape') { e.stopPropagation(); q.value = ''; search(); }
+  else if (e.key === 'ArrowDown' && b) { e.preventDefault(); b.focus(); }
+  else if (e.key === 'Enter' && b) b.click();
+};
+qres.onkeydown = e => {
+  const bs = [...qres.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const j = i + (e.key === 'ArrowDown' ? 1 : -1); (j < 0 ? q : bs[Math.min(j, bs.length - 1)]).focus(); }
+  else if (e.key === 'Escape') { e.stopPropagation(); q.value = ''; search(); q.focus(); }
+};
+// Results close when focus leaves the search box (after a click on a result has run).
+q.parentNode.addEventListener('focusout', () => setTimeout(() => { if (!q.parentNode.contains(document.activeElement)) { qres.hidden = true; q.setAttribute('aria-expanded', 'false'); } }, 150));
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); q.focus(); q.select(); } });
+
+// ---- Theme (system by default) and language, both kept in this browser ----
+const THEME_KEY = 'ringbearer-theme', THEMES = ['system', 'light', 'dark'];
+let theme = THEMES.includes(localStorage.getItem(THEME_KEY)) ? localStorage.getItem(THEME_KEY) : 'system';
+function applyTheme() {
+  if (theme === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  const label = t('theme.btn', { v: t('theme.' + theme) });
+  $('theme').title = label; $('theme').setAttribute('aria-label', label);
+  return label;
+}
+$('theme').onclick = () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]; localStorage.setItem(THEME_KEY, theme); say(applyTheme()); };
+// A new language reloads the page: every text is rendered again. A ?lang= override is dropped, or it would win again.
+$('lang').onchange = () => {
+  localStorage.setItem(LANG_KEY, $('lang').value);
+  const u = new URL(location.href);
+  if (u.searchParams.has('lang')) { u.searchParams.delete('lang'); location.replace(u); } else location.reload();
+};
+
+// ---- Views: one hash per view (#errors = Analysis on its Errors view, #servers/add = the Add server form). Back/forward follow. ----
+const VIEWS = ['overview', 'servers', 'activity', 'analysis', 'clients', 'logs', 'settings'];
+let view = '';
+// Focus target when the focused element goes away: the current view's heading.
+function fallback() { return document.querySelector('.view:not([hidden]) h1') || $('main'); }
+function go(v) { if (location.hash === '#' + v) route(); else location.hash = v; }
+function route() {
+  const h = location.hash.slice(1), v = h === 'errors' ? 'analysis' : h === 'servers/add' ? 'servers' : VIEWS.includes(h) ? h : 'overview';
+  const changed = v !== view;
+  view = v;
+  for (const id of VIEWS) $('v-' + id).hidden = id !== v;
+  for (const a of $('nav').querySelectorAll('a')) if (a.dataset.v === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  document.title = `${t('nav.' + v)} · ringbearer`;
+  // One set of server cards: it moves to the view that shows it.
+  const slot = v === 'overview' ? $('ov-slot') : $('srv-slot');
+  if ((v === 'overview' || v === 'servers') && $('grid').parentNode !== slot) slot.append($('grid'));
+  if (v === 'overview' && changed) ovLoad();
+  if (v === 'analysis') {
+    if (h === 'errors' && !anErrs) $('an-errors').click();
+    else if (h === 'analysis' && anErrs) { anErrs = false; viewOn(''); $('an-errs').hidden = true; $('an-over').hidden = false; anLoad(); }
+    else if (changed) anLoad();
+  }
+  if (h === 'servers/add') { history.replaceState(null, '', '#servers'); edit(); }
+  if (h === 'connect' && !first) openConnect();
+}
+window.addEventListener('hashchange', route);
+
+i18n(document);
+$('lang').value = lang;
+applyTheme(); segSync();
+route();
 poll();
 setInterval(loadLog, 3000);
+setInterval(() => { if (view === 'overview' && !document.hidden) ovLoad(); }, 60000);
 </script>
 </body>
 </html>

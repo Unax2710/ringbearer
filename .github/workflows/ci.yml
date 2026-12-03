@@ -144,17 +144,29 @@ jobs:
               -d '{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"missing","arguments":{"topic":"ci"}}}'
           done
           curl -sS "$BASE/admin/analysis/errors?period=24h"; echo
-          chrome() { google-chrome --headless --disable-gpu --no-sandbox --window-size=1400,1000 --virtual-time-budget=5000 "$@"; }
-          chrome --screenshot="$RUNNER_TEMP/shots/dashboard.png" "$BASE/"
-          chrome --screenshot="$RUNNER_TEMP/shots/connect.png" "$BASE/#connect"
-          # The dashboard follows prefers-color-scheme: --force-dark-mode makes headless Chrome report dark.
-          chrome --force-dark-mode --screenshot="$RUNNER_TEMP/shots/dashboard-dark.png" "$BASE/"
-          chrome --screenshot="$RUNNER_TEMP/shots/analysis.png" "$BASE/#analysis"
-          chrome --force-dark-mode --screenshot="$RUNNER_TEMP/shots/analysis-dark.png" "$BASE/#analysis"
-          chrome --screenshot="$RUNNER_TEMP/shots/errors.png" "$BASE/#errors"
-          chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/narrow.png" "$BASE/"
-          chrome --dump-dom "$BASE/" > "$RUNNER_TEMP/shots/dashboard.html"
-          for c in ts-sdk-check py-sdk-check __proto__; do grep -q ">$c<" "$RUNNER_TEMP/shots/dashboard.html" || { echo "no $c badge on the dashboard"; exit 1; }; done
+          # A fresh profile per launch: no theme or language kept in localStorage from one shot to the next.
+          chrome() { google-chrome --headless --disable-gpu --no-sandbox --user-data-dir="$(mktemp -d)" --window-size=1400,1000 --virtual-time-budget=5000 "$@"; }
+          # Names: <view>-<theme>-<lang>.png. The theme follows the system by default: --force-dark-mode makes headless Chrome report dark.
+          # ?lang= picks the language for that page only.
+          shot() { # view theme lang hash
+            local dark=()
+            if [ "$2" = dark ]; then dark=(--force-dark-mode); fi
+            chrome "${dark[@]}" --screenshot="$RUNNER_TEMP/shots/$1-$2-$3.png" "$BASE/?lang=$3#$4"
+          }
+          for l in fr de; do for th in light dark; do shot overview $th $l overview; done; done
+          shot overview light en overview
+          shot connect light en connect
+          chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-360.png" "$BASE/?lang=fr#overview"
+          chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-de-360.png" "$BASE/?lang=de#overview"
+          shot analysis light en analysis
+          shot errors light en errors
+          # Script errors show on stderr: the only trace of a broken page besides the missing badges below.
+          chrome --enable-logging=stderr --v=0 --dump-dom "$BASE/" > "$RUNNER_TEMP/shots/dashboard.html" 2> "$RUNNER_TEMP/shots/console-en.txt"
+          chrome --enable-logging=stderr --v=0 --dump-dom "$BASE/?lang=de" > "$RUNNER_TEMP/shots/dashboard-de.html" 2> "$RUNNER_TEMP/shots/console-de.txt"
+          grep -i "console\|uncaught" "$RUNNER_TEMP"/shots/console-*.txt || true
+          for f in dashboard dashboard-de; do
+            for c in ts-sdk-check py-sdk-check __proto__; do grep -q ">$c<" "$RUNNER_TEMP/shots/$f.html" || { echo "no $c badge on the dashboard ($f)"; exit 1; }; done
+          done
       - if: always()
         uses: actions/upload-artifact@v7
         with:

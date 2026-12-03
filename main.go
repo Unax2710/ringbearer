@@ -286,7 +286,8 @@ func newMux(reg *registry, g *guard) http.Handler {
 			MemoryMB float64        `json:"memoryMB"`
 			Servers  []serverStatus `json:"servers"`
 			Port     string         `json:"port"` // the relay's own port: the dashboard tells a reverse proxy from the relay serving HTTPS itself
-		}{Uptime: time.Since(reg.started).Round(time.Second).String(), MemoryMB: round1(float64(relayMemory()) / (1 << 20)), Port: port}
+			Version  string         `json:"version"`
+		}{Uptime: time.Since(reg.started).Round(time.Second).String(), MemoryMB: round1(float64(relayMemory()) / (1 << 20)), Port: port, Version: version}
 		for _, s := range servers {
 			out.Servers = append(out.Servers, s.status())
 		}
