@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
 ### Added
 
 - `GET /admin/status` reports the relay's `version`, and `sessions` (open sessions) next to `calls` and `errors` for each client of each server.
@@ -165,7 +167,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.7.0
