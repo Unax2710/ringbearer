@@ -151,6 +151,7 @@
   .kpi .v small { font-size:14px; font-weight:500; letter-spacing:0; color:var(--muted); }
   .kpi .d { margin-top:2px; font-size:12px; color:var(--muted); }
   .kpi .cl { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .kpi .cl .lbl { flex-basis:100%; }
   .up { color:var(--ok); } .down { color:var(--err); }
   .hero { grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); margin-bottom:14px; }
   .ch { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
@@ -415,7 +416,7 @@
 <header class="top">
   <div class="search" role="search">
     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="q" type="search" autocomplete="off" spellcheck="false" aria-controls="q-res" aria-expanded="false" data-i18n-aria-label="search.label" data-i18n-placeholder="search.ph">
+    <input id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-aria-label="search.label" data-i18n-placeholder="search.ph">
     <kbd aria-hidden="true">Ctrl K</kbd>
     <div class="q-res" id="q-res" role="group" data-i18n-aria-label="search.results" hidden></div>
   </div>
@@ -696,26 +697,26 @@ const I18N = {
   en: {
     'brand.tag': 'One MCP to rule them all', 'nav.label': 'Views',
     'nav.overview': 'Overview', 'nav.servers': 'Servers', 'nav.activity': 'Activity', 'nav.analysis': 'Analysis', 'nav.clients': 'Clients', 'nav.logs': 'Logs', 'nav.settings': 'Settings',
-    'nav.nServers': '{n} servers running or sleeping', 'nav.nClients': '{n} clients seen since the relay started',
+    'nav.nServers': '{n} servers running or sleeping', 'nav.nServers.one': '{n} server running or sleeping', 'nav.nClients': '{n} clients seen since the relay started', 'nav.nClients.one': '{n} client seen since the relay started',
     'foot.running': 'Relay running', 'foot.down': 'Relay unreachable', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'up {d}',
     'foot.meter': "The relay's share of the RAM used by the relay and its running servers ({v} in all)",
     'search.label': 'Search servers, tools and clients', 'search.ph': 'Search a server, a tool, a client…', 'search.none': 'No match', 'search.results': 'Search results',
     'search.server': 'Server', 'search.tool': 'Tool', 'search.client': 'Client',
-    'health': 'Healthy servers: {n} of {m}', 'health.none': 'No servers yet',
+    'health': '{n} of {m} servers healthy', 'health.one': '{n} of {m} server healthy', 'health.none': 'No servers yet',
     'theme.btn': 'Theme: {v}. Press to change', 'theme.light': 'light', 'theme.dark': 'dark', 'theme.system': 'system', 'lang.label': 'Language',
     'add': 'Add server', 'token.btn': 'Enter token',
     'banner.denied': 'Access token required: press Enter token', 'banner.down': 'Relay unreachable, retrying automatically', 'banner.since': ' · showing data from {t}',
     'say.back': 'Relay reachable again', 'say.state': '{name} is {state}',
     'ov.title': 'Overview', 'ov.sub': 'Everything running behind the relay, at a glance.',
     'kpi.servers': 'Servers', 'kpi.sleeping': '{n} sleeping', 'kpi.allRun': 'all running', 'kpi.sessions': 'Sessions',
-    'kpi.clientsTip': 'Clients seen since the relay started', 'kpi.noClient': 'no client yet',
+    'kpi.clientsTip': 'Clients seen since the relay started', 'kpi.clientsSeen': 'Clients seen:', 'kpi.noClient': 'no client yet',
     'kpi.calls': 'Calls {p}', 'kpi.errRate': 'Error rate', 'kpi.errTip': '{e} errors out of {r} requests', 'kpi.lat': 'Latency p90',
     'kpi.latSub': 'tools/call, weighted by calls', 'kpi.latTip': "Each tool's p90 (90 % of its calls are faster), averaged with its number of calls as weight: not a percentile over all calls.",
     'kpi.vsPrev': 'vs previous period', 'kpi.noPrev': 'nothing to compare with', 'kpi.noCall': 'no tool call in this period', 'kpi.pt': 'pt',
     'p.label': 'Period', 'p.24h': '24 h', 'p.7d': '7 d', 'p.30d': '30 d', 'p.45d': '45 d',
     'chart.hour': 'Calls per hour', 'chart.day': 'Calls per day', 'chart.aria': '{title}: {total} calls in all, at most {max}',
     'chart.tip': '{when}: {n} calls, {e} errors', 'chart.failed': 'Calls history unavailable: {e}',
-    'ram.title': 'RAM saved', 'ram.est': 'estimate', 'ram.share': 'With the relay, {s} sessions share {n} server processes.',
+    'ram.title': 'RAM saved', 'ram.est': 'estimate', 'ram.share': 'With the relay, {s} sessions share {n} server processes.', 'ram.share.one': 'With the relay, {s} sessions share {n} server process.',
     'ram.none': 'No server is shared by two sessions right now.', 'ram.without': 'Without relay', 'ram.with': 'With relay',
     'ram.method': 'From the current figures: each running server × (its sessions − 1), the copies the clients would otherwise start each on their own. The relay itself uses {r}.',
     'ov.servers': 'Servers', 'ov.seeAll': 'See all →', 'ov.live': 'Live activity', 'ov.liveTag': 'live',
@@ -739,26 +740,26 @@ const I18N = {
   fr: {
     'brand.tag': 'Un MCP pour les gouverner tous', 'nav.label': 'Vues',
     'nav.overview': 'Vue d’ensemble', 'nav.servers': 'Serveurs', 'nav.activity': 'Activité', 'nav.analysis': 'Analyse', 'nav.clients': 'Clients', 'nav.logs': 'Journaux', 'nav.settings': 'Configuration',
-    'nav.nServers': '{n} serveurs en marche ou en veille', 'nav.nClients': '{n} clients vus depuis le démarrage du relais',
+    'nav.nServers': '{n} serveurs en marche ou en veille', 'nav.nServers.one': '{n} serveur en marche ou en veille', 'nav.nClients': '{n} clients vus depuis le démarrage du relais', 'nav.nClients.one': '{n} client vu depuis le démarrage du relais',
     'foot.running': 'Relais actif', 'foot.down': 'Relais injoignable', 'foot.mem': 'Relais {mem} · {ver}', 'foot.up': 'actif depuis {d}',
     'foot.meter': 'Part du relais dans la RAM du relais et de ses serveurs actifs ({v} en tout)',
     'search.label': 'Rechercher serveurs, outils et clients', 'search.ph': 'Rechercher un serveur, un outil, un client…', 'search.none': 'Aucun résultat', 'search.results': 'Résultats de la recherche',
     'search.server': 'Serveur', 'search.tool': 'Outil', 'search.client': 'Client',
-    'health': 'Serveurs en bonne santé : {n} sur {m}', 'health.none': 'Aucun serveur pour l’instant',
+    'health': '{n} serveurs sur {m} en bonne santé', 'health.one': '{n} serveur sur {m} en bonne santé', 'health.none': 'Aucun serveur pour l’instant',
     'theme.btn': 'Thème : {v}. Appuyer pour changer', 'theme.light': 'clair', 'theme.dark': 'sombre', 'theme.system': 'système', 'lang.label': 'Langue',
     'add': 'Ajouter un serveur', 'token.btn': 'Saisir le jeton',
     'banner.denied': 'Jeton d’accès requis : appuyez sur Saisir le jeton', 'banner.down': 'Relais injoignable, nouvelle tentative automatique', 'banner.since': ' · données de {t}',
     'say.back': 'Relais de nouveau joignable', 'say.state': '{name} : {state}',
     'ov.title': 'Vue d’ensemble', 'ov.sub': 'Tout ce qui tourne derrière le relais, en un coup d’œil.',
     'kpi.servers': 'Serveurs', 'kpi.sleeping': '{n} en veille', 'kpi.allRun': 'tous en marche', 'kpi.sessions': 'Sessions',
-    'kpi.clientsTip': 'Clients vus depuis le démarrage du relais', 'kpi.noClient': 'aucun client pour l’instant',
+    'kpi.clientsTip': 'Clients vus depuis le démarrage du relais', 'kpi.clientsSeen': 'Clients vus :', 'kpi.noClient': 'aucun client pour l’instant',
     'kpi.calls': 'Appels {p}', 'kpi.errRate': 'Taux d’erreur', 'kpi.errTip': '{e} erreurs sur {r} requêtes', 'kpi.lat': 'Latence p90',
     'kpi.latSub': 'tools/call, pondérée par les appels', 'kpi.latTip': 'Le p90 de chaque outil (90 % de ses appels sont plus rapides), moyenné avec son nombre d’appels pour poids : ce n’est pas un centile sur l’ensemble des appels.',
     'kpi.vsPrev': 'vs période préc.', 'kpi.noPrev': 'rien à comparer', 'kpi.noCall': 'aucun appel d’outil sur la période', 'kpi.pt': 'pt',
     'p.label': 'Période', 'p.24h': '24 h', 'p.7d': '7 j', 'p.30d': '30 j', 'p.45d': '45 j',
     'chart.hour': 'Appels par heure', 'chart.day': 'Appels par jour', 'chart.aria': '{title} : {total} appels en tout, au plus {max}',
     'chart.tip': '{when} : {n} appels, {e} erreurs', 'chart.failed': 'Historique des appels indisponible : {e}',
-    'ram.title': 'RAM économisée', 'ram.est': 'estimation', 'ram.share': 'Avec le relais, {s} sessions partagent {n} processus serveur.',
+    'ram.title': 'RAM économisée', 'ram.est': 'estimation', 'ram.share': 'Avec le relais, {s} sessions partagent {n} processus serveur.', 'ram.share.one': 'Avec le relais, {s} sessions partagent {n} processus serveur.',
     'ram.none': 'Aucun serveur n’est partagé par deux sessions en ce moment.', 'ram.without': 'Sans relais', 'ram.with': 'Avec relais',
     'ram.method': 'D’après les chiffres actuels : chaque serveur actif × (ses sessions − 1), les copies que les clients lanceraient sinon chacun de leur côté. Le relais lui-même utilise {r}.',
     'ov.servers': 'Serveurs', 'ov.seeAll': 'Tout voir →', 'ov.live': 'Activité en direct', 'ov.liveTag': 'en direct',
@@ -782,26 +783,26 @@ const I18N = {
   de: {
     'brand.tag': 'Ein MCP, sie alle zu knechten', 'nav.label': 'Ansichten',
     'nav.overview': 'Übersicht', 'nav.servers': 'Server', 'nav.activity': 'Aktivität', 'nav.analysis': 'Analyse', 'nav.clients': 'Clients', 'nav.logs': 'Protokolle', 'nav.settings': 'Einstellungen',
-    'nav.nServers': '{n} Server laufen oder ruhen', 'nav.nClients': '{n} Clients seit dem Start des Relays',
+    'nav.nServers': '{n} Server laufen oder ruhen', 'nav.nServers.one': '{n} Server läuft oder ruht', 'nav.nClients': '{n} Clients seit dem Start des Relays', 'nav.nClients.one': '{n} Client seit dem Start des Relays',
     'foot.running': 'Relay läuft', 'foot.down': 'Relay nicht erreichbar', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'läuft seit {d}',
     'foot.meter': 'Anteil des Relays am RAM von Relay und laufenden Servern ({v} insgesamt)',
     'search.label': 'Server, Tools und Clients suchen', 'search.ph': 'Server, Tool oder Client suchen…', 'search.none': 'Keine Treffer', 'search.results': 'Suchergebnisse',
     'search.server': 'Server', 'search.tool': 'Tool', 'search.client': 'Client',
-    'health': 'Fehlerfreie Server: {n} von {m}', 'health.none': 'Noch keine Server',
+    'health': '{n} von {m} Servern fehlerfrei', 'health.one': '{n} von {m} Server fehlerfrei', 'health.none': 'Noch keine Server',
     'theme.btn': 'Design: {v}. Zum Ändern drücken', 'theme.light': 'hell', 'theme.dark': 'dunkel', 'theme.system': 'System', 'lang.label': 'Sprache',
     'add': 'Server hinzufügen', 'token.btn': 'Token eingeben',
     'banner.denied': 'Zugriffstoken erforderlich: „Token eingeben“ drücken', 'banner.down': 'Relay nicht erreichbar, neuer Versuch läuft automatisch', 'banner.since': ' · Daten von {t}',
     'say.back': 'Relay wieder erreichbar', 'say.state': '{name}: {state}',
     'ov.title': 'Übersicht', 'ov.sub': 'Alles, was hinter dem Relay läuft, auf einen Blick.',
     'kpi.servers': 'Server', 'kpi.sleeping': '{n} im Ruhezustand', 'kpi.allRun': 'alle laufen', 'kpi.sessions': 'Sitzungen',
-    'kpi.clientsTip': 'Seit dem Start des Relays gesehene Clients', 'kpi.noClient': 'noch kein Client',
+    'kpi.clientsTip': 'Seit dem Start des Relays gesehene Clients', 'kpi.clientsSeen': 'Gesehene Clients:', 'kpi.noClient': 'noch kein Client',
     'kpi.calls': 'Aufrufe {p}', 'kpi.errRate': 'Fehlerquote', 'kpi.errTip': '{e} Fehler bei {r} Anfragen', 'kpi.lat': 'Latenz p90',
     'kpi.latSub': 'tools/call, nach Aufrufen gewichtet', 'kpi.latTip': 'Das p90 jedes Tools (90 % seiner Aufrufe sind schneller), mit seiner Zahl von Aufrufen gewichtet gemittelt: kein Perzentil über alle Aufrufe.',
     'kpi.vsPrev': 'ggü. Vorperiode', 'kpi.noPrev': 'kein Vergleich möglich', 'kpi.noCall': 'kein Tool-Aufruf im Zeitraum', 'kpi.pt': 'Pkt.',
     'p.label': 'Zeitraum', 'p.24h': '24 Std.', 'p.7d': '7 T.', 'p.30d': '30 T.', 'p.45d': '45 T.',
     'chart.hour': 'Aufrufe pro Stunde', 'chart.day': 'Aufrufe pro Tag', 'chart.aria': '{title}: {total} Aufrufe insgesamt, höchstens {max}',
     'chart.tip': '{when}: {n} Aufrufe, {e} Fehler', 'chart.failed': 'Aufrufverlauf nicht verfügbar: {e}',
-    'ram.title': 'Eingesparter RAM', 'ram.est': 'Schätzung', 'ram.share': 'Mit dem Relay teilen sich {s} Sitzungen {n} Serverprozesse.',
+    'ram.title': 'Eingesparter RAM', 'ram.est': 'Schätzung', 'ram.share': 'Mit dem Relay teilen sich {s} Sitzungen {n} Serverprozesse.', 'ram.share.one': 'Mit dem Relay teilen sich {s} Sitzungen {n} Serverprozess.',
     'ram.none': 'Derzeit teilen sich keine zwei Sitzungen einen Server.', 'ram.without': 'Ohne Relay', 'ram.with': 'Mit Relay',
     'ram.method': 'Aus den aktuellen Werten: jeder laufende Server × (seine Sitzungen − 1), die Kopien, die sonst jeder Client selbst starten würde. Das Relay selbst belegt {r}.',
     'ov.servers': 'Server', 'ov.seeAll': 'Alle anzeigen →', 'ov.live': 'Live-Aktivität', 'ov.liveTag': 'live',
@@ -825,26 +826,26 @@ const I18N = {
   es: {
     'brand.tag': 'Un MCP para gobernarlos a todos', 'nav.label': 'Vistas',
     'nav.overview': 'Resumen', 'nav.servers': 'Servidores', 'nav.activity': 'Actividad', 'nav.analysis': 'Análisis', 'nav.clients': 'Clientes', 'nav.logs': 'Registros', 'nav.settings': 'Ajustes',
-    'nav.nServers': '{n} servidores en marcha o en reposo', 'nav.nClients': '{n} clientes vistos desde que arrancó el relay',
+    'nav.nServers': '{n} servidores en marcha o en reposo', 'nav.nServers.one': '{n} servidor en marcha o en reposo', 'nav.nClients': '{n} clientes vistos desde que arrancó el relay', 'nav.nClients.one': '{n} cliente visto desde que arrancó el relay',
     'foot.running': 'Relay activo', 'foot.down': 'Relay inaccesible', 'foot.mem': 'Relay {mem} · {ver}', 'foot.up': 'activo desde hace {d}',
     'foot.meter': 'Parte del relay en la RAM del relay y de sus servidores activos ({v} en total)',
     'search.label': 'Buscar servidores, herramientas y clientes', 'search.ph': 'Buscar un servidor, una herramienta, un cliente…', 'search.none': 'Sin resultados', 'search.results': 'Resultados de la búsqueda',
     'search.server': 'Servidor', 'search.tool': 'Herramienta', 'search.client': 'Cliente',
-    'health': 'Servidores en buen estado: {n} de {m}', 'health.none': 'Aún no hay servidores',
+    'health': '{n} de {m} servidores en buen estado', 'health.one': '{n} de {m} servidor en buen estado', 'health.none': 'Aún no hay servidores',
     'theme.btn': 'Tema: {v}. Pulse para cambiar', 'theme.light': 'claro', 'theme.dark': 'oscuro', 'theme.system': 'sistema', 'lang.label': 'Idioma',
     'add': 'Añadir servidor', 'token.btn': 'Introducir token',
     'banner.denied': 'Se requiere un token de acceso: pulse Introducir token', 'banner.down': 'Relay inaccesible, reintentando automáticamente', 'banner.since': ' · datos de {t}',
     'say.back': 'Relay accesible de nuevo', 'say.state': '{name}: {state}',
     'ov.title': 'Resumen', 'ov.sub': 'Todo lo que funciona detrás del relay, de un vistazo.',
     'kpi.servers': 'Servidores', 'kpi.sleeping': '{n} en reposo', 'kpi.allRun': 'todos en marcha', 'kpi.sessions': 'Sesiones',
-    'kpi.clientsTip': 'Clientes vistos desde que arrancó el relay', 'kpi.noClient': 'aún no hay clientes',
+    'kpi.clientsTip': 'Clientes vistos desde que arrancó el relay', 'kpi.clientsSeen': 'Clientes vistos:', 'kpi.noClient': 'aún no hay clientes',
     'kpi.calls': 'Llamadas {p}', 'kpi.errRate': 'Tasa de errores', 'kpi.errTip': '{e} errores de {r} solicitudes', 'kpi.lat': 'Latencia p90',
     'kpi.latSub': 'tools/call, ponderada por llamadas', 'kpi.latTip': 'El p90 de cada herramienta (el 90 % de sus llamadas son más rápidas), promediado con su número de llamadas como peso: no es un percentil sobre todas las llamadas.',
     'kpi.vsPrev': 'vs periodo anterior', 'kpi.noPrev': 'nada con qué comparar', 'kpi.noCall': 'ninguna llamada a herramientas en el periodo', 'kpi.pt': 'pt',
     'p.label': 'Periodo', 'p.24h': '24 h', 'p.7d': '7 d', 'p.30d': '30 d', 'p.45d': '45 d',
     'chart.hour': 'Llamadas por hora', 'chart.day': 'Llamadas por día', 'chart.aria': '{title}: {total} llamadas en total, como máximo {max}',
     'chart.tip': '{when}: {n} llamadas, {e} errores', 'chart.failed': 'Historial de llamadas no disponible: {e}',
-    'ram.title': 'RAM ahorrada', 'ram.est': 'estimación', 'ram.share': 'Con el relay, {s} sesiones comparten {n} procesos de servidor.',
+    'ram.title': 'RAM ahorrada', 'ram.est': 'estimación', 'ram.share': 'Con el relay, {s} sesiones comparten {n} procesos de servidor.', 'ram.share.one': 'Con el relay, {s} sesiones comparten {n} proceso de servidor.',
     'ram.none': 'Ningún servidor está compartido por dos sesiones ahora mismo.', 'ram.without': 'Sin relay', 'ram.with': 'Con relay',
     'ram.method': 'Según las cifras actuales: cada servidor activo × (sus sesiones − 1), las copias que cada cliente arrancaría si no por su cuenta. El propio relay usa {r}.',
     'ov.servers': 'Servidores', 'ov.seeAll': 'Ver todos →', 'ov.live': 'Actividad en directo', 'ov.liveTag': 'en directo',
@@ -872,6 +873,9 @@ const lang = [urlLang, localStorage.getItem(LANG_KEY), (navigator.language || ''
 document.documentElement.lang = lang;
 // A key missing in a language falls back to English; {name} placeholders take vars.
 const t = (k, vars) => (I18N[lang][k] ?? I18N.en[k] ?? '').replace(/\{(\w+)\}/g, (m, v) => vars && v in vars ? vars[v] : m);
+// Singular forms: key.one when the language's plural rule says "one" for count (French: 0 and 1).
+const plural = new Intl.PluralRules(lang);
+const tn = (k, count, vars) => t(plural.select(count) === 'one' && Object.hasOwn(I18N[lang], k + '.one') ? k + '.one' : k, vars);
 // Static texts: data-i18n (text), data-i18n-<attr> (title, aria-label, placeholder).
 function i18n(root) {
   for (const e of root.querySelectorAll('[data-i18n]')) e.textContent = t(e.dataset.i18n);
@@ -990,7 +994,7 @@ function render(data) {
   for (const s of servers) n[mapState(s)] = (n[mapState(s)] || 0) + 1;
   // Healthy: running, or asleep until the next request. The pill's title spells out every state.
   const healthy = (n.running || 0) + (n.idle || 0);
-  set($('h-text'), servers.length ? t('health', { n: nf.format(healthy), m: nf.format(servers.length) }) : t('health.none'));
+  set($('h-text'), servers.length ? tn('health', servers.length, { n: nf.format(healthy), m: nf.format(servers.length) }) : t('health.none'));
   $('h-dot').className = 'dot' + (n.crashed ? ' err' : healthy < servers.length ? ' warn' : '');
   $('health').title = ['running', 'idle', 'starting', 'crashed', 'stopped'].filter(k => n[k]).map(k => `${stName(k)}: ${nf.format(n[k])}`).join(' · ');
   $('empty').hidden = servers.length > 0;
@@ -1057,7 +1061,7 @@ function relayFigures(data, servers, n) {
   const ver = data.version || '';
   set($('f-mem'), t('foot.mem', { mem: mb(data.memoryMB), ver: /^\d/.test(ver) ? 'v' + ver : ver }));
   set($('n-servers'), servers.length ? nf.format(servers.length) : '');
-  $('n-servers').title = t('nav.nServers', { n: nf.format(servers.length) });
+  $('n-servers').title = tn('nav.nServers', servers.length, { n: nf.format(servers.length) });
 
   set($('k-run'), nf.format(n.running || 0)); set($('k-tot'), ' / ' + nf.format(servers.length));
   const sleeping = n.idle || 0, allRun = servers.length > 0 && n.running === servers.length, kd = $('k-srv-d');
@@ -1071,7 +1075,7 @@ function relayFigures(data, servers, n) {
   // RAM saved (an estimate): without the relay every session would start its own copy of each running server.
   const saved = run.reduce((a, s) => a + s.memoryMB * Math.max(s.sessions - 1, 0), 0), without = srvMem + saved;
   set($('ram-big'), saved ? '−' + mb(saved) : mb(0));
-  set($('ram-txt'), saved ? t('ram.share', { s: nf.format(sessions), n: nf.format(run.length) }) : t('ram.none'));
+  set($('ram-txt'), saved ? tn('ram.share', run.length, { s: nf.format(sessions), n: nf.format(run.length) }) : t('ram.none'));
   set($('ram-wo'), mb(without)); set($('ram-w'), mb(srvMem));
   $('ram-wo-bar').style.width = without ? '100%' : '0';
   $('ram-w-bar').style.width = (without ? 100 * srvMem / without : 0) + '%';
@@ -1466,9 +1470,10 @@ function renderLive(servers) {
   if (box.dataset.v !== names.join('\n')) {
     box.dataset.v = names.join('\n');
     box.title = t('kpi.clientsTip');
-    box.replaceChildren(...names.length ? names.map(c => badge(c)) : [t('kpi.noClient')]);
+    // Sessions per client are not in the API: the names are the clients seen, and the label says so.
+    box.replaceChildren(...names.length ? [el('span', 'lbl', t('kpi.clientsSeen')), ...names.map(c => badge(c))] : [t('kpi.noClient')]);
     set($('n-clients'), names.length ? nf.format(names.length) : '');
-    $('n-clients').title = t('nav.nClients', { n: nf.format(names.length) });
+    $('n-clients').title = tn('nav.nClients', names.length, { n: nf.format(names.length) });
   }
   const recent = calls.slice(-8).reverse();
   $('ov-act-e').hidden = recent.length > 0;
@@ -2188,7 +2193,7 @@ function searchItems(s) {
 }
 function search() {
   const s = q.value.trim().toLowerCase();
-  q.setAttribute('aria-expanded', !!s); qres.hidden = !s;
+  qres.hidden = !s;
   if (!s) return;
   const items = searchItems(s);
   qres.replaceChildren(...items.length ? items.map(([k, label, fn]) => {
@@ -2211,7 +2216,7 @@ qres.onkeydown = e => {
   else if (e.key === 'Escape') { e.stopPropagation(); q.value = ''; search(); q.focus(); }
 };
 // Results close when focus leaves the search box (after a click on a result has run).
-q.parentNode.addEventListener('focusout', () => setTimeout(() => { if (!q.parentNode.contains(document.activeElement)) { qres.hidden = true; q.setAttribute('aria-expanded', 'false'); } }, 150));
+q.parentNode.addEventListener('focusout', () => setTimeout(() => { if (!q.parentNode.contains(document.activeElement)) qres.hidden = true; }, 150));
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); q.focus(); q.select(); } });
 
 // ---- Theme (system by default) and language, both kept in this browser ----
