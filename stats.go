@@ -484,13 +484,23 @@ type overview struct {
 	Prev    *statTotals   `json:"prev,omitempty"`
 	Servers []serverCalls `json:"servers"`
 	Tools   []*toolStats  `json:"tools"`
+	// Heaviest and Delivered are of tools/call only (tools/list is counted apart), without the cancelled and replayed calls.
+	Heaviest  []heavyCall `json:"heaviest"`
+	Delivered []toolBytes `json:"delivered"`
+}
+
+// toolBytes is a tool's share of the bytes delivered: the share is Bytes of the totals' callBytes.
+type toolBytes struct {
+	Server string `json:"server"`
+	Name   string `json:"name"`
+	Bytes  int64  `json:"bytes"`
 }
 
 // overview computes the overview of w for client ("" for all). Clients lists those of the period before the
 // filter: the dashboard offers them all.
 func (c *statsCache) overview(dir string, now time.Time, w statWindow, client string) *overview {
 	days, truncated := c.days(dir, now, w.oldest(), w.last)
-	o := &overview{statsHead: w.head(days, truncated, ""), Servers: []serverCalls{}, Tools: []*toolStats{}}
+	o := &overview{statsHead: w.head(days, truncated, ""), Servers: []serverCalls{}, Tools: []*toolStats{}, Heaviest: []heavyCall{}, Delivered: []toolBytes{}}
 	var prev statTotals
 	var first int64
 	clients := map[string]bool{}
@@ -518,6 +528,9 @@ func (c *statsCache) overview(dir string, now time.Time, w statWindow, client st
 					tools[tk] = t
 				}
 				t.add(l, k.method)
+				if l.bytes > 0 && k.method == "tools/call" && l.status != statusCancelled && l.status != statusReplayed {
+					o.Heaviest = keepHeaviest(o.Heaviest, heavyCall{Server: k.server, Tool: k.name, Time: time.Unix(0, l.at), Client: k.client, Bytes: l.bytes, Ms: msOf(l.ms), Status: statuses[l.status]})
+				}
 			}
 		}
 	}
@@ -538,7 +551,14 @@ func (c *statsCache) overview(dir string, now time.Time, w statWindow, client st
 		t.done()
 		o.Tools = append(o.Tools, t)
 		calls[t.Server] += t.Calls
+		if t.Method == "tools/call" && t.t.CallBytes > 0 {
+			o.Delivered = append(o.Delivered, toolBytes{t.Server, t.Name, t.t.CallBytes})
+		}
 	}
+	slices.SortFunc(o.Delivered, func(a, b toolBytes) int {
+		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Server, b.Server), cmp.Compare(a.Name, b.Name))
+	})
+	o.Delivered = o.Delivered[:min(len(o.Delivered), maxHeaviest)]
 	slices.SortFunc(o.Tools, func(a, b *toolStats) int {
 		return cmp.Or(cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Server, b.Server), cmp.Compare(a.Method, b.Method), cmp.Compare(a.Name, b.Name))
 	})
@@ -569,7 +589,10 @@ type clientCalls struct {
 	Calls  int    `json:"calls"`
 }
 
+// heavyCall is one response. Server and Tool are set in the overview's ranking, where the tools are mixed.
 type heavyCall struct {
+	Server string    `json:"server,omitempty"`
+	Tool   string    `json:"tool,omitempty"`
 	Time   time.Time `json:"time"`
 	Client string    `json:"client"`
 	Bytes  int32     `json:"bytes"`
@@ -577,9 +600,19 @@ type heavyCall struct {
 	Status string    `json:"status"`
 }
 
-// heavier orders by size, the most recent first at equal size.
+// heavier orders by size, the most recent first at equal size, then by name so that the order is always the same.
 func heavier(a, b heavyCall) int {
-	return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), b.Time.Compare(a.Time))
+	return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), b.Time.Compare(a.Time), cmp.Compare(a.Server, b.Server), cmp.Compare(a.Tool, b.Tool), cmp.Compare(a.Client, b.Client))
+}
+
+// keepHeaviest adds h to the maxHeaviest heaviest calls of list.
+func keepHeaviest(list []heavyCall, h heavyCall) []heavyCall {
+	if len(list) == maxHeaviest && h.Bytes < list[maxHeaviest-1].Bytes {
+		return list
+	}
+	list = append(list, h)
+	slices.SortFunc(list, heavier)
+	return list[:min(len(list), maxHeaviest)]
 }
 
 // toolDetail is the Analysis tab's detail of one tool: why it fails, who calls it, how often with the same arguments.
@@ -630,10 +663,8 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 			if l.status != statusCancelled {
 				ms = append(ms, l.ms)
 			}
-			if l.bytes > 0 && (len(t.Heaviest) < maxHeaviest || l.bytes >= t.Heaviest[maxHeaviest-1].Bytes) {
-				t.Heaviest = append(t.Heaviest, heavyCall{Time: time.Unix(0, l.at), Client: lk.client, Bytes: l.bytes, Ms: msOf(l.ms), Status: statuses[l.status]})
-				slices.SortFunc(t.Heaviest, heavier)
-				t.Heaviest = t.Heaviest[:min(len(t.Heaviest), maxHeaviest)]
+			if l.bytes > 0 {
+				t.Heaviest = keepHeaviest(t.Heaviest, heavyCall{Time: time.Unix(0, l.at), Client: lk.client, Bytes: l.bytes, Ms: msOf(l.ms), Status: statuses[l.status]})
 			}
 		}
 	}

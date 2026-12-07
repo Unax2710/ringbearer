@@ -847,3 +847,81 @@ func TestStatLineSize(t *testing.T) {
 		t.Errorf("statLine is %d bytes, want 40 at most", n)
 	}
 }
+
+// The overview's heaviest responses: tools/call only, all servers together, the period's own, without the cancelled
+// and replayed calls; the largest first, the most recent first at equal size, then by server; the first five.
+func TestAnalysisHeaviestResponses(t *testing.T) {
+	dir := t.TempDir()
+	call := func(when, server, method, name, status string, bytes int) callRecord {
+		return callRecord{Time: localTime(t, when), Client: "cc", Server: server, Method: method, Name: name, Ms: 1, Status: status, Bytes: bytes}
+	}
+	writeDay(t, dir, "2026-06-03", call("2026-06-03 12:00", "db", "tools/call", "run_select", "ok", 9000)) // before the period
+	writeDay(t, dir, "2026-06-08",
+		call("2026-06-08 09:00", "db", "tools/call", "run_select", "ok", 400),
+		call("2026-06-08 09:01", "db", "tools/call", "run_select", "cancelled", 5000),
+		call("2026-06-08 09:02", "db", "tools/list", "", "ok", 7000))
+	other := call("2026-06-09 10:00", "fs", "tools/call", "read", "tool error", 800)
+	other.Client = "codex"
+	writeDay(t, dir, "2026-06-09", other, call("2026-06-09 10:01", "fs", "tools/call", "read", "replayed", 6000))
+	writeDay(t, dir, "2026-06-10",
+		call("2026-06-10 10:00", "fs", "tools/call", "read", "ok", 400),
+		call("2026-06-10 10:00", "db", "tools/call", "run_select", "ok", 400),
+		call("2026-06-10 11:00", "db", "tools/call", "run_select", "ok", 100),
+		call("2026-06-10 12:00", "db", "tools/call", "run_select", "ok", 50),
+		call("2026-06-10 12:01", "db", "tools/call", "run_select", "ok", 20))
+
+	o := overviewOf(t, &statsCache{}, dir, localTime(t, "2026-06-10 15:00"), "7d", "")
+	var got []string
+	for _, h := range o.Heaviest {
+		got = append(got, fmt.Sprintf("%s/%s %s %d %s", h.Server, h.Tool, h.Client, h.Bytes, h.Time.Format("01-02 15:04")))
+	}
+	want := []string{"fs/read codex 800 06-09 10:00", "db/run_select cc 400 06-10 10:00", "fs/read cc 400 06-10 10:00", "db/run_select cc 400 06-08 09:00", "db/run_select cc 100 06-10 11:00"}
+	if !slices.Equal(got, want) {
+		t.Errorf("heaviest %q, want %q", got, want)
+	}
+
+	// The client filter narrows the ranking as it does the rest of the overview.
+	o = overviewOf(t, &statsCache{}, dir, localTime(t, "2026-06-10 15:00"), "7d", "codex")
+	if len(o.Heaviest) != 1 || o.Heaviest[0].Tool != "read" {
+		t.Errorf("heaviest of codex %v", o.Heaviest)
+	}
+
+	// No call with a response: an empty list, not null.
+	o = overviewOf(t, &statsCache{}, t.TempDir(), localTime(t, "2026-06-10 15:00"), "7d", "")
+	if o.Heaviest == nil || o.Delivered == nil {
+		t.Errorf("heaviest %v, delivered %v: want empty lists", o.Heaviest, o.Delivered)
+	}
+}
+
+// The overview's share of the bytes delivered by tool: tools/call of the period only, the largest first (equal
+// totals by server, then name), the first five; the total to take the share of is the totals' callBytes.
+func TestAnalysisDeliveredByTool(t *testing.T) {
+	dir := t.TempDir()
+	call := func(when, server, method, name, status string, bytes int) callRecord {
+		return callRecord{Time: localTime(t, when), Client: "cc", Server: server, Method: method, Name: name, Ms: 1, Status: status, Bytes: bytes}
+	}
+	writeDay(t, dir, "2026-06-03", call("2026-06-03 12:00", "db", "tools/call", "a", "ok", 9000)) // before the period
+	writeDay(t, dir, "2026-06-09",
+		call("2026-06-09 10:00", "db", "tools/call", "a", "ok", 300),
+		call("2026-06-09 10:01", "db", "tools/call", "a", "ok", 200),
+		call("2026-06-09 10:02", "fs", "tools/call", "b", "ok", 500),
+		call("2026-06-09 10:03", "db", "tools/call", "c", "ok", 100),
+		call("2026-06-09 10:04", "db", "tools/call", "d", "tool error", 50),
+		call("2026-06-09 10:05", "db", "tools/call", "e", "ok", 40),
+		call("2026-06-09 10:06", "db", "tools/call", "f", "ok", 30),
+		call("2026-06-09 10:07", "db", "tools/call", "g", "cancelled", 0),
+		call("2026-06-09 10:08", "db", "tools/list", "", "ok", 9999))
+
+	o := overviewOf(t, &statsCache{}, dir, localTime(t, "2026-06-10 15:00"), "7d", "")
+	var got []string
+	for _, d := range o.Delivered {
+		got = append(got, fmt.Sprintf("%s/%s %d", d.Server, d.Name, d.Bytes))
+	}
+	want := []string{"db/a 500", "fs/b 500", "db/c 100", "db/d 50", "db/e 40"}
+	if !slices.Equal(got, want) {
+		t.Errorf("delivered %q, want %q", got, want)
+	}
+	if o.Totals.CallBytes != 1220 {
+		t.Errorf("callBytes %d, want 1220", o.Totals.CallBytes)
+	}
+}
