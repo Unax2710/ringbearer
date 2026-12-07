@@ -459,10 +459,20 @@ func (b *bridge) listenLoop() {
 			gone := false
 			switch resp.StatusCode {
 			case http.StatusOK:
-				if failing {
-					log.Printf("notification stream restored")
+				// Restored only once the stream delivers something (an event, or the relay's keepalive within 20 s):
+				// a 200 that closes at once leaves a failing stream failing, its delay still growing.
+				body := resp.Body
+				br := bufio.NewReader(body)
+				if _, err := br.Peek(1); err == nil {
+					if failing {
+						log.Printf("notification stream restored")
+					}
+					wait, failing = time.Second, false
 				}
-				wait, failing = time.Second, false
+				resp.Body = struct {
+					io.Reader
+					io.Closer
+				}{br, body}
 				messages(resp, b.write)
 			case http.StatusNotFound:
 				// Otherwise the relay restarted while Desktop was idle: the next attempt uses the new session.
@@ -497,7 +507,7 @@ func (b *bridge) listenLoop() {
 		case <-b.ctx.Done():
 		case <-time.After(wait):
 		}
-		if failure != "" {
+		if failing {
 			wait = min(2*wait, 30*time.Second)
 		}
 	}

@@ -571,8 +571,9 @@ func (l *lockedLog) String() string {
 	return l.b.String()
 }
 
-// A failing GET stream is retried after 1 s, then 2 s, and after a success after 1 s again; the failure and the
-// recovery are logged once each, not once per attempt.
+// A failing GET stream is retried after 1 s, 2 s, 4 s...: a 200 that closes at once delivered nothing and does not
+// count as a recovery; one that delivered something (here the keepalive) brings the delay back to 1 s. The failure
+// and the recovery are logged once each, not once per attempt.
 func TestBridgeListenBackoff(t *testing.T) {
 	var mu sync.Mutex
 	var gets []time.Time
@@ -584,11 +585,13 @@ func TestBridgeListenBackoff(t *testing.T) {
 		switch {
 		case n <= 2:
 			http.Error(w, "busy", http.StatusServiceUnavailable)
-		case n == 3: // a stream the relay ends at once
+		case n == 3: // a stream that ends before sending anything
 			w.Header().Set("Content-Type", "text/event-stream")
+		case n == 4: // a stream that works, then ends
+			startSSE(w)
+			keepalive(w)
 		default:
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.WriteHeader(http.StatusOK)
+			startSSE(w)
 			flush(w)
 			<-r.Context().Done()
 		}
@@ -607,22 +610,25 @@ func TestBridgeListenBackoff(t *testing.T) {
 	b.ctx = ctx
 	go b.listenLoop()
 
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		mu.Lock()
 		n := len(gets)
 		mu.Unlock()
-		if n >= 4 {
+		if n >= 5 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d GET(s) in 10 s, want 4", n)
+			t.Fatalf("%d GET(s) in 20 s, want 5", n)
 		}
 	}
 	mu.Lock()
-	gaps := []time.Duration{gets[1].Sub(gets[0]), gets[2].Sub(gets[1]), gets[3].Sub(gets[2])}
+	var gaps []time.Duration
+	for i := 1; i < 5; i++ {
+		gaps = append(gaps, gets[i].Sub(gets[i-1]))
+	}
 	mu.Unlock()
-	if gaps[0] < 900*time.Millisecond || gaps[1] < 1800*time.Millisecond || gaps[2] >= 3*time.Second {
-		t.Errorf("delays between attempts %v, want about 1 s, 2 s, then 1 s again after the success", gaps)
+	if gaps[0] < 900*time.Millisecond || gaps[1] < 1800*time.Millisecond || gaps[2] < 3600*time.Millisecond || gaps[3] >= 3*time.Second {
+		t.Errorf("delays between attempts %v, want about 1 s, 2 s, 4 s (an empty 200 is no recovery), then 1 s again", gaps)
 	}
 	logs := out.String()
 	if n := strings.Count(logs, "notification stream failing (503"); n != 1 {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -81,6 +82,8 @@ type server struct {
 	maxBackoff time.Duration
 	// Copies of hungAfter and pingTimeout taken by newServer: a test changes them without racing older supervisors.
 	hungAfter, pingTimeout time.Duration
+
+	heard atomic.Int64 // UnixNano of the last line the child wrote on stdout, for watchHung
 
 	wmu sync.Mutex // serializes writes to the child's stdin
 
