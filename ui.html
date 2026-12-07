@@ -578,7 +578,7 @@
       <div class="card"><h3 data-i18n="an.fail"></h3><div id="an-fail"></div></div>
     </div>
     <div class="an-box"><h3 data-i18n="an.heavy"></h3>
-      <table><thead><tr><th data-i18n="an.c.tool"></th><th data-i18n="col.client"></th><th data-i18n="col.time"></th><th class="r" data-i18n="col.size"></th></tr></thead><tbody id="an-heavy"></tbody></table>
+      <table><thead><tr><th data-i18n="an.c.tool"></th><th class="r" data-i18n="col.size"></th><th data-i18n="col.client"></th><th data-i18n="col.time"></th></tr></thead><tbody id="an-heavy"></tbody></table>
       <p class="hint" id="an-heavy-e" data-i18n="kpi.noCall" hidden></p>
       <p class="hint" data-i18n="an.heavyNote"></p></div>
     <div class="an-box"><h3 data-i18n="an.share"></h3><div id="an-share"></div><p class="hint" data-i18n="an.shareNote"></p></div>
@@ -2542,10 +2542,10 @@ function anOverview(d, cln) {
   $('an-heavy-e').hidden = hv.length > 0;
   $('an-heavy').replaceChildren(...hv.map(h => {
     const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
-    td('call').textContent = `${h.server} · ${h.tool}`;
+    td().textContent = `${h.server} · ${h.tool}`;
+    const k = td('r num'); k.textContent = fmtTok(h.bytes); k.title = fmtKB(h.bytes);
     td().append(badge(h.client));
     td().textContent = new Date(h.time).toLocaleString(lang);
-    const k = td('r num'); k.textContent = fmtTok(h.bytes); k.title = fmtKB(h.bytes);
     return tr;
   }));
   const total = d.totals.callBytes;
