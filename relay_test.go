@@ -84,9 +84,13 @@ func fakeChild() {
 			json.Unmarshal(m.Params["capabilities"], &caps)
 			_, sawRoots = caps["roots"]
 			json.Unmarshal(m.Params["protocolVersion"], &initVersion)
-			reply(m.ID, map[string]any{"protocolVersion": "2025-06-18",
+			res := map[string]any{"protocolVersion": "2025-06-18",
 				"capabilities": map[string]any{"tools": map[string]any{"listChanged": true}, "extensions": map[string]any{"io.modelcontextprotocol/skills": map[string]any{}}},
-				"serverInfo":   map[string]any{"name": cmp.Or(os.Getenv("RELAY_FAKE_NAME"), "fake"), "version": "1"}})
+				"serverInfo":   map[string]any{"name": cmp.Or(os.Getenv("RELAY_FAKE_NAME"), "fake"), "version": "1"}}
+			if v := os.Getenv("RELAY_FAKE_INSTRUCTIONS"); v != "" {
+				res["instructions"] = v
+			}
+			reply(m.ID, res)
 		case "state":
 			reply(m.ID, map[string]any{"inits": inits, "sawRoots": sawRoots, "cancelled": cancelled, "pid": os.Getpid(), "initVersion": initVersion})
 		case "skills/list":

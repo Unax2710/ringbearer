@@ -110,8 +110,12 @@ func (s *server) discover(w http.ResponseWriter, r *http.Request, m msg, sess *s
 	s.mu.Lock()
 	var init msg
 	json.Unmarshal(s.initResult, &init)
+	extra := s.def.Instructions
 	s.calls["server/discover"]++
 	s.mu.Unlock()
+	if init != nil {
+		addInstructions(init, extra)
+	}
 	result := msg{"resultType": json.RawMessage(`"complete"`), "supportedVersions": mustJSON([]string{modernVersion}),
 		"capabilities": init["capabilities"], "_meta": mustJSON(msg{"io.modelcontextprotocol/serverInfo": init["serverInfo"]}),
 		// A child restart can change the capabilities: immediately stale, not shared.

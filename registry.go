@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // registry holds the server list and reloads it when the config file changes.
@@ -104,8 +105,14 @@ func checkDef(name string, def serverDef) error {
 	if t, err := time.ParseDuration(def.IdleTimeout); def.IdleTimeout != "" && (err != nil || t < 0 || t > 0 && t < time.Second) {
 		return fmt.Errorf("idleTimeout %q is not a duration of at least 1s like \"15m\" (\"0\" or absent: never stop)", def.IdleTimeout)
 	}
+	// Every session sends them to the model: a cap keeps that cost bounded.
+	if n := utf8.RuneCountInString(def.Instructions); n > maxInstructions {
+		return fmt.Errorf("instructions are %d characters long, over the limit of %d", n, maxInstructions)
+	}
 	return nil
 }
+
+const maxInstructions = 2000
 
 // reload applies the config, then mirrors its disabled servers into Claude Code (-sync-claude),
 // outside the registry lock: every MCP request takes it, and the sync writes a file.

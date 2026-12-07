@@ -49,12 +49,31 @@ You can also add and edit servers from the [dashboard](#dashboard) (**Add server
 | `env` | Variables added to the relay's own environment for this server. |
 | `enabled` | `false` keeps the entry without running it. Its URL `/servers/<name>/mcp` then answers as an MCP server with no tools and no instructions, so clients show it connected and empty instead of failed, and nothing of it reaches the model. A name that is not in `relay.json` at all answers 404. Default `true`. |
 | `idleTimeout` | A Go duration such as `"15m"` or `"1h30m"` (at least `1s`): start on first use, stop after that long without requests. Absent or `"0"`: always running. See [Saving RAM](#saving-ram). |
+| `instructions` | Text for the model, at most 2,000 characters, added after the server's own instructions (separated by a blank line) in the `initialize` result, or in `server/discover` for 2026-07-28 clients. It never replaces them; a server without instructions gets this text alone. See [Instructions](#instructions). |
 
 **`${VAR}` substitution.** `${NAME}` in `command`, `args` and `env` values is replaced with the variable from the relay's environment, so secrets can stay out of the file. If a variable is missing, that server does not start: the error appears as its last exit in the dashboard and in `relay.log`, and it is retried with a backoff. The other servers are not affected.
 
 When installed as a service on Linux, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
 
-**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A change to `instructions` alone does not restart it. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, `instructions` over 2,000 characters, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+
+### Instructions
+
+`instructions` gives the model a few lines about a server, its tools or your conventions, without changing the server:
+
+```json
+"github": {
+  "command": "github-mcp-server",
+  "args": ["stdio"],
+  "instructions": "Use the org acme by default. Never push to main."
+}
+```
+
+- **Appended, never replacing.** The text comes after the server's own instructions, separated by a blank line. A server without instructions gets this text alone.
+- **At most 2,000 characters.** A longer text makes the entry invalid in `relay.json` (skipped, see above) and is refused by the dashboard.
+- **A cost in every session.** Clients that use instructions usually put them in the model's context at the start of each session, so every character costs tokens in every session of every client, whether the server's tools are used or not. Keep it short.
+- **Clients that ignore `instructions` get nothing.** The field is part of the MCP `initialize` result, and not every client reads it: with those, this text never reaches the model.
+- **Changes.** Editing only `instructions` does not restart the server. New sessions get the new text; sessions already open keep the previous one until they reconnect, because MCP sends instructions once, at `initialize`.
 
 ## Commands and flags
 
@@ -121,7 +140,7 @@ Open <http://127.0.0.1:8802/> (the URL `install` and `status` print).
 - **Clients**: the clients with an open session (how many), then the others seen since the relay started, with their calls, errors and newest call; and the configuration snippet or command for Claude Code, Codex, Claude Desktop, Cursor and VS Code, with this relay's real URLs. **More clients** opens **Connect a client**, which has every client (see [Works with](clients.md#works-with)).
 - **Logs**: `relay.log` and each server's log, colored by level (from the words of each line), following the end.
 - **Settings**: what the relay reports: the address, the config file and whether it can be edited from the dashboard, the version, the servers, **Reload config**, the theme, the language and the access token.
-- **Add, edit, remove** servers in a form (name, command, arguments, environment, enabled, idle timeout). Disabled servers are listed separately so they can be enabled again. Names added from the dashboard are 1 to 64 characters among `A-Z a-z 0-9 . _ -` (starting with a letter or digit) and unique regardless of case; `relay` is reserved.
+- **Add, edit, remove** servers in a form (name, command, arguments, environment, idle timeout, instructions with a character counter, enabled). Disabled servers are listed separately so they can be enabled again. Names added from the dashboard are 1 to 64 characters among `A-Z a-z 0-9 . _ -` (starting with a letter or digit) and unique regardless of case; `relay` is reserved.
 - **Saving** rewrites `relay.json` atomically, keeps the previous version as `relay.json.bak`, and refuses a file the relay could not load. Keys come out sorted, and keys the dashboard does not know are kept. On Unix, both files are `0600` after an edit. A `relay.json` that is a symlink stays one: the target is replaced, and the `.bak` goes next to the target.
 - **Secrets in the form**: `command` and `args` are returned in clear, so put secrets in `env` as `${VAR}` references. An environment value is shown only if it is exactly one `${VAR}`; any other value is never sent back by the API: it shows as `•••• (unchanged)` and is kept if you leave it empty. This hides values from casual viewing, but it is not a barrier against someone who can edit the config (they can change the command). The real barrier is the access checks: a token when the relay is exposed, and `-read-only-config` if you want the dashboard to stay read-only.
 

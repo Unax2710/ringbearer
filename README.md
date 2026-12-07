@@ -137,7 +137,7 @@ Open the dashboard and press **Add server**, or edit `relay.json` (path printed 
 }
 ```
 
-All fields (`env`, `${VAR}` secrets, `enabled`, `idleTimeout`): [docs/configuration.md](https://github.com/Unax2710/ringbearer/blob/main/docs/configuration.md).
+All fields (`env`, `${VAR}` secrets, `enabled`, `idleTimeout`, `instructions`): [docs/configuration.md](https://github.com/Unax2710/ringbearer/blob/main/docs/configuration.md).
 
 ## Connect your clients
 

@@ -142,11 +142,12 @@ func (s *server) status() serverStatus {
 	return st
 }
 
-// setDef replaces the definition and reports whether it changed.
+// setDef replaces the definition and reports whether the child must restart for it.
 func (s *server) setDef(def serverDef) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if reflect.DeepEqual(s.def, def) {
+	if sameChild(s.def, def) {
+		s.def = def // instructions only: new sessions get them from s.def, open ones keep theirs (MCP sends them at initialize)
 		return false
 	}
 	s.def = def
@@ -158,6 +159,12 @@ func (s *server) setDef(def serverDef) bool {
 		s.asleep = false // idle stop turned off: run again (the caller restarts, which nudges)
 	}
 	return true
+}
+
+// sameChild: a and b run the same child; they may differ in instructions, which the relay adds itself.
+func sameChild(a, b serverDef) bool {
+	a.Instructions, b.Instructions = "", ""
+	return reflect.DeepEqual(a, b)
 }
 
 func (s *server) isStopped() bool {
