@@ -577,6 +577,11 @@
       <div class="card"><h3 data-i18n="an.slow"></h3><div id="an-slow"></div></div>
       <div class="card"><h3 data-i18n="an.fail"></h3><div id="an-fail"></div></div>
     </div>
+    <div class="an-box"><h3 data-i18n="an.heavy"></h3>
+      <table><thead><tr><th data-i18n="an.c.tool"></th><th class="r" data-i18n="col.size"></th><th data-i18n="col.client"></th><th data-i18n="col.time"></th></tr></thead><tbody id="an-heavy"></tbody></table>
+      <p class="hint" id="an-heavy-e" data-i18n="kpi.noCall" hidden></p>
+      <p class="hint" data-i18n="an.heavyNote"></p></div>
+    <div class="an-box"><h3 data-i18n="an.share"></h3><div id="an-share"></div><p class="hint" data-i18n="an.shareNote"></p></div>
     <div class="card an-never"><h3><span data-i18n="an.never"></span><span class="r" data-i18n="an.neverHint"></span></h3><div class="tags" id="an-unused"></div></div>
     <div class="an-box"><h3 data-i18n="an.chart"></h3><div id="an-chart"></div><p class="an-line" id="an-servers"></p></div>
     <div class="an-box"><h3 data-i18n="an.tools"></h3>
@@ -853,6 +858,7 @@ const I18N = {
     'an.views': 'Analysis views', 'an.seg.over': 'Overview', 'an.seg.cmp': 'Compare', 'an.seg.cln': 'Cleanup', 'an.seg.err': 'Errors', 'an.refresh': 'Refresh', 'an.failed': 'Analysis failed: {e}',
     'an.k.calls': 'Calls', 'an.k.errors': 'Errors', 'an.k.call': 'Size delivered · tools/call', 'an.k.list': 'Size delivered · tools/list', 'an.k.unused': 'Never-used tools', 'an.k.unusedOf': 'of {m} exposed', 'an.k.replays': 'Replays',
     'an.slow': 'Slowest tools (p90)', 'an.fail': 'Failing tools', 'an.noFail': 'No failing tool in this period.', 'an.errN': '{n} err',
+    'an.heavy': 'Heaviest responses', 'an.heavyNote': 'tools/call of the period, all servers together, size delivered. Cancelled and replayed calls are left out. Single responses have no previous period to compare with.', 'an.share': 'Share of the size delivered, by tool', 'an.shareNote': 'Top 5 tools. Shares are of all the period’s tools/call bytes, so they do not add up to 100 %.',
     'an.never': 'Never used', 'an.neverHint': 'candidates to disable: saves context', 'an.more': '+{n} more', 'an.less': 'Show fewer', 'an.noNever': 'Every listed tool was used.', 'an.noList': 'no tool list in the history yet',
     'an.chart': 'Calls and errors', 'an.chartHour': 'Calls and errors per hour', 'an.chartDay': 'Calls and errors per day', 'an.servers': 'Servers: {list}', 'an.tools': 'Tools', 'an.empty': 'No calls in this period.',
     'an.sizeNote': 'Size delivered: response bytes / 4, an estimate of what the servers sent back, not of what the model consumes. The size columns count tools/call only; the tool lists (tools/list) are counted apart, in the cards above.',
@@ -967,6 +973,7 @@ const I18N = {
     'an.views': 'Vues de l’analyse', 'an.seg.over': 'Vue d’ensemble', 'an.seg.cmp': 'Comparer', 'an.seg.cln': 'Nettoyage', 'an.seg.err': 'Erreurs', 'an.refresh': 'Actualiser', 'an.failed': 'Échec de l’analyse : {e}',
     'an.k.calls': 'Appels', 'an.k.errors': 'Erreurs', 'an.k.call': 'Taille livrée · tools/call', 'an.k.list': 'Taille livrée · tools/list', 'an.k.unused': 'Outils jamais utilisés', 'an.k.unusedOf': 'sur {m} exposés', 'an.k.replays': 'Rejeux',
     'an.slow': 'Outils les plus lents (p90)', 'an.fail': 'Outils en échec', 'an.noFail': 'Aucun outil en échec sur la période.', 'an.errN': '{n} err.',
+    'an.heavy': 'Réponses les plus lourdes', 'an.heavyNote': 'tools/call de la période, tous serveurs confondus, taille livrée. Les appels annulés et rejoués sont exclus. Une réponse isolée n’a pas de période précédente à comparer.', 'an.share': 'Part de la taille livrée, par outil', 'an.shareNote': 'Les 5 premiers outils. Les parts sont celles de tous les octets tools/call de la période : leur somme n’atteint donc pas 100 %.',
     'an.never': 'Jamais utilisés', 'an.neverHint': 'candidats à désactiver : économise du contexte', 'an.more': '+{n} autres', 'an.less': 'Afficher moins', 'an.noNever': 'Tous les outils listés ont servi.', 'an.noList': 'pas encore de liste d’outils dans l’historique',
     'an.chart': 'Appels et erreurs', 'an.chartHour': 'Appels et erreurs par heure', 'an.chartDay': 'Appels et erreurs par jour', 'an.servers': 'Serveurs : {list}', 'an.tools': 'Outils', 'an.empty': 'Aucun appel sur la période.',
     'an.sizeNote': 'Taille livrée : octets de réponse / 4, une estimation de ce que les serveurs ont renvoyé, pas de ce que le modèle consomme. Les colonnes de taille ne comptent que tools/call ; les listes d’outils (tools/list) sont comptées à part, dans les cartes ci-dessus.',
@@ -1081,6 +1088,7 @@ const I18N = {
     'an.views': 'Analyseansichten', 'an.seg.over': 'Übersicht', 'an.seg.cmp': 'Vergleich', 'an.seg.cln': 'Aufräumen', 'an.seg.err': 'Fehler', 'an.refresh': 'Aktualisieren', 'an.failed': 'Analyse fehlgeschlagen: {e}',
     'an.k.calls': 'Aufrufe', 'an.k.errors': 'Fehler', 'an.k.call': 'Gelieferte Größe · tools/call', 'an.k.list': 'Gelieferte Größe · tools/list', 'an.k.unused': 'Nie genutzte Tools', 'an.k.unusedOf': 'von {m} angebotenen', 'an.k.replays': 'Wiederholungen',
     'an.slow': 'Langsamste Tools (p90)', 'an.fail': 'Fehlschlagende Tools', 'an.noFail': 'Kein fehlschlagendes Tool im Zeitraum.', 'an.errN': '{n} Fehler',
+    'an.heavy': 'Schwerste Antworten', 'an.heavyNote': 'tools/call des Zeitraums, alle Server zusammen, gelieferte Größe. Abgebrochene und wiederholte Aufrufe sind ausgenommen. Einzelne Antworten haben keinen Vorzeitraum zum Vergleichen.', 'an.share': 'Anteil der gelieferten Größe je Tool', 'an.shareNote': 'Die 5 größten Tools. Die Anteile beziehen sich auf alle tools/call-Bytes des Zeitraums, ergeben zusammen also nicht 100 %.',
     'an.never': 'Nie genutzt', 'an.neverHint': 'Kandidaten zum Deaktivieren: spart Kontext', 'an.more': '+{n} weitere', 'an.less': 'Weniger anzeigen', 'an.noNever': 'Jedes gelistete Tool wurde genutzt.', 'an.noList': 'noch keine Tool-Liste im Verlauf',
     'an.chart': 'Aufrufe und Fehler', 'an.chartHour': 'Aufrufe und Fehler pro Stunde', 'an.chartDay': 'Aufrufe und Fehler pro Tag', 'an.servers': 'Server: {list}', 'an.tools': 'Tools', 'an.empty': 'Keine Aufrufe im Zeitraum.',
     'an.sizeNote': 'Gelieferte Größe: Antwort-Bytes / 4, eine Schätzung dessen, was die Server zurückgeschickt haben, nicht dessen, was das Modell verbraucht. Die Größenspalten zählen nur tools/call; die Tool-Listen (tools/list) werden getrennt gezählt, in den Karten oben.',
@@ -1195,6 +1203,7 @@ const I18N = {
     'an.views': 'Vistas del análisis', 'an.seg.over': 'Resumen', 'an.seg.cmp': 'Comparar', 'an.seg.cln': 'Limpieza', 'an.seg.err': 'Errores', 'an.refresh': 'Actualizar', 'an.failed': 'El análisis falló: {e}',
     'an.k.calls': 'Llamadas', 'an.k.errors': 'Errores', 'an.k.call': 'Tamaño entregado · tools/call', 'an.k.list': 'Tamaño entregado · tools/list', 'an.k.unused': 'Herramientas nunca usadas', 'an.k.unusedOf': 'de {m} expuestas', 'an.k.replays': 'Repeticiones',
     'an.slow': 'Herramientas más lentas (p90)', 'an.fail': 'Herramientas con fallos', 'an.noFail': 'Ninguna herramienta falló en el periodo.', 'an.errN': '{n} err.',
+    'an.heavy': 'Respuestas más pesadas', 'an.heavyNote': 'tools/call del periodo, todos los servidores juntos, tamaño entregado. Se excluyen las llamadas canceladas y repetidas. Una respuesta aislada no tiene periodo anterior con el que compararse.', 'an.share': 'Parte del tamaño entregado, por herramienta', 'an.shareNote': 'Las 5 primeras herramientas. Las partes son de todos los bytes de tools/call del periodo, por lo que no suman 100 %.',
     'an.never': 'Nunca usadas', 'an.neverHint': 'candidatas a desactivar: ahorra contexto', 'an.more': '+{n} más', 'an.less': 'Mostrar menos', 'an.noNever': 'Se usaron todas las herramientas listadas.', 'an.noList': 'aún no hay lista de herramientas en el historial',
     'an.chart': 'Llamadas y errores', 'an.chartHour': 'Llamadas y errores por hora', 'an.chartDay': 'Llamadas y errores por día', 'an.servers': 'Servidores: {list}', 'an.tools': 'Herramientas', 'an.empty': 'No hay llamadas en el periodo.',
     'an.sizeNote': 'Tamaño entregado: bytes de respuesta / 4, una estimación de lo que devolvieron los servidores, no de lo que consume el modelo. Las columnas de tamaño solo cuentan tools/call; las listas de herramientas (tools/list) se cuentan aparte, en las tarjetas de arriba.',
@@ -2551,6 +2560,18 @@ function anOverview(d, cln) {
   anCards(d, cln);
   const tools = (d.tools || []).filter(x => x.calls), tn2 = x => x.name || x.method, tip = x => `${x.server} · ${x.name || x.method}`;
   hbars($('an-slow'), tools.filter(x => x.method === 'tools/call').sort((a, b) => b.p90Ms - a.p90Ms).slice(0, 5).map(x => [tn2(x), x.p90Ms, fmtMs(x.p90Ms), tip(x)]), false, t('kpi.noCall'));
+  const hv = d.heaviest || [];
+  $('an-heavy-e').hidden = hv.length > 0;
+  $('an-heavy').replaceChildren(...hv.map(h => {
+    const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
+    td().textContent = `${h.server} · ${h.tool}`;
+    const k = td('r num'); k.textContent = fmtTok(h.bytes); k.title = fmtKB(h.bytes);
+    td().append(badge(h.client));
+    td().textContent = new Date(h.time).toLocaleString(lang);
+    return tr;
+  }));
+  const total = d.deliveredBytes;
+  hbars($('an-share'), (d.delivered || []).map(x => [`${x.server} · ${x.name}`, x.bytes, `${fmtTok(x.bytes)} · ${pctf.format(total ? x.bytes / total : 0)}`, fmtKB(x.bytes)]), false, t('kpi.noCall'));
   hbars($('an-fail'), tools.filter(x => x.errors).sort((a, b) => b.errors - a.errors).slice(0, 5).map(x => [tn2(x), x.errors, t('an.errN', { n: fmtN(x.errors) }), tip(x)]), true, t('an.noFail'));
   anUnused(cln);
   $('an-chart').replaceChildren(anChart(d, $('an-chart')));
