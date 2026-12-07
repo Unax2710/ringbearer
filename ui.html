@@ -719,6 +719,8 @@
         <p class="hint" data-i18n="ed.envHint"></p></fieldset>
       <div class="field"><label for="f-idle" data-i18n="ed.idle"></label><input class="in" id="f-idle" data-i18n-placeholder="ed.idlePh" autocomplete="off" aria-describedby="f-idle-h">
         <p class="hint" id="f-idle-h" data-i18n="ed.idleHint"></p></div>
+      <div class="field"><label for="f-instr" data-i18n="ed.instr"></label><textarea class="in" id="f-instr" rows="4" aria-describedby="f-instr-h f-instr-n"></textarea>
+        <p class="hint" id="f-instr-h" data-i18n="ed.instrHint"></p><p class="hint" id="f-instr-n"></p></div>
       <label class="check setrow"><span data-i18n="ed.enabled"></span><span class="sp"></span><input type="checkbox" role="switch" id="f-enabled"></label>
       <p class="ferr" id="f-err" role="alert"></p>
     </div>
@@ -902,6 +904,8 @@ const I18N = {
     'ed.env': 'Environment variables', 'ed.envVar': '— ${VAR} for secrets', 'ed.envAdd': 'Add variable', 'ed.envHint': "${VAR} reads a value from the relay's environment.",
     'ed.varName': 'Variable name', 'ed.varValue': 'Value', 'ed.varRemove': 'Remove variable', 'ed.kept': '•••• (unchanged)',
     'ed.idle': 'Sleep after', 'ed.idlePh': 'e.g. 15m (empty: never)', 'ed.idleHint': 'Optional, at least 1s. Stops the server after this long without requests; the next request starts it again. A server that keeps state in memory loses it.',
+    'ed.instr': 'Instructions for the model', 'ed.instrHint': 'Optional. Added after the server’s own instructions, never instead of them, at the start of every new session; clients that ignore instructions get nothing. Sessions already open keep the previous text.',
+    'ed.instrN': '{n} / {max} characters', 'ed.instrMax': 'Instructions: {max} characters at most.',
     'ed.enabled': 'Enabled', 'ed.save': 'Save', 'ed.saveAdd': 'Add server', 'ed.nameReq': 'Name is required.', 'ed.taken': '{name} already exists: open it and press Edit.',
     'ed.noCfg': 'Cannot read the config, try again.', 'ed.gone': '{name} is no longer in the config.',
     'rm.title': 'Remove server', 'rm.text': 'This stops {name}, disconnects its clients and deletes it from the config. Type {name} to confirm.', 'rm.name': 'Server name',
@@ -1014,6 +1018,8 @@ const I18N = {
     'ed.env': 'Variables d’environnement', 'ed.envVar': '— ${VAR} pour les secrets', 'ed.envAdd': 'Ajouter une variable', 'ed.envHint': '${VAR} lit une valeur dans l’environnement du relais.',
     'ed.varName': 'Nom de la variable', 'ed.varValue': 'Valeur', 'ed.varRemove': 'Retirer la variable', 'ed.kept': '•••• (inchangée)',
     'ed.idle': 'Mise en veille après', 'ed.idlePh': 'ex. 15m (vide : jamais)', 'ed.idleHint': 'Facultatif, au moins 1s. Arrête le serveur après ce délai sans requête ; la requête suivante le relance. Un serveur qui garde un état en mémoire le perd.',
+    'ed.instr': 'Instructions pour le modèle', 'ed.instrHint': 'Facultatif. Ajoutées après les instructions du serveur, jamais à leur place, au début de chaque nouvelle session ; les clients qui ignorent les instructions ne reçoivent rien. Les sessions déjà ouvertes gardent l’ancien texte.',
+    'ed.instrN': '{n} / {max} caractères', 'ed.instrMax': 'Instructions : {max} caractères au plus.',
     'ed.enabled': 'Activé', 'ed.save': 'Enregistrer', 'ed.saveAdd': 'Ajouter le serveur', 'ed.nameReq': 'Le nom est obligatoire.', 'ed.taken': '{name} existe déjà : ouvrez-le et appuyez sur Modifier.',
     'ed.noCfg': 'Impossible de lire la config, réessayez.', 'ed.gone': '{name} n’est plus dans la config.',
     'rm.title': 'Supprimer le serveur', 'rm.text': 'Ceci arrête {name}, déconnecte ses clients et le retire de la config. Tapez {name} pour confirmer.', 'rm.name': 'Nom du serveur',
@@ -1126,6 +1132,8 @@ const I18N = {
     'ed.env': 'Umgebungsvariablen', 'ed.envVar': '— ${VAR} für Geheimnisse', 'ed.envAdd': 'Variable hinzufügen', 'ed.envHint': '${VAR} liest einen Wert aus der Umgebung des Relays.',
     'ed.varName': 'Variablenname', 'ed.varValue': 'Wert', 'ed.varRemove': 'Variable entfernen', 'ed.kept': '•••• (unverändert)',
     'ed.idle': 'Ruhezustand nach', 'ed.idlePh': 'z. B. 15m (leer: nie)', 'ed.idleHint': 'Optional, mindestens 1s. Stoppt den Server nach dieser Zeit ohne Anfragen; die nächste Anfrage startet ihn wieder. Ein Server, der Zustand im Speicher hält, verliert ihn.',
+    'ed.instr': 'Anweisungen für das Modell', 'ed.instrHint': 'Optional. Werden zu Beginn jeder neuen Sitzung nach den Anweisungen des Servers angefügt, nie an ihrer Stelle; Clients, die Anweisungen ignorieren, erhalten nichts. Bereits offene Sitzungen behalten den bisherigen Text.',
+    'ed.instrN': '{n} / {max} Zeichen', 'ed.instrMax': 'Anweisungen: höchstens {max} Zeichen.',
     'ed.enabled': 'Aktiviert', 'ed.save': 'Speichern', 'ed.saveAdd': 'Server hinzufügen', 'ed.nameReq': 'Ein Name ist erforderlich.', 'ed.taken': '{name} existiert bereits: öffnen und „Bearbeiten“ drücken.',
     'ed.noCfg': 'Konfiguration nicht lesbar, bitte erneut versuchen.', 'ed.gone': '{name} ist nicht mehr in der Konfiguration.',
     'rm.title': 'Server entfernen', 'rm.text': 'Dies stoppt {name}, trennt seine Clients und löscht ihn aus der Konfiguration. Zur Bestätigung {name} eingeben.', 'rm.name': 'Servername',
@@ -1238,6 +1246,8 @@ const I18N = {
     'ed.env': 'Variables de entorno', 'ed.envVar': '— ${VAR} para secretos', 'ed.envAdd': 'Añadir variable', 'ed.envHint': '${VAR} lee un valor del entorno del relay.',
     'ed.varName': 'Nombre de la variable', 'ed.varValue': 'Valor', 'ed.varRemove': 'Quitar la variable', 'ed.kept': '•••• (sin cambios)',
     'ed.idle': 'Reposo tras', 'ed.idlePh': 'p. ej. 15m (vacío: nunca)', 'ed.idleHint': 'Opcional, al menos 1s. Detiene el servidor tras ese tiempo sin solicitudes; la siguiente solicitud lo vuelve a arrancar. Un servidor que guarda estado en memoria lo pierde.',
+    'ed.instr': 'Instrucciones para el modelo', 'ed.instrHint': 'Opcional. Se añaden tras las instrucciones del servidor, nunca en su lugar, al inicio de cada nueva sesión; los clientes que ignoran las instrucciones no reciben nada. Las sesiones ya abiertas conservan el texto anterior.',
+    'ed.instrN': '{n} / {max} caracteres', 'ed.instrMax': 'Instrucciones: {max} caracteres como máximo.',
     'ed.enabled': 'Activado', 'ed.save': 'Guardar', 'ed.saveAdd': 'Añadir servidor', 'ed.nameReq': 'El nombre es obligatorio.', 'ed.taken': '{name} ya existe: ábralo y pulse Editar.',
     'ed.noCfg': 'No se puede leer la configuración, inténtelo de nuevo.', 'ed.gone': '{name} ya no está en la configuración.',
     'rm.title': 'Eliminar servidor', 'rm.text': 'Esto detiene {name}, desconecta a sus clientes y lo borra de la configuración. Escriba {name} para confirmar.', 'rm.name': 'Nombre del servidor',
@@ -1696,6 +1706,7 @@ async function edit(name) {
   for (const [k, v] of Object.entries(d.env || {})) envRow(k, v);
   $('f-enabled').checked = d.enabled !== false;
   $('f-idle').value = d.idleTimeout || '';
+  $('f-instr').value = d.instructions || ''; instrCount();
   set($('f-err'), '');
   openDlg($('ed'), name ? $('f-cmd') : $('f-name'));
 }
@@ -1743,9 +1754,20 @@ $('ed-form').onsubmit = async e => {
   const body = { command: $('f-cmd').value.trim(), args, env };
   if (!$('f-enabled').checked) body.enabled = false; // absent = enabled: the file stays as people write it
   if ($('f-idle').value.trim()) body.idleTimeout = $('f-idle').value.trim();
+  if (instrLen() > MAX_INSTR) return set($('f-err'), t('ed.instrMax', { max: nf.format(MAX_INSTR) }));
+  if ($('f-instr').value.trim()) body.instructions = $('f-instr').value.trim();
   change($('ed'), $('f-err'), `/admin/config/servers/${encodeURIComponent(name)}`,
     { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(!editing && { 'If-None-Match': '*' }) }, body: JSON.stringify(body) }, t('say.saved', { name }));
 };
+// Instructions: the relay refuses more than 2,000 characters (code points of the trimmed text, as it counts them).
+const MAX_INSTR = 2000, instrLen = () => [...$('f-instr').value.trim()].length;
+function instrCount() {
+  const n = instrLen();
+  set($('f-instr-n'), t('ed.instrN', { n: nf.format(n), max: nf.format(MAX_INSTR) }));
+  $('f-instr-n').classList.toggle('ferr', n > MAX_INSTR);
+  $('f-instr').setAttribute('aria-invalid', n > MAX_INSTR);
+}
+$('f-instr').oninput = instrCount;
 $('rm-name').oninput = () => $('rm-ok').setAttribute('aria-disabled', $('rm-name').value !== removing);
 $('rm-form').onsubmit = e => {
   e.preventDefault();

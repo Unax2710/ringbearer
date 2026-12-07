@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -119,7 +118,7 @@ func (s *server) runChild() string {
 	ready, respawn := s.ready, s.initResult != nil
 	// stop() or a config change came while s.kill was still nil: they could not reach this child.
 	// An admin restart in that window needs nothing: this child is already a fresh one.
-	abort := s.removed || s.stopped || !reflect.DeepEqual(s.def, def)
+	abort := s.removed || s.stopped || !sameChild(s.def, def)
 	if abort {
 		s.manual = true // not a crash
 	}

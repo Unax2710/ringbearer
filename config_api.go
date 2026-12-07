@@ -23,11 +23,12 @@ var serverName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 // apiServer is a server definition as the dashboard edits it. Secrets belong in env as ${VAR}, not in args:
 // args are returned as they are.
 type apiServer struct {
-	Command     string            `json:"command"`
-	Args        []string          `json:"args,omitempty"`
-	Env         map[string]string `json:"env,omitempty"`
-	Enabled     *bool             `json:"enabled,omitempty"`
-	IdleTimeout string            `json:"idleTimeout,omitempty"`
+	Command      string            `json:"command"`
+	Args         []string          `json:"args,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	Enabled      *bool             `json:"enabled,omitempty"`
+	IdleTimeout  string            `json:"idleTimeout,omitempty"`
+	Instructions string            `json:"instructions,omitempty"`
 }
 
 // validate adds to checkDef (shared with the config file) what only the dashboard enforces:
@@ -135,7 +136,7 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 			def.Env[k] = prev
 		}
 		// Replace the known fields (an absent one is cleared), keep the others (e.g. "type").
-		for _, k := range []string{"command", "args", "env", "enabled", "idleTimeout"} {
+		for _, k := range []string{"command", "args", "env", "enabled", "idleTimeout", "instructions"} {
 			delete(cur, k)
 		}
 		known, _ := marshal(def, "")

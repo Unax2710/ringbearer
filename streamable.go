@@ -164,16 +164,19 @@ func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte,
 		return reply, false
 	}
 	s.mu.Lock()
-	result := s.initResult
+	result, extra := s.initResult, s.def.Instructions
 	s.calls["initialize"]++
 	s.mu.Unlock()
 	// The child is pinned to one version (sharedParams): a client of another known revision gets its own back, or it
 	// may disconnect. Their messages are a subset of the child's, and old clients ignore the fields they don't know.
-	if slices.Contains(legacyVersions, asked.ProtocolVersion) {
+	if legacy := slices.Contains(legacyVersions, asked.ProtocolVersion); legacy || extra != "" {
 		var res msg
 		json.Unmarshal(result, &res)
 		if res != nil { // initialize refuses a non-object result, but a nil map here would panic the whole relay
-			res["protocolVersion"] = mustJSON(asked.ProtocolVersion)
+			if legacy {
+				res["protocolVersion"] = mustJSON(asked.ProtocolVersion)
+			}
+			addInstructions(res, extra)
 			result = mustJSON(res)
 		}
 	}
@@ -181,6 +184,21 @@ func (s *server) handshake(r *http.Request, m msg, sess *session) (reply []byte,
 	reply = mustJSON(msg{"jsonrpc": v2, "id": m["id"], "result": result})
 	s.record(sess, r, m, "initialize", start, callEnd{status: "ok", bytes: len(reply), wake: wake})
 	return reply, true
+}
+
+// addInstructions appends the config's instructions to the server's own (an initialize or discover result), never replacing them.
+func addInstructions(res msg, extra string) {
+	if extra == "" {
+		return
+	}
+	var own string
+	if raw := res["instructions"]; raw != nil && json.Unmarshal(raw, &own) != nil {
+		return // not a string: the server's value is left as it is, never replaced
+	}
+	if own != "" {
+		extra = own + "\n\n" + extra
+	}
+	res["instructions"] = mustJSON(extra)
 }
 
 func newSessionID() string {
