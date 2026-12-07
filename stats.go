@@ -429,9 +429,10 @@ type toolStats struct {
 	AvgBytes int64   `json:"avgBytes"`
 	MaxBytes int32   `json:"maxBytes"`
 
-	t     statTotals
-	ms    []float32
-	sized int64
+	t         statTotals
+	ms        []float32
+	sized     int64
+	delivered int64 // bytes of the answered tools/call: what Heaviest ranks, without the cancelled and replayed
 }
 
 func (s *toolStats) add(l *statLine, method string) {
@@ -487,9 +488,11 @@ type overview struct {
 	// Heaviest and Delivered are of tools/call only (tools/list is counted apart), without the cancelled and replayed calls.
 	Heaviest  []heavyCall `json:"heaviest"`
 	Delivered []toolBytes `json:"delivered"`
+	// DeliveredBytes is their total, the base of the shares: the totals' callBytes also holds the cancelled.
+	DeliveredBytes int64 `json:"deliveredBytes"`
 }
 
-// toolBytes is a tool's share of the bytes delivered: the share is Bytes of the totals' callBytes.
+// toolBytes is a tool's share of the bytes delivered: the share is Bytes of the overview's DeliveredBytes.
 type toolBytes struct {
 	Server string `json:"server"`
 	Name   string `json:"name"`
@@ -529,6 +532,8 @@ func (c *statsCache) overview(dir string, now time.Time, w statWindow, client st
 				}
 				t.add(l, k.method)
 				if l.bytes > 0 && k.method == "tools/call" && l.status != statusCancelled && l.status != statusReplayed {
+					t.delivered += int64(l.bytes)
+					o.DeliveredBytes += int64(l.bytes)
 					o.Heaviest = keepHeaviest(o.Heaviest, heavyCall{Server: k.server, Tool: k.name, Time: time.Unix(0, l.at), Client: k.client, Bytes: l.bytes, Ms: msOf(l.ms), Status: statuses[l.status]})
 				}
 			}
@@ -551,8 +556,8 @@ func (c *statsCache) overview(dir string, now time.Time, w statWindow, client st
 		t.done()
 		o.Tools = append(o.Tools, t)
 		calls[t.Server] += t.Calls
-		if t.Method == "tools/call" && t.t.CallBytes > 0 {
-			o.Delivered = append(o.Delivered, toolBytes{t.Server, t.Name, t.t.CallBytes})
+		if t.delivered > 0 {
+			o.Delivered = append(o.Delivered, toolBytes{t.Server, t.Name, t.delivered})
 		}
 	}
 	slices.SortFunc(o.Delivered, func(a, b toolBytes) int {

@@ -894,7 +894,7 @@ func TestAnalysisHeaviestResponses(t *testing.T) {
 }
 
 // The overview's share of the bytes delivered by tool: tools/call of the period only, the largest first (equal
-// totals by server, then name), the first five; the total to take the share of is the totals' callBytes.
+// totals by server, then name), the first five; the total to take the share of is deliveredBytes, which leaves out the cancelled calls.
 func TestAnalysisDeliveredByTool(t *testing.T) {
 	dir := t.TempDir()
 	call := func(when, server, method, name, status string, bytes int) callRecord {
@@ -909,7 +909,10 @@ func TestAnalysisDeliveredByTool(t *testing.T) {
 		call("2026-06-09 10:04", "db", "tools/call", "d", "tool error", 50),
 		call("2026-06-09 10:05", "db", "tools/call", "e", "ok", 40),
 		call("2026-06-09 10:06", "db", "tools/call", "f", "ok", 30),
-		call("2026-06-09 10:07", "db", "tools/call", "g", "cancelled", 0),
+		// A cancelled call weighs nothing: not in the share, nor in its total.
+		call("2026-06-09 10:07", "db", "tools/call", "e", "cancelled", 5000),
+		// The same tool name on another server is an entry of its own.
+		call("2026-06-09 10:07", "fs", "tools/call", "a", "ok", 60),
 		call("2026-06-09 10:08", "db", "tools/list", "", "ok", 9999))
 
 	o := overviewOf(t, &statsCache{}, dir, localTime(t, "2026-06-10 15:00"), "7d", "")
@@ -917,11 +920,11 @@ func TestAnalysisDeliveredByTool(t *testing.T) {
 	for _, d := range o.Delivered {
 		got = append(got, fmt.Sprintf("%s/%s %d", d.Server, d.Name, d.Bytes))
 	}
-	want := []string{"db/a 500", "fs/b 500", "db/c 100", "db/d 50", "db/e 40"}
+	want := []string{"db/a 500", "fs/b 500", "db/c 100", "fs/a 60", "db/d 50"}
 	if !slices.Equal(got, want) {
 		t.Errorf("delivered %q, want %q", got, want)
 	}
-	if o.Totals.CallBytes != 1220 {
-		t.Errorf("callBytes %d, want 1220", o.Totals.CallBytes)
+	if o.DeliveredBytes != 1280 {
+		t.Errorf("deliveredBytes %d, want 1280 (the cancelled call leaves out)", o.DeliveredBytes)
 	}
 }
