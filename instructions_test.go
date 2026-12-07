@@ -68,6 +68,7 @@ func TestInstructionsCap(t *testing.T) {
 // A config change that only touches instructions does not restart the child: new sessions get the new text,
 // the open ones keep going with the same child.
 func TestInstructionsReloadKeepsChild(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // the fake entry references ${HOME}, which Windows runners do not set: its child would not start
 	base, cfg, reg := configRelay(t, false)
 	s := reg.get("fake")
 	open := newSession(t, base)
@@ -93,6 +94,7 @@ func TestInstructionsReloadKeepsChild(t *testing.T) {
 
 // The dashboard's PUT writes instructions, refuses them over the cap, and removes the key when they are emptied.
 func TestInstructionsPut(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // as in TestInstructionsReloadKeepsChild
 	base, cfg, reg := configRelay(t, false)
 	s := reg.get("fake")
 	pid := waitPid(t, s, 0)
@@ -108,7 +110,9 @@ func TestInstructionsPut(t *testing.T) {
 		resp, body := do(t, base, call{method: "PUT", path: "/admin/config/servers/fake", body: string(mustJSON(d)), hdr: xrb})
 		return resp.StatusCode, body
 	}
-	fake := func() map[string]any { return readJSONFile(t, cfg)["mcpServers"].(map[string]any)["fake"].(map[string]any) }
+	fake := func() map[string]any {
+		return readJSONFile(t, cfg)["mcpServers"].(map[string]any)["fake"].(map[string]any)
+	}
 
 	def.Instructions = strings.Repeat("a", maxInstructions+1)
 	if code, body := put(def); code != 400 || !strings.Contains(body, "over the limit") {
