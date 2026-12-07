@@ -443,21 +443,40 @@ func (b *bridge) reinit(old string) error {
 // listenLoop keeps the GET stream open: notifications that belong to no request (list_changed, logs).
 // The relay sends no server requests on it (it answers them itself). It stops while the server is gone
 // from the relay's config; the next successful re-initialize starts it again.
+// A failing stream is retried after 1 s, then twice as long each time up to 30 s, and logged once when it starts
+// failing and once when it works again.
 func (b *bridge) listenLoop() {
+	wait, failing := time.Second, false
 	for b.ctx.Err() == nil {
 		sid, _ := b.session()
 		req, _ := http.NewRequestWithContext(b.ctx, http.MethodGet, b.url, nil)
 		req.Header.Set("Accept", "text/event-stream")
 		b.headers(req, sid)
-		if resp, err := b.client.Do(req); err == nil {
+		failure := "" // why this attempt failed
+		if resp, err := b.client.Do(req); err != nil {
+			failure = err.Error()
+		} else {
 			gone := false
 			switch resp.StatusCode {
 			case http.StatusOK:
+				if failing {
+					log.Printf("notification stream restored")
+				}
+				wait, failing = time.Second, false
 				messages(resp, b.write)
 			case http.StatusNotFound:
-				gone = b.reinit(sid) == errGone // otherwise the relay restarted while Desktop was idle
+				// Otherwise the relay restarted while Desktop was idle: the next attempt uses the new session.
+				if err := b.reinit(sid); err == errGone {
+					gone = true
+				} else if err != nil {
+					failure = "404, then " + err.Error()
+				} else {
+					wait = time.Second
+				}
 			case http.StatusMethodNotAllowed:
 				gone = true // no stream offered (a disabled server): the re-initialize after it is enabled starts it again
+			default:
+				failure = resp.Status
 			}
 			resp.Body.Close()
 			if gone {
@@ -467,9 +486,19 @@ func (b *bridge) listenLoop() {
 				return
 			}
 		}
+		if b.ctx.Err() != nil {
+			return // stdin closed: not a failure
+		}
+		if failure != "" && !failing {
+			log.Printf("notification stream failing (%s): retrying, up to every 30 s", failure)
+		}
+		failing = failing || failure != ""
 		select {
 		case <-b.ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(wait):
+		}
+		if failure != "" {
+			wait = min(2*wait, 30*time.Second)
 		}
 	}
 }

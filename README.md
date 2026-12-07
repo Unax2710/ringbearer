@@ -33,7 +33,7 @@ Claude Code, Codex, or any MCP client that speaks Streamable HTTP, at `http://12
 <td width="50%" valign="top">
 
 ### Self-healing
-Crashed servers restart by themselves (backoff from 1 s to 1 min), without touching the other servers. Client sessions stay open across the restart.
+Crashed servers restart by themselves (backoff from 1 s to 1 min), without touching the other servers. So do frozen ones: when a request has waited over a minute, the relay pings the server, and one that does not answer within 10 s is restarted. Client sessions stay open across the restart.
 
 </td>
 </tr>

@@ -134,6 +134,7 @@ func (s *server) runChild() string {
 	if idle := def.idleTimeout(); idle > 0 {
 		go s.idleStop(idle, dead)
 	}
+	go s.watchHung(dead)
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); s.copyStderr(stderr) }()
@@ -243,6 +244,49 @@ func (s *server) idleStop(idle time.Duration, dead chan struct{}) {
 		s.event("idle, stopped")
 		activity.event(s.name, "stop", "idle")
 		kill()
+		return
+	}
+}
+
+// watchHung pings a child that has kept a client request waiting for hungAfter, at most once per hungAfter and one
+// ping at a time: a child with nothing to answer is never pinged. Any reply, even an error, means alive. None within
+// pingTimeout means frozen (alive, but no longer reading or answering): it is killed, supervise restarts it, and
+// request() replays the read-only calls it held.
+func (s *server) watchHung(dead chan struct{}) {
+	t := time.NewTicker(s.hungAfter / 4)
+	defer t.Stop()
+	var pinged time.Time
+	for {
+		select {
+		case <-dead:
+			return
+		case <-t.C:
+		}
+		waiting := false
+		s.mu.Lock()
+		for _, p := range s.pending {
+			if p.sess != nil && time.Since(p.sent) >= s.hungAfter { // client requests only: not initialize, not a ping
+				waiting = true
+			}
+		}
+		s.mu.Unlock()
+		if !waiting || time.Since(pinged) < s.hungAfter {
+			continue
+		}
+		pinged = time.Now()
+		answered := make(chan struct{})
+		// Off this loop: a child that no longer reads its stdin can block the write itself.
+		go func() { s.call(dead, "ping", nil); close(answered) }()
+		select {
+		case <-answered:
+			continue
+		case <-dead:
+			return
+		case <-time.After(s.pingTimeout):
+		}
+		s.event("no answer to a ping within %s, with a request waiting for over %s: frozen, killed", s.pingTimeout, s.hungAfter)
+		activity.event(s.name, "hung", fmt.Sprintf("no answer to a ping within %s", s.pingTimeout))
+		s.killChild()
 		return
 	}
 }

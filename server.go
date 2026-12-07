@@ -35,8 +35,9 @@ type pending struct {
 	sess    *session // nil for the relay's own initialize
 	origID  json.RawMessage
 	origTok json.RawMessage
-	modern  string // method of a 2026-07-28 request, whose result needs the fields that revision requires
-	cacheAs string // listCache key of an un-paginated list request, "" otherwise
+	modern  string    // method of a 2026-07-28 request, whose result needs the fields that revision requires
+	cacheAs string    // listCache key of an un-paginated list request, "" otherwise
+	sent    time.Time // when it went to the child, for watchHung
 	// All sends happen under server.mu and progress always leaves a free slot:
 	// the final response is never blocked.
 	ch chan delivery
@@ -66,6 +67,10 @@ type session struct {
 // re-initializes once (404), but a short value would do that to every client idle over a coffee break.
 var sessionTTL = 30 * time.Minute
 
+// A client request waiting longer than hungAfter makes the relay ping the child; no answer within pingTimeout
+// means a frozen child (alive, but not reading or not answering), which is killed and restarted. See watchHung.
+var hungAfter, pingTimeout = time.Minute, 10 * time.Second
+
 type server struct {
 	name string
 	def  serverDef
@@ -74,6 +79,8 @@ type server struct {
 	// Cap of the restart backoff, set before supervise starts. A field, not a constant: a test reaches the cap
 	// without a minute of crashes, and without racing the supervisors other tests left behind (a package variable).
 	maxBackoff time.Duration
+	// Copies of hungAfter and pingTimeout taken by newServer: a test changes them without racing older supervisors.
+	hungAfter, pingTimeout time.Duration
 
 	wmu sync.Mutex // serializes writes to the child's stdin
 
@@ -117,7 +124,7 @@ type server struct {
 
 func newServer(name string, def serverDef, logw io.Writer) *server {
 	s := &server{
-		name: name, def: def, log: logw, maxBackoff: time.Minute,
+		name: name, def: def, log: logw, maxBackoff: time.Minute, hungAfter: hungAfter, pingTimeout: pingTimeout,
 		ready: make(chan struct{}), paramsSet: make(chan struct{}), wake: make(chan struct{}, 1), gone: make(chan struct{}),
 		pending: map[int64]*pending{}, sessions: map[string]*session{}, listeners: map[*session]bool{}, calls: map[string]int64{}, clients: map[string]clientCount{},
 		listCache: map[string]json.RawMessage{}, state: "starting",
