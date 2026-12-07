@@ -180,6 +180,7 @@ jobs:
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-de-360.png" "$BASE/?lang=de#overview"
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/servers-light-fr-360.png" "$BASE/?lang=fr#servers"
           chrome --window-size=360,2600 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-360-full.png" "$BASE/?lang=fr#overview"
+          chrome --window-size=360,3000 --screenshot="$RUNNER_TEMP/shots/analysis-light-fr-360-full.png" "$BASE/?lang=fr#analysis"
           # Script errors show on stderr: the only trace of a broken page besides the missing badges below.
           chrome --enable-logging=stderr --v=0 --dump-dom "$BASE/" > "$RUNNER_TEMP/shots/dashboard.html" 2> "$RUNNER_TEMP/shots/console-en.txt"
           chrome --enable-logging=stderr --v=0 --dump-dom "$BASE/?lang=de" > "$RUNNER_TEMP/shots/dashboard-de.html" 2> "$RUNNER_TEMP/shots/console-de.txt"
