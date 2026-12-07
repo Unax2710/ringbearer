@@ -33,6 +33,8 @@ type serverDef struct {
 	// Go duration ("15m"): the child is started on the first request and stopped after that long
 	// without requests. Empty or "0": always running.
 	IdleTimeout string `json:"idleTimeout"`
+	// Appended to the server's own instructions in the initialize result clients get (maxInstructions characters).
+	Instructions string `json:"instructions"`
 }
 
 func main() {
