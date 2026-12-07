@@ -4,6 +4,11 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- `instructions`: when the server's own instructions end with a newline, the config text now follows after one blank line, not two.
+- Saving a server from the dashboard no longer restarts it when the only change is an empty `"env": {}` or `"args": []` written by hand, which the dashboard drops.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

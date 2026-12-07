@@ -195,7 +195,7 @@ func addInstructions(res msg, extra string) {
 	if raw := res["instructions"]; raw != nil && json.Unmarshal(raw, &own) != nil {
 		return // not a string: the server's value is left as it is, never replaced
 	}
-	if own != "" {
+	if own = strings.TrimRight(own, " \t\r\n"); own != "" { // a server text ending in a newline still gets one blank line
 		extra = own + "\n\n" + extra
 	}
 	res["instructions"] = mustJSON(extra)

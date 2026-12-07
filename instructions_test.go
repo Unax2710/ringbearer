@@ -24,6 +24,7 @@ func initInstructions(t *testing.T, base, version string) string {
 func TestInstructionsAppended(t *testing.T) {
 	for _, c := range []struct{ name, own, extra, want string }{
 		{"after the server's own", "Server text.", "Config text.", "Server text.\n\nConfig text."},
+		{"one blank line after a server text ending in a newline", "Server text.\n", "Config text.", "Server text.\n\nConfig text."},
 		{"alone when the server has none", "", "Config text.", "Config text."},
 		{"server's own unchanged without config ones", "Server text.", "", "Server text."},
 	} {

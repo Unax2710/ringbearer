@@ -164,6 +164,14 @@ func (s *server) setDef(def serverDef) bool {
 // sameChild: a and b run the same child; they may differ in instructions, which the relay adds itself.
 func sameChild(a, b serverDef) bool {
 	a.Instructions, b.Instructions = "", ""
+	for _, d := range []*serverDef{&a, &b} { // "env": {} and no env start the same child (the dashboard drops empty ones)
+		if len(d.Env) == 0 {
+			d.Env = nil
+		}
+		if len(d.Args) == 0 {
+			d.Args = nil
+		}
+	}
 	return reflect.DeepEqual(a, b)
 }
 
