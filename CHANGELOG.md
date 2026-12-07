@@ -4,6 +4,18 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
+### Added
+
+- `instructions` on a server (at most 2,000 characters, trimmed): text the relay appends after the server's own instructions in `initialize` (and `server/discover`), or serves alone when the server has none. A change to `instructions` only does not restart the server; new sessions get the new text, open sessions keep the old one. The Add / Edit form has the field, with a character counter (#92).
+- Dashboard **Analysis**: the heaviest `tools/call` responses of the period across all servers (server, tool, client, time, size delivered), and the share of the size delivered by tool (top 5). Cancelled and replayed calls are left out; `tools/list` stays apart.
+
+### Fixed
+
+- A server whose process lives but no longer answers is now detected: when a request has waited more than 60 s with no output from the server, the relay sends it a `ping`; with no answer within 10 s it stops the server, logs a `hung` event and restarts it (read-only calls are replayed as after a crash).
+- The bridge's notification stream (GET) retried every second without end and without a log: it now waits from 1 s up to 30 s between tries, back to 1 s once the stream delivers again, and logs one line when it fails (with the HTTP status) and one when it is restored.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added
@@ -167,7 +179,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.8.0
