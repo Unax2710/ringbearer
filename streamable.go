@@ -357,7 +357,7 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 	if err != nil {
 		return nil, wake, err
 	}
-	p = &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), ch: make(chan delivery, 32)}
+	p = &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), sent: time.Now(), ch: make(chan delivery, 32)}
 	if modern {
 		p.modern = method
 	}

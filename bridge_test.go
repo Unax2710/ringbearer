@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -549,4 +551,90 @@ func TestBridgeServerDisabled(t *testing.T) {
 		t.Fatalf("enabled again: %v", m)
 	}
 	waitFor(t, "the GET loop starts again", listening)
+}
+
+// lockedLog is a log output the test reads while the bridge writes to it.
+type lockedLog struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// A failing GET stream is retried after 1 s, 2 s, 4 s...: a 200 that closes at once delivered nothing and does not
+// count as a recovery; one that delivered something (here the keepalive) brings the delay back to 1 s. The failure
+// and the recovery are logged once each, not once per attempt.
+func TestBridgeListenBackoff(t *testing.T) {
+	var mu sync.Mutex
+	var gets []time.Time
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gets = append(gets, time.Now())
+		n := len(gets)
+		mu.Unlock()
+		switch {
+		case n <= 2:
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+		case n == 3: // a stream that ends before sending anything
+			w.Header().Set("Content-Type", "text/event-stream")
+		case n == 4: // a stream that works, then ends
+			startSSE(w)
+			keepalive(w)
+		default:
+			startSSE(w)
+			flush(w)
+			<-r.Context().Done()
+		}
+	}))
+	t.Cleanup(ts.Close)
+	out := &lockedLog{}
+	old := log.Writer()
+	log.SetOutput(out)
+	t.Cleanup(func() { log.SetOutput(old) })
+	b, err := newBridge(options{addr: strings.TrimPrefix(ts.URL, "http://")}, "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel) // before ts.Close: it waits for the open stream
+	b.ctx = ctx
+	go b.listenLoop()
+
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		n := len(gets)
+		mu.Unlock()
+		if n >= 5 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d GET(s) in 20 s, want 5", n)
+		}
+	}
+	mu.Lock()
+	var gaps []time.Duration
+	for i := 1; i < 5; i++ {
+		gaps = append(gaps, gets[i].Sub(gets[i-1]))
+	}
+	mu.Unlock()
+	if gaps[0] < 900*time.Millisecond || gaps[1] < 1800*time.Millisecond || gaps[2] < 3600*time.Millisecond || gaps[3] >= 3*time.Second {
+		t.Errorf("delays between attempts %v, want about 1 s, 2 s, 4 s (an empty 200 is no recovery), then 1 s again", gaps)
+	}
+	logs := out.String()
+	if n := strings.Count(logs, "notification stream failing (503"); n != 1 {
+		t.Errorf("%d failure line(s), want 1:\n%s", n, logs)
+	}
+	if n := strings.Count(logs, "notification stream restored"); n != 1 {
+		t.Errorf("%d recovery line(s), want 1:\n%s", n, logs)
+	}
 }

@@ -50,7 +50,7 @@ func fakeChild() {
 	var mu sync.Mutex
 	out := json.NewEncoder(os.Stdout)
 	send := func(v any) { mu.Lock(); out.Encode(v); mu.Unlock() }
-	inits, cancelled, sawRoots, initVersion := 0, 0, false, ""
+	inits, cancelled, pings, sawRoots, initVersion := 0, 0, 0, false, ""
 	for {
 		line, err := in.ReadBytes('\n')
 		if err != nil {
@@ -88,7 +88,10 @@ func fakeChild() {
 				"capabilities": map[string]any{"tools": map[string]any{"listChanged": true}, "extensions": map[string]any{"io.modelcontextprotocol/skills": map[string]any{}}},
 				"serverInfo":   map[string]any{"name": cmp.Or(os.Getenv("RELAY_FAKE_NAME"), "fake"), "version": "1"}})
 		case "state":
-			reply(m.ID, map[string]any{"inits": inits, "sawRoots": sawRoots, "cancelled": cancelled, "pid": os.Getpid(), "initVersion": initVersion})
+			reply(m.ID, map[string]any{"inits": inits, "sawRoots": sawRoots, "cancelled": cancelled, "pings": pings, "pid": os.Getpid(), "initVersion": initVersion})
+		case "ping": // the relay's own: it answers the clients' pings itself
+			pings++
+			reply(m.ID, map[string]any{})
 		case "skills/list":
 			reply(m.ID, map[string]any{"skills": []any{map[string]any{"name": "demo"}}})
 		case "echo": // waits params.ms, sends progress if a token is provided, returns params.value
@@ -265,9 +268,9 @@ func newSession(t *testing.T, base string) string {
 }
 
 func childState(t *testing.T, base, sess string) (st struct {
-	Inits, Cancelled, Pid int
-	SawRoots              bool
-	InitVersion           string
+	Inits, Cancelled, Pings, Pid int
+	SawRoots                     bool
+	InitVersion                  string
 }) {
 	t.Helper()
 	msgs, _ := post(t, base, sess, `{"jsonrpc":"2.0","id":"st","method":"state"}`)

@@ -134,6 +134,7 @@ func (s *server) runChild() string {
 	if idle := def.idleTimeout(); idle > 0 {
 		go s.idleStop(idle, dead)
 	}
+	go s.watchHung(dead, kill)
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); s.copyStderr(stderr) }()
@@ -247,6 +248,65 @@ func (s *server) idleStop(idle time.Duration, dead chan struct{}) {
 	}
 }
 
+// watchHung pings a child that has kept a client request waiting, and sent nothing at all on stdout, for hungAfter:
+// a child with nothing to answer, or that still talks (replies, progress), is never pinged, and one ping at most is out.
+// Any line from the child within pingTimeout, even an error, means alive. None means frozen (alive, but no longer
+// reading or answering): kill, this child's own, ends it; supervise restarts it, and request() replays the read-only
+// calls it held.
+func (s *server) watchHung(dead chan struct{}, kill func()) {
+	t := time.NewTicker(s.hungAfter / 4)
+	defer t.Stop()
+	var out chan struct{} // closed when the last ping's call returns
+	for {
+		select {
+		case <-dead:
+			return
+		case <-t.C:
+		}
+		waiting := false
+		s.mu.Lock()
+		for _, p := range s.pending {
+			if p.sess != nil && time.Since(p.sent) >= s.hungAfter { // client requests only: not initialize, not a ping
+				waiting = true
+			}
+		}
+		s.mu.Unlock()
+		if !waiting || time.Since(time.Unix(0, s.heard.Load())) < s.hungAfter {
+			continue
+		}
+		if out != nil {
+			select {
+			case <-out:
+			default:
+				continue // the last ping is still out
+			}
+		}
+		pinged := time.Now().UnixNano()
+		out = make(chan struct{})
+		// Off this loop: a child that no longer reads its stdin can block the write itself.
+		go func(out chan struct{}) { s.call(dead, "ping", nil); close(out) }(out)
+		select {
+		case <-out:
+			continue
+		case <-dead:
+			return
+		case <-time.After(s.pingTimeout):
+		}
+		if s.heard.Load() >= pinged {
+			continue // no answer yet, but it talked meanwhile (progress, another reply): busy, not frozen
+		}
+		select {
+		case <-dead: // ended meanwhile: not a frozen child
+			return
+		default:
+		}
+		s.event("no answer to a ping within %s, with a request waiting for over %s: frozen, killed", s.pingTimeout, s.hungAfter)
+		activity.event(s.name, "hung", fmt.Sprintf("no answer to a ping within %s", s.pingTimeout))
+		kill()
+		return
+	}
+}
+
 // unreadyLocked makes new requests wait for the next child. If the child was never ready,
 // the channel stays the same: the next child will close it for the already waiting requests.
 func (s *server) unreadyLocked() {
@@ -287,6 +347,7 @@ func (s *server) readLoop(r io.Reader) {
 	for {
 		line, err := br.ReadBytes('\n')
 		if line = bytes.TrimSpace(line); len(line) > 0 {
+			s.heard.Store(time.Now().UnixNano()) // before fromChild: a ping's caller sees it once its reply is delivered
 			s.fromChild(line)
 		}
 		if err != nil {
