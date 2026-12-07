@@ -212,3 +212,17 @@ func TestStatusCountsSessionsPerClient(t *testing.T) {
 		t.Errorf("status JSON: %+v (%v)", st, err)
 	}
 }
+
+// An empty env or args (as the dashboard saves them: dropped) is the same child as the hand-written "env": {}.
+func TestSameChildEmptyEnvAndArgs(t *testing.T) {
+	written := serverDef{Command: "x", Args: []string{}, Env: map[string]string{}}
+	if !sameChild(written, serverDef{Command: "x"}) {
+		t.Error(`"env": {} and "args": [] against none: a different child`)
+	}
+	if sameChild(written, serverDef{Command: "x", Env: map[string]string{"K": "v"}}) {
+		t.Error("a new env variable: the same child")
+	}
+	if sameChild(written, serverDef{Command: "x", Args: []string{"a"}}) {
+		t.Error("a new argument: the same child")
+	}
+}
