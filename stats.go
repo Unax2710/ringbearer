@@ -45,7 +45,7 @@ const (
 )
 
 // markers are the events the charts mark: what explains a change in the calls.
-var markers = []string{"relay start", "crash", "restart", "config"}
+var markers = []string{"relay start", "crash", "hung", "restart", "config"}
 
 // statsCache keeps the day files read, by path: a finished day is read once, not at each opening of the tab.
 // Its own lock: activity.mu is on the request path.
