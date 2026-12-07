@@ -4,10 +4,6 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
-### Added
-
-- `instructions` on a server: text added after the server's own instructions in the `initialize` (and `server/discover`) result clients get, never replacing them. At most 2,000 characters; editable in the dashboard form with a character counter. Changing only `instructions` does not restart the server: new sessions get the new text, open ones keep theirs.
-
 ## [0.10.0] - 2026-12-03
 
 ### Added

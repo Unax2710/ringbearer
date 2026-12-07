@@ -192,7 +192,9 @@ func addInstructions(res msg, extra string) {
 		return
 	}
 	var own string
-	json.Unmarshal(res["instructions"], &own)
+	if raw := res["instructions"]; raw != nil && json.Unmarshal(raw, &own) != nil {
+		return // not a string: the server's value is left as it is, never replaced
+	}
 	if own != "" {
 		extra = own + "\n\n" + extra
 	}

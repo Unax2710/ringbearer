@@ -74,6 +74,8 @@ func readConfig(path string) (defs map[string]serverDef, invalid, disabled map[s
 			disabled[name] = true
 			continue
 		}
+		// Trimmed once, here: the cap counts and clients get the same text as the dashboard, and blank means none.
+		def.Instructions = strings.TrimSpace(def.Instructions)
 		// One bad server must not block the others: it is left out with a clear line.
 		if err := checkDef(name, def); err != nil {
 			log.Printf("server %q ignored: %v", name, err)

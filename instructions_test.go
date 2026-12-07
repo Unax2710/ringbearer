@@ -65,6 +65,38 @@ func TestInstructionsCap(t *testing.T) {
 	}
 }
 
+// The config's text is trimmed when it loads: the cap counts the trimmed text, and a blank one means none.
+func TestInstructionsTrimmed(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "relay.json")
+	os.WriteFile(cfg, mustJSON(map[string]any{"mcpServers": map[string]any{
+		"blank":  serverDef{Command: "x", Instructions: " \n\t "},
+		"padded": serverDef{Command: "x", Instructions: "\n  Config text.  \n"},
+		"full":   serverDef{Command: "x", Instructions: strings.Repeat("é", maxInstructions) + "\n"},
+	}}), 0o600)
+	defs, invalid, _, err := readConfig(cfg)
+	if err != nil || len(invalid) != 0 || defs["blank"].Instructions != "" || defs["padded"].Instructions != "Config text." ||
+		defs["full"].Instructions != strings.Repeat("é", maxInstructions) {
+		t.Fatalf("trimmed instructions: %v, invalid %v, defs %+v", err, invalid, defs)
+	}
+	// Blank: the server's own instructions alone, without a trailing separator.
+	res := msg{"instructions": json.RawMessage(`"Server text."`)}
+	addInstructions(res, defs["blank"].Instructions)
+	if string(res["instructions"]) != `"Server text."` {
+		t.Errorf("blank config text: %s", res["instructions"])
+	}
+}
+
+// Server instructions that are not a string are left as they are, never replaced.
+func TestInstructionsNotStringKept(t *testing.T) {
+	for _, own := range []string{`{"a":1}`, `42`, `["x"]`} {
+		res := msg{"instructions": json.RawMessage(own)}
+		addInstructions(res, "Config text.")
+		if string(res["instructions"]) != own {
+			t.Errorf("server instructions %s became %s", own, res["instructions"])
+		}
+	}
+}
+
 // A config change that only touches instructions does not restart the child: new sessions get the new text,
 // the open ones keep going with the same child.
 func TestInstructionsReloadKeepsChild(t *testing.T) {

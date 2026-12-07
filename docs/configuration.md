@@ -69,8 +69,8 @@ When installed as a service on Linux, the relay only gets your `PATH`: variables
 }
 ```
 
-- **Appended, never replacing.** The text comes after the server's own instructions, separated by a blank line. A server without instructions gets this text alone.
-- **At most 2,000 characters.** A longer text makes the entry invalid in `relay.json` (skipped, see above) and is refused by the dashboard.
+- **Appended, never replacing.** The text comes after the server's own instructions, separated by a blank line. A server without instructions gets this text alone; a server whose instructions are not text keeps them unchanged.
+- **At most 2,000 characters**, counted after leading and trailing spaces and blank lines are removed (a blank text means none). A longer text makes the entry invalid in `relay.json` (skipped, see above) and is refused by the dashboard.
 - **A cost in every session.** Clients that use instructions usually put them in the model's context at the start of each session, so every character costs tokens in every session of every client, whether the server's tools are used or not. Keep it short.
 - **Clients that ignore `instructions` get nothing.** The field is part of the MCP `initialize` result, and not every client reads it: with those, this text never reaches the model.
 - **Changes.** Editing only `instructions` does not restart the server. New sessions get the new text; sessions already open keep the previous one until they reconnect, because MCP sends instructions once, at `initialize`.

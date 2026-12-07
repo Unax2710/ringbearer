@@ -1759,8 +1759,8 @@ $('ed-form').onsubmit = async e => {
   change($('ed'), $('f-err'), `/admin/config/servers/${encodeURIComponent(name)}`,
     { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(!editing && { 'If-None-Match': '*' }) }, body: JSON.stringify(body) }, t('say.saved', { name }));
 };
-// Instructions: the relay refuses more than 2,000 characters (code points, as it counts them).
-const MAX_INSTR = 2000, instrLen = () => [...$('f-instr').value].length;
+// Instructions: the relay refuses more than 2,000 characters (code points of the trimmed text, as it counts them).
+const MAX_INSTR = 2000, instrLen = () => [...$('f-instr').value.trim()].length;
 function instrCount() {
   const n = instrLen();
   set($('f-instr-n'), t('ed.instrN', { n: nf.format(n), max: nf.format(MAX_INSTR) }));
