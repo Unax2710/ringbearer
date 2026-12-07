@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-07
+
 ### Fixed
 
 - `instructions`: when the server's own instructions end with a newline, the config text now follows after one blank line, not two.
@@ -184,7 +186,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.1
 [0.11.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.9.0
