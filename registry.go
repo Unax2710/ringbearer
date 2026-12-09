@@ -111,6 +111,21 @@ func checkDef(name string, def serverDef) error {
 	if n := utf8.RuneCountInString(def.Instructions); n > maxInstructions {
 		return fmt.Errorf("instructions are %d characters long, over the limit of %d", n, maxInstructions)
 	}
+	o := def.Optimize
+	if o.unknown != "" {
+		return fmt.Errorf("optimize has %q, which is not a rule (compact, dropEmpty or spill)", o.unknown)
+	}
+	for _, r := range [...][2]string{{"compact", o.Compact}, {"dropEmpty", o.DropEmpty}, {"spill", o.Spill}} {
+		switch r[1] {
+		case "", "off", "observe", "on":
+		default:
+			return fmt.Errorf("optimize.%s is %q, not \"off\", \"observe\" or \"on\"", r[0], r[1])
+		}
+	}
+	// The client keeps the first 2,000 bytes of a spilled text: a lower threshold would spill texts it gets whole.
+	if def.SpillBytes != 0 && def.SpillBytes < minSpillBytes {
+		return fmt.Errorf("spillBytes is %d, under the minimum of %d (absent: %d)", def.SpillBytes, minSpillBytes, defaultSpillBytes)
+	}
 	return nil
 }
 
