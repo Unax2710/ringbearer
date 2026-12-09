@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -53,14 +54,15 @@ func TestSpill(t *testing.T) {
 		t.Fatalf("observe wrote the spill folder: %v", err)
 	}
 
-	// On: a file older than spillKeep goes on the write, the logs next to it stay.
+	// On: a spilled file older than spillKeep goes on the write; any other file and the logs next to it stay.
 	os.Mkdir(dir, 0o700)
-	old := filepath.Join(dir, "old.txt")
-	os.WriteFile(old, []byte("x"), 0o600)
-	os.WriteFile(filepath.Join(logs, "relay.log"), []byte("x"), 0o600)
+	old, foreign := filepath.Join(dir, rand.Text()+".txt"), filepath.Join(dir, "notes.txt")
 	past := time.Now().Add(-spillKeep - time.Hour)
-	os.Chtimes(old, past, past)
-	os.Chtimes(filepath.Join(logs, "relay.log"), past, past)
+	for _, p := range []string{old, foreign, filepath.Join(logs, "relay.log")} {
+		os.WriteFile(p, []byte("x"), 0o600)
+		os.Chtimes(p, past, past)
+	}
+	spillPurged.Store(0) // no purge in the last hour, whatever ran before
 	out, counts = newSpill(optimizeDef{Spill: "on"}, logs).optimize(data, "ro", true)
 	got := texts(t, out)[0]
 	if !strings.HasPrefix(got, big[:1998]+"\n\n[ringbearer: response cut after 1998 of its 3003 bytes.") || !utf8.ValidString(got) {
@@ -82,8 +84,30 @@ func TestSpill(t *testing.T) {
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Errorf("old spill file kept: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(logs, "relay.log")); err != nil {
-		t.Errorf("purge reached the logs: %v", err)
+	for _, p := range []string{foreign, filepath.Join(logs, "relay.log")} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("purge removed %s: %v", p, err)
+		}
+	}
+
+	// The limit is per text item: two over it, two files. Within the hour, these writes do not purge.
+	old = filepath.Join(dir, rand.Text()+".txt")
+	os.WriteFile(old, []byte("x"), 0o600)
+	os.Chtimes(old, past, past)
+	big2 := strings.Repeat("y", 3500)
+	two := toolResponse(`{"content":[{"type":"text","text":` + string(mustJSON(big)) + `},{"type":"text","text":"` + big2 + `"}]}`)
+	out, counts = newSpill(optimizeDef{Spill: "on"}, logs).optimize(two, "ro", true)
+	got2 := texts(t, out)
+	if want := []optCount{{"spill", true, len(big) + len(big2), len(got2[0]) + len(got2[1])}}; !slices.Equal(counts, want) {
+		t.Errorf("two items: counts %+v, want %+v", counts, want)
+	}
+	for i, want := range []string{big, big2} {
+		if b, err := os.ReadFile(spilledPath(t, got2[i])); err != nil || string(b) != want {
+			t.Errorf("two items, file %d: %v, %d bytes", i, err, len(b))
+		}
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("purged again within the hour: %v", err)
 	}
 
 	// The text as the client would get it: compact on brings this one under the limit, compact in observe does not.
@@ -123,8 +147,8 @@ func TestSpill(t *testing.T) {
 	if data := resp(strings.Repeat("x", minSpillBytes+1), ""); !slices.Equal(texts(t, mustOpt(s, data)), texts(t, data)) {
 		t.Errorf("a text the spill would lengthen was changed")
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
-		t.Errorf("spill folder: %d files, want the one written", len(entries))
+	if entries, _ := os.ReadDir(dir); len(entries) != 5 {
+		t.Errorf("spill folder: %d files, want the 3 written, notes.txt and the old one kept within the hour", len(entries))
 	}
 }
 
@@ -179,6 +203,12 @@ func TestLocalClient(t *testing.T) {
 		{"127.0.0.1:5000", "relay.example.com", "", false},
 		{"127.0.0.1:5000", "127.0.0.1:8802", "X-Forwarded-For", false},
 		{"127.0.0.1:5000", "127.0.0.1:8802", "Forwarded", false},
+		{"127.0.0.1:5000", "127.0.0.1:8802", "X-Forwarded-Host", false},
+		{"127.0.0.1:5000", "127.0.0.1:8802", "X-Real-IP", false},
+		{"127.0.0.1:5000", "localhost", "Via", false},
+		{"127.0.0.1:5000", "localhost", "CF-Connecting-IP", false},
+		{"127.0.0.1:5000", "[::1]", "True-Client-IP", false},
+		{"127.0.0.1:5000", "[::1]", "", true},
 	} {
 		r := httptest.NewRequest("POST", "http://"+c.host+"/servers/x/mcp", nil)
 		r.RemoteAddr = c.remote

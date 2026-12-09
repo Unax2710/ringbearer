@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -227,9 +228,12 @@ func (s *server) spill(text []byte, dir string, write bool) []byte {
 	return out
 }
 
-// writeSpill creates path in dir with text, after purging dir.
+// writeSpill creates path in dir with text, after purging dir if that was not done in the last hour.
 func writeSpill(dir, path string, text []byte) error {
-	purgeSpill(dir)
+	if now := time.Now().UnixNano(); now-spillPurged.Load() > int64(time.Hour) {
+		spillPurged.Store(now)
+		purgeSpill(dir)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -244,26 +248,38 @@ func writeSpill(dir, path string, text []byte) error {
 	return err
 }
 
-// purgeSpill removes the spilled files older than spillKeep, at start and before each new one: no goroutine.
+// spillPurged is when a spill last purged its folder (UnixNano): a folder of many files is not listed on each write.
+var spillPurged atomic.Int64
+
+// purgeSpill removes the spilled files older than spillKeep, at start and at most hourly on a new one: no goroutine.
+// Only the names spill gives (rand.Text, 26 characters of base32, and .txt): any other file there stays.
 func purgeSpill(dir string) {
 	entries, _ := os.ReadDir(dir) // no folder yet: nothing to purge
 	for _, e := range entries {
+		n := e.Name()
+		if len(n) != 30 || !strings.HasSuffix(n, ".txt") || strings.Trim(n[:26], "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+			continue
+		}
 		if i, err := e.Info(); err == nil && i.Mode().IsRegular() && time.Since(i.ModTime()) > spillKeep {
-			os.Remove(filepath.Join(dir, e.Name()))
+			os.Remove(filepath.Join(dir, n))
 		}
 	}
 }
 
 // localClient reports whether the client of r runs on this machine, where it can read a spilled file: connected over
 // loopback (a stdio bridge dials the relay there), to a loopback name, with no proxy header. A reverse proxy or tunnel
-// on this machine, whose clients may be anywhere, connects over loopback too, but sends a public Host or a
-// Forwarded header.
+// on this machine, whose clients may be anywhere, connects over loopback too, but most send a public Host or one of
+// these headers. One that sends neither (ssh -L or -R, a proxy rewriting Host to loopback) is taken for local: the docs
+// say to keep spill in observe or off there.
 func localClient(r *http.Request) bool {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	h := hostname(r.Host)
-	return net.ParseIP(host).IsLoopback() && (h == "localhost" || net.ParseIP(h).IsLoopback()) &&
-		r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == "" && r.Header.Get("X-Real-IP") == ""
+	proxied := slices.ContainsFunc(proxyHeaders, func(k string) bool { return r.Header.Get(k) != "" })
+	return !proxied && net.ParseIP(host).IsLoopback() && (h == "localhost" || net.ParseIP(h).IsLoopback())
 }
+
+// proxyHeaders are what reverse proxies, tunnels and CDNs add to a request they pass on.
+var proxyHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Via", "CF-Connecting-IP", "True-Client-IP"}
 
 // compactJSON is json.Compact of b, valid JSON: no loss, key order and numbers as they are.
 func compactJSON(b []byte) []byte {
