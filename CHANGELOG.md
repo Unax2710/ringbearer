@@ -4,6 +4,11 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `optimize` on a server: `compact` (a JSON text sent without its spaces) and `dropEmpty` (keys at `null`, `""`, `[]` or `{}` removed, read-only tools only) on successful `tools/call` text responses, each `off`, `observe` or `on`; absent is `observe`, which only measures. `spill` and `spillBytes` are accepted and checked, and do nothing yet. Changing them does not restart the server.
+- `GET /admin/analysis/gains`: per rule and per tool, the responses and bytes the rules changed (`applied`) or would have (`observed`), from the calls history.
+
 ## [0.11.1] - 2026-12-07
 
 ### Fixed

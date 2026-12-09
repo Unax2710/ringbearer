@@ -118,10 +118,22 @@ func fakeChild() {
 				tools = append(tools, map[string]any{"name": "look", "annotations": ro}, map[string]any{"name": "lookcrash", "annotations": ro},
 					map[string]any{"name": "write", "annotations": map[string]any{"readOnlyHint": false}})
 			}
+			if os.Getenv("RELAY_FAKE_RAW") == "1" {
+				tools = append(tools, map[string]any{"name": "raw", "annotations": map[string]any{"readOnlyHint": true}}, map[string]any{"name": "rawrw"})
+			}
 			reply(m.ID, map[string]any{"tools": tools})
 		case "tools/call":
 			if dir := os.Getenv("RELAY_FAKE_CRASH_DIR"); dir != "" && crashes(dir, m.Params) {
 				os.Exit(3)
+			}
+			// raw and rawrw (not read-only) return arguments.result as their result.
+			var raw struct {
+				Name      string
+				Arguments struct{ Result json.RawMessage }
+			}
+			if json.Unmarshal(mustJSON(m.Params), &raw); raw.Name == "raw" || raw.Name == "rawrw" {
+				reply(m.ID, raw.Arguments.Result)
+				continue
 			}
 			go func(id json.RawMessage, p map[string]json.RawMessage) {
 				var a struct {

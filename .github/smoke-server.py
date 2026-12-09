@@ -1,8 +1,10 @@
 # Minimal stdio MCP server for the CI smoke and SDK tests: python3 is preinstalled on every runner, no network needed.
-# One tool, echo, so SDK clients can list and call a valid tool.
+# One tool, echo, so SDK clients can list and call a valid tool. Read-only: CI calls it with indented JSON holding an
+# empty field, which the relay measures for compact and dropEmpty (the dashboard's Gains view).
 import json, sys
 
-ECHO = {"name": "echo", "description": "Returns its text", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}
+ECHO = {"name": "echo", "description": "Returns its text", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}},
+        "annotations": {"readOnlyHint": True}}
 
 for line in sys.stdin:
     m = json.loads(line)

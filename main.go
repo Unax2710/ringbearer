@@ -35,6 +35,9 @@ type serverDef struct {
 	IdleTimeout string `json:"idleTimeout"`
 	// Appended to the server's own instructions in the initialize result clients get (maxInstructions characters).
 	Instructions string `json:"instructions"`
+	// How the relay rewrites this server's tool responses (see optimize.go); neither restarts the child.
+	Optimize   optimizeDef `json:"optimize"`
+	SpillBytes int         `json:"spillBytes"` // 0: defaultSpillBytes
 }
 
 func main() {
@@ -273,6 +276,7 @@ func newMux(reg *registry, g *guard) http.Handler {
 	mux.HandleFunc("GET /admin/analysis/tool", toolAnalysisHandler(reg.logDir))
 	mux.HandleFunc("GET /admin/analysis/cleanup", cleanupHandler(reg))
 	mux.HandleFunc("GET /admin/analysis/errors", errorsHandler(reg.logDir))
+	mux.HandleFunc("GET /admin/analysis/gains", gainsHandler(reg.logDir))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")

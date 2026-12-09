@@ -311,6 +311,10 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				}
 				d = delivery{data: errorMsg(orig["id"], -32000, err.Error()), final: true, code: -32000, text: errorText(err.Error())}
 			}
+			var opt []optCount // before the write and outcome: the activity sizes what the client gets
+			if d.final && !d.cancelled && !d.stopped && d.code == 0 && !d.toolErr && method == "tools/call" {
+				d.data, opt = s.optimize(d.data, toolName(orig))
+			}
 			switch {
 			case d.cancelled:
 				if !sse {
@@ -330,7 +334,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			}
 			if d.final {
 				e := outcome(d)
-				e.wake = wake
+				e.wake, e.opt = wake, opt
 				s.record(sess, r, m, method, start, e)
 				return
 			}

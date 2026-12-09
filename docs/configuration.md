@@ -50,12 +50,14 @@ You can also add and edit servers from the [dashboard](#dashboard) (**Add server
 | `enabled` | `false` keeps the entry without running it. Its URL `/servers/<name>/mcp` then answers as an MCP server with no tools and no instructions, so clients show it connected and empty instead of failed, and nothing of it reaches the model. A name that is not in `relay.json` at all answers 404. Default `true`. |
 | `idleTimeout` | A Go duration such as `"15m"` or `"1h30m"` (at least `1s`): start on first use, stop after that long without requests. Absent or `"0"`: always running. See [Saving RAM](#saving-ram). |
 | `instructions` | Text for the model, at most 2,000 characters, added after the server's own instructions (separated by a blank line) in the `initialize` result, or in `server/discover` for 2026-07-28 clients. It never replaces them; a server without instructions gets this text alone. See [Instructions](#instructions). |
+| `optimize` | How the relay rewrites this server's `tools/call` responses: `{"compact": …, "dropEmpty": …, "spill": …}`, each `"off"`, `"observe"` or `"on"`. Absent (the whole object or one rule): `"observe"`. See [Optimize](#optimize). |
+| `spillBytes` | For the `spill` rule, which does nothing yet: a whole number of bytes, at least `2000`. Absent: `20000`. |
 
 **`${VAR}` substitution.** `${NAME}` in `command`, `args` and `env` values is replaced with the variable from the relay's environment, so secrets can stay out of the file. If a variable is missing, that server does not start: the error appears as its last exit in the dashboard and in `relay.log`, and it is retried with a backoff. The other servers are not affected.
 
 When installed as a service on Linux, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
 
-**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A change to `instructions` alone does not restart it. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, `instructions` over 2,000 characters, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A change to `instructions`, `optimize` or `spillBytes` alone does not restart it. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, `instructions` over 2,000 characters, an `optimize` rule other than `off`, `observe` or `on`, a `spillBytes` under `2000`, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
 
 ### Instructions
 
@@ -74,6 +76,24 @@ When installed as a service on Linux, the relay only gets your `PATH`: variables
 - **A cost in every session.** Clients that use instructions usually put them in the model's context at the start of each session, so every character costs tokens in every session of every client, whether the server's tools are used or not. Keep it short.
 - **Clients that ignore `instructions` get nothing.** The field is part of the MCP `initialize` result, and not every client reads it: with those, this text never reaches the model.
 - **Changes.** Editing only `instructions` does not restart the server. New sessions get the new text; sessions already open keep the previous one until they reconnect, because MCP sends instructions once, at `initialize`.
+
+### Optimize
+
+`optimize` lets the relay shrink what a server's tools send to the model, without losing anything the model needs:
+
+```json
+"obsidian": {
+  "command": "obsidian-mcp",
+  "optimize": { "compact": "on", "dropEmpty": "observe" }
+}
+```
+
+- **`compact`**: a text that is a JSON object or array is sent without its spaces and line breaks (`json.Compact`): nothing is lost, keys keep their order and numbers their exact form. Any other text is never touched. All tools.
+- **`dropEmpty`**: in such a JSON text, the keys whose value is `null`, `""`, `[]` or `{}` are removed, at any depth (an object left empty is removed too); array items are kept. Key order, numbers and layout are kept. Only for tools marked read-only (`readOnlyHint`) in the server's last tool list.
+- **Values**: `off` (nothing), `observe` (measured, the client gets the server's response unchanged), `on` (applied). Absent, for the whole object or one rule: `observe`. So by default the relay only measures.
+- **What it touches**: successful `tools/call` responses only (not `isError`), the `text` items of `content` only. Images, other items and `structuredContent` are unchanged. `dropEmpty` runs first, then `compact` on its result.
+- **Measured**: per rule, server, tool and day, the responses changed and the bytes of their text before and after, the observed apart from the applied, in the calls history; `GET /admin/analysis/gains` sums them. The sizes in the Analysis stay those delivered to the client.
+- **Changes** to `optimize` (or `spillBytes`) do not restart the server: the next response uses them.
 
 ## Commands and flags
 
@@ -161,7 +181,7 @@ Pick the period (24 h, 7 d, 30 d, 45 d) and a client at the top. Data loads when
 
 ### Endpoints
 
-All five answer JSON and, like the other `/admin` endpoints, need the token when the relay has one.
+All six answer JSON and, like the other `/admin` endpoints, need the token when the relay has one.
 
 | Endpoint | Parameters |
 |---|---|
@@ -169,6 +189,9 @@ All five answer JSON and, like the other `/admin` endpoints, need the token when
 | `GET /admin/analysis/tool` | the same, plus `server` and `method` (required) and `name` (may be empty, for methods with no name such as `tools/list`) |
 | `GET /admin/analysis/cleanup` | `period` (`24h`, `7d`, `30d` or `45d`, required; no `from` and `to`). `client` (optional, exact name) |
 | `GET /admin/analysis/errors` | as `/admin/analysis`, plus `within` (optional, seconds from 1 to 3600, default 60) |
+| `GET /admin/analysis/gains` | as `/admin/analysis` |
+
+`/admin/analysis/gains` sums what the [optimize](#optimize) rules did in the period: `rules`, always `compact`, `dropEmpty` and `spill` in that order, each with `rule`, `observed` and `applied` (`calls`: responses changed, `before` and `after`: bytes of their text items as the model reads them, before JSON escaping); and `tools`, one row per server, tool and rule that changed something (`server`, `name`, `rule`, `observed`, `applied`), the most bytes saved first. `previous` has the same form for the previous period, left out under the same rule as the overview's `prev`.
 
 `/admin/analysis/errors` groups the failed calls of the period (`error` and `tool error`, as `totals.errors`) by server, method, tool and message, with the quoted values and the tokens holding a digit (numbers, ids) replaced. Each group has a `kind` (`invalid`, `guard`, `timeout`, `cancelled`, `crash`, `other`, or `unknown` when no message was kept), its count, first and last time, callers, and the argument names (never the values) of its calls. A **repeated attempt** is the same tool failing again in the same session (the same client when there is none) less than `within` seconds after the previous failure ended. Calls without a kept message are counted in `noMessage`: a gap in the data, not an absence of errors. The exact fields are listed at the top of `errors.go`.
 
@@ -202,7 +225,7 @@ In both answers, `totals`, `prev` (overview only) and each bucket have `calls`, 
 
 ### Cost
 
-Nothing is computed during an MCP call. The relay reads the day files only when the dashboard asks, in the dashboard's own request, and closes each file right after reading it. Finished days are kept in memory and read again only if their file changed. The current day is read every time. Files removed by the purge or by **Clear history** leave the memory too.
+Nothing is computed during an MCP call, except the [optimize](#optimize) measure of each successful `tools/call` response, in the request's own goroutine. The relay reads the day files only when the dashboard asks, in the dashboard's own request, and closes each file right after reading it. Finished days are kept in memory and read again only if their file changed. The current day is read every time. Files removed by the purge or by **Clear history** leave the memory too.
 
 The analysis keeps at most 2 million call lines. Past that, the oldest days are skipped; `truncated` is `true` when a skipped day falls in the period or the previous one, and the tab says so. When the history starts after the start of the period, the tab shows the date it starts.
 
