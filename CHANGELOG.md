@@ -4,11 +4,14 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-09
+
 ### Added
 
 - `optimize` on a server: `compact` (a JSON text sent without its spaces) and `dropEmpty` (keys at `null`, `""`, `[]` or `{}` removed, read-only tools only) on successful `tools/call` text responses, each `off`, `observe` or `on`; absent is `observe`, which only measures. Changing them does not restart the server.
 - `spill`, the third `optimize` rule: a read-only tool's text over `spillBytes` (default 20,000 bytes) is written whole to a `0600` file in `spill/` of the logs folder, deleted after 7 days, and a local client gets its first 2,000 bytes and the file's path. Never with `structuredContent` or for a client that is not on the relay's machine.
 - `GET /admin/analysis/gains`: per rule and per tool, the responses and bytes the rules changed (`applied`) or would have (`observed`), from the calls history.
+- Dashboard **Gains** (`#gains`): for each rule, the bytes saved and the bytes it would save if turned on (with % and estimated size), the top tools, and the change against the previous period. The Add / Edit server form has the three `optimize` choices and `spillBytes`.
 
 ## [0.11.1] - 2026-12-07
 
@@ -192,7 +195,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.1
 [0.11.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.10.0
