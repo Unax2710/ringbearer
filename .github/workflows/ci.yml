@@ -154,6 +154,20 @@ jobs:
               -d '{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"missing","arguments":{"topic":"ci"}}}'
           done
           curl -sS "$BASE/admin/analysis/errors?period=24h"; echo
+          # The read-only echo answering indented JSON with an empty field: compact and dropEmpty (observe, the default)
+          # each count it, so the Gains view has figures. tools/list first: it tells the relay echo is read-only.
+          for body in '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' \
+            '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"text":"{\n  \"id\": 1,\n  \"note\": \"\",\n  \"tags\": []\n}"}}}'; do
+            curl -sS -o /dev/null -X POST "$BASE/servers/smoke/mcp" "${h[@]}" -H "Mcp-Session-Id: $sid" -H 'MCP-Protocol-Version: 2025-06-18' -d "$body"
+          done
+          # The day file is written off the request path: wait for it.
+          for i in $(seq 10); do
+            curl -sS "$BASE/admin/analysis/gains?period=24h" > "$RUNNER_TEMP/gains.json"
+            jq -e '[.rules[] | select(.rule != "spill") | .observed.calls > 0] == [true, true]' "$RUNNER_TEMP/gains.json" >/dev/null && break
+            [ "$i" = 10 ] && { cat "$RUNNER_TEMP/gains.json"; echo "no observed gains for compact and dropEmpty"; exit 1; }
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/gains.json"; echo
           # A fresh profile per launch: no theme or language kept in localStorage from one shot to the next.
           chrome() { google-chrome --headless --disable-gpu --no-sandbox --user-data-dir="$(mktemp -d)" --window-size=1400,1000 --virtual-time-budget=5000 "$@"; }
           # Names: <view>-<theme>-<lang>.png. The theme follows the system by default: --force-dark-mode makes headless Chrome report dark.

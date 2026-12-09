@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -257,13 +256,7 @@ func errorsHandler(dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		now := time.Now()
-		win, err := newWindow(q.Get("period"), now)
-		switch {
-		case q.Has("period") && (q.Has("from") || q.Has("to")):
-			err = errors.New("give period, or from and to, not both")
-		case q.Has("from") || q.Has("to"):
-			win, err = rangeWindow(q.Get("from"), q.Get("to"), now)
-		}
+		win, err := queryWindow(q, now)
 		within := defaultWithin
 		if err == nil && q.Has("within") {
 			if within, err = strconv.Atoi(q.Get("within")); err != nil || within < 1 || within > maxWithin {

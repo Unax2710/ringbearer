@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,6 +70,7 @@ type statDay struct {
 	texts  []string
 	events []eventRecord
 	lists  []eventRecord // the newest tool list of each server, by time
+	opts   []statOpt     // what the response rules did: up to two per JSON tool response, counted as lines in maxStatLines
 }
 
 // statLine is a call, small: the cache holds up to maxStatLines of them. at is in Unix ns, hash 0 when none, wake the
@@ -108,6 +110,8 @@ type dayLine struct {
 	Detail    string    `json:"detail"`
 	Tools     []string  `json:"tools"`
 	Partial   bool      `json:"partial"`
+	// The response rules' counts of a tools/call (optimize.go).
+	Opt []optCount `json:"opt"`
 }
 
 // days returns the day files' content, oldest first: from the cache for a finished day the same size and time as when
@@ -144,7 +148,7 @@ func (c *statsCache) days(dir string, now time.Time, oldest, newest string) ([]*
 		}
 		kept[path] = d
 		days = append(days, d)
-		lines += len(d.lines)
+		lines += len(d.lines) + len(d.opts)
 	}
 	c.files = kept
 	slices.Reverse(days)
@@ -198,6 +202,11 @@ func (d *statDay) add(l *dayLine, keys map[statKey]int32, texts map[string]int32
 		d.first = s.at
 	}
 	d.lines = append(d.lines, s)
+	for _, o := range l.Opt {
+		if r := slices.Index(optRules, o.Rule); r >= 0 {
+			d.opts = append(d.opts, statOpt{at: s.at, before: int64(o.Before), after: int64(o.After), key: s.key, rule: uint8(r), applied: o.Applied})
+		}
+	}
 }
 
 // intern returns the index of v in list, adding it the first time.
@@ -811,19 +820,25 @@ func analysisHandler(dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		now := time.Now()
-		win, err := newWindow(q.Get("period"), now)
-		switch {
-		case q.Has("period") && (q.Has("from") || q.Has("to")):
-			err = errors.New("give period, or from and to, not both")
-		case q.Has("from") || q.Has("to"):
-			win, err = rangeWindow(q.Get("from"), q.Get("to"), now)
-		}
+		win, err := queryWindow(q, now)
 		if err != nil {
 			answer(w, nil, err)
 			return
 		}
 		writeJSON(w, stats.overview(dir, now, win, q.Get("client")))
 	}
+}
+
+// queryWindow reads the window of a query: period, or from and to.
+func queryWindow(q url.Values, now time.Time) (statWindow, error) {
+	win, err := newWindow(q.Get("period"), now)
+	switch {
+	case q.Has("period") && (q.Has("from") || q.Has("to")):
+		err = errors.New("give period, or from and to, not both")
+	case q.Has("from") || q.Has("to"):
+		win, err = rangeWindow(q.Get("from"), q.Get("to"), now)
+	}
+	return win, err
 }
 
 // toolAnalysisHandler serves the Analysis tab's detail of a tool.
