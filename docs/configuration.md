@@ -57,7 +57,7 @@ You can also add and edit servers from the [dashboard](#dashboard) (**Add server
 
 When installed as a service on Linux, the relay only gets your `PATH`: variables exported in `.bashrc` or `.zshrc` do not reach it. Put such values directly in the server's `env`, and keep `relay.json` readable only by you (`chmod 600`).
 
-**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A change to `instructions`, `optimize` or `spillBytes` alone does not restart it. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, `instructions` over 2,000 characters, an `optimize` rule other than `off`, `observe` or `on`, a `spillBytes` under `2000`, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
+**Hot reload.** The file is checked every 2 seconds (or press **Reload config** in the dashboard). Only servers that were added, removed or changed are touched: a changed server restarts, the others keep running and keep their clients. A change to `instructions`, `optimize` or `spillBytes` alone does not restart it. A file that is not valid JSON is ignored as a whole and nothing changes. A single invalid entry (no `command`, an `idleTimeout` that is not a duration of at least `1s`, `instructions` over 2,000 characters, an `optimize` key other than `compact`, `dropEmpty` or `spill`, or a value other than `off`, `observe` or `on`, a `spillBytes` under `2000`, the reserved name `relay` in any case, or a name that contains `/` or `\` or is `.` or `..`) is skipped with a line in `relay.log`; if that server was running, it keeps its previous definition.
 
 ### Instructions
 
@@ -89,11 +89,13 @@ When installed as a service on Linux, the relay only gets your `PATH`: variables
 ```
 
 - **`compact`**: a text that is a JSON object or array is sent without its spaces and line breaks (`json.Compact`): nothing is lost, keys keep their order and numbers their exact form. Any other text is never touched. All tools.
-- **`dropEmpty`**: in such a JSON text, the keys whose value is `null`, `""`, `[]` or `{}` are removed, at any depth (an object left empty is removed too); array items are kept. Key order, numbers and layout are kept. Only for tools marked read-only (`readOnlyHint`) in the server's last tool list.
+- **`dropEmpty`**: in such a JSON text, the keys whose value is `null`, `""`, `[]` or `{}` are removed, at any depth (an object left empty is removed too, except as an array item: `[{"a": null}]` becomes `[{}]`); array items are kept. Key order, numbers and layout are kept. Only for tools marked read-only (`readOnlyHint`) in the server's last tool list (after a restart, until a client lists the tools again, it is not run).
 - **Values**: `off` (nothing), `observe` (measured, the client gets the server's response unchanged), `on` (applied). Absent, for the whole object or one rule: `observe`. So by default the relay only measures.
 - **What it touches**: successful `tools/call` responses only (not `isError`), the `text` items of `content` only. Images, other items and `structuredContent` are unchanged. `dropEmpty` runs first, then `compact` on its result.
 - **Measured**: per rule, server, tool and day, the responses changed and the bytes of their text before and after, the observed apart from the applied, in the calls history; `GET /admin/analysis/gains` sums them. The sizes in the Analysis stay those delivered to the client.
 - **Changes** to `optimize` (or `spillBytes`) do not restart the server: the next response uses them.
+- **Careful with `on` and files.** A read tool that returns a file's content (`read_file` on a `package.json`, say) also gets it compacted, or without its empty keys. A model that then edits that file by matching text, or writes it back whole, works from a text that is not the file on disk. Do not turn a rule `on` for a server whose JSON files the model edits; `observe` never changes anything.
+- **The measures do not add up.** In `observe`, each rule is measured on the text the client gets, so each figure is the gain of turning that rule on alone. Turning both on saves less than the sum, since both count the spaces of the keys `dropEmpty` removes.
 
 ## Commands and flags
 
@@ -181,7 +183,7 @@ Pick the period (24 h, 7 d, 30 d, 45 d) and a client at the top. Data loads when
 
 ### Endpoints
 
-All six answer JSON and, like the other `/admin` endpoints, need the token when the relay has one.
+All five answer JSON and, like the other `/admin` endpoints, need the token when the relay has one.
 
 | Endpoint | Parameters |
 |---|---|
@@ -191,7 +193,7 @@ All six answer JSON and, like the other `/admin` endpoints, need the token when 
 | `GET /admin/analysis/errors` | as `/admin/analysis`, plus `within` (optional, seconds from 1 to 3600, default 60) |
 | `GET /admin/analysis/gains` | as `/admin/analysis` |
 
-`/admin/analysis/gains` sums what the [optimize](#optimize) rules did in the period: `rules`, always `compact`, `dropEmpty` and `spill` in that order, each with `rule`, `observed` and `applied` (`calls`: responses changed, `before` and `after`: bytes of their text items as the model reads them, before JSON escaping); and `tools`, one row per server, tool and rule that changed something (`server`, `name`, `rule`, `observed`, `applied`), the most bytes saved first. `previous` has the same form for the previous period, left out under the same rule as the overview's `prev`.
+`/admin/analysis/gains` sums what the [optimize](#optimize) rules did in the period: `rules`, always `compact`, `dropEmpty` and `spill` in that order, each with `rule`, `observed` and `applied` (`calls`: responses changed, `before` and `after`: bytes of their text items as the model reads them, before JSON escaping); and `tools`, one row per server, tool and rule that changed something (`server`, `name`, `rule`, `observed`, `applied`), the most bytes saved first. `previous` has the same form for the previous period, left out under the same rule as the overview's `prev`. `truncated` is the overview's: older days left out by the line cap.
 
 `/admin/analysis/errors` groups the failed calls of the period (`error` and `tool error`, as `totals.errors`) by server, method, tool and message, with the quoted values and the tokens holding a digit (numbers, ids) replaced. Each group has a `kind` (`invalid`, `guard`, `timeout`, `cancelled`, `crash`, `other`, or `unknown` when no message was kept), its count, first and last time, callers, and the argument names (never the values) of its calls. A **repeated attempt** is the same tool failing again in the same session (the same client when there is none) less than `within` seconds after the previous failure ended. Calls without a kept message are counted in `noMessage`: a gap in the data, not an absence of errors. The exact fields are listed at the top of `errors.go`.
 

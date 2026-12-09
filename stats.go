@@ -70,7 +70,7 @@ type statDay struct {
 	texts  []string
 	events []eventRecord
 	lists  []eventRecord // the newest tool list of each server, by time
-	opts   []statOpt     // what the response rules did, apart: few calls have some
+	opts   []statOpt     // what the response rules did: up to two per JSON tool response, counted as lines in maxStatLines
 }
 
 // statLine is a call, small: the cache holds up to maxStatLines of them. at is in Unix ns, hash 0 when none, wake the
@@ -148,7 +148,7 @@ func (c *statsCache) days(dir string, now time.Time, oldest, newest string) ([]*
 		}
 		kept[path] = d
 		days = append(days, d)
-		lines += len(d.lines)
+		lines += len(d.lines) + len(d.opts)
 	}
 	c.files = kept
 	slices.Reverse(days)

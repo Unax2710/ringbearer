@@ -112,6 +112,9 @@ func checkDef(name string, def serverDef) error {
 		return fmt.Errorf("instructions are %d characters long, over the limit of %d", n, maxInstructions)
 	}
 	o := def.Optimize
+	if o.unknown != "" {
+		return fmt.Errorf("optimize has %q, which is not a rule (compact, dropEmpty or spill)", o.unknown)
+	}
 	for _, r := range [...][2]string{{"compact", o.Compact}, {"dropEmpty", o.DropEmpty}, {"spill", o.Spill}} {
 		switch r[1] {
 		case "", "off", "observe", "on":

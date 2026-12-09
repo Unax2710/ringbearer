@@ -21,6 +21,23 @@ type optimizeDef struct {
 	Compact   string `json:"compact,omitempty"`
 	DropEmpty string `json:"dropEmpty,omitempty"`
 	Spill     string `json:"spill,omitempty"`
+	unknown   string // a key that is no rule, refused by checkDef: a typo must not silently mean observe
+}
+
+// UnmarshalJSON notes an unknown key. A decoder's DisallowUnknownFields does not reach a type with its own
+// UnmarshalJSON, and relay.json is read without it: checkDef refuses the key, for one server only, in both.
+func (o *optimizeDef) UnmarshalJSON(b []byte) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	for k := range keys {
+		if !slices.ContainsFunc(optRules, func(r string) bool { return strings.EqualFold(r, k) }) { // encoding/json ignores case
+			o.unknown = k
+		}
+	}
+	type plain optimizeDef
+	return json.Unmarshal(b, (*plain)(o))
 }
 
 // optRules are the rules as the gains list them.
@@ -54,20 +71,26 @@ func (s *server) optimize(data []byte, tool string) ([]byte, []optCount) {
 	if len(rules) == 0 {
 		return data, nil
 	}
-	var m, res msg
-	var content []msg
-	if json.Unmarshal(data, &m) != nil || json.Unmarshal(m["result"], &res) != nil || json.Unmarshal(res["content"], &content) != nil {
+	if !mayHoldJSONText(data) { // most responses: nothing decoded
+		return data, nil
+	}
+	// Typed: only the texts are copied, not the other fields (images, structuredContent).
+	var resp struct {
+		Result struct {
+			Content []struct{ Type, Text string }
+		}
+	}
+	if json.Unmarshal(data, &resp) != nil {
 		return data, nil
 	}
 	before, after := make([]int, len(rules)), make([]int, len(rules))
-	changed := false
-	for _, c := range content {
-		var text string
-		if str(c["type"]) != "text" || json.Unmarshal(c["text"], &text) != nil {
+	applied := map[int][]byte{} // content index -> text the client gets
+	for n, c := range resp.Result.Content {
+		if t := strings.TrimLeft(c.Text, " \t\r\n"); c.Type != "text" || t == "" || t[0] != '{' && t[0] != '[' {
 			continue
 		}
-		cur := []byte(text)
-		if t := bytes.TrimLeft(cur, " \t\r\n"); len(t) == 0 || t[0] != '{' && t[0] != '[' || !json.Valid(cur) {
+		cur := []byte(c.Text)
+		if !json.Valid(cur) {
 			continue
 		}
 		for i, r := range rules {
@@ -78,9 +101,8 @@ func (s *server) optimize(data []byte, tool string) ([]byte, []optCount) {
 				cur = out
 			}
 		}
-		if len(cur) != len(text) { // both rules only remove bytes
-			c["text"] = mustJSON(string(cur))
-			changed = true
+		if len(cur) != len(c.Text) { // both rules only remove bytes
+			applied[n] = cur
 		}
 	}
 	var counts []optCount
@@ -89,12 +111,58 @@ func (s *server) optimize(data []byte, tool string) ([]byte, []optCount) {
 			counts = append(counts, optCount{Rule: r.name, Applied: r.mode == "on", Before: before[i], After: after[i]})
 		}
 	}
-	if changed {
-		res["content"] = mustJSON(content)
-		m["result"] = mustJSON(res)
-		data = mustJSON(m)
+	if len(applied) > 0 {
+		data = withTexts(data, applied)
 	}
 	return data, counts
+}
+
+// mayHoldJSONText is a cheap look at data, compact JSON, before any decoding: whether some "text" string starts,
+// after spaces, with { or [. A false yes only costs the decoding.
+func mayHoldJSONText(data []byte) bool {
+	for rest := data; ; {
+		i := bytes.Index(rest, []byte(`"text":"`))
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+len(`"text":"`):]
+		t := rest
+		for len(t) > 1 && (t[0] == ' ' || t[0] == '\\' && strings.IndexByte("ntr", t[1]) >= 0) {
+			if t[0] == '\\' {
+				t = t[1:]
+			}
+			t = t[1:]
+		}
+		if len(t) > 0 && (t[0] == '{' || t[0] == '[') {
+			return true
+		}
+	}
+}
+
+// withTexts returns data with the text of content items replaced. Encoded without HTML escaping: json.Marshal would
+// turn each <, > and & of every field into six bytes. The keys of the message, of result and of each item come out
+// sorted (as modernResult does), the values as they were.
+func withTexts(data []byte, texts map[int][]byte) []byte {
+	var m, res msg
+	var content []msg
+	json.Unmarshal(data, &m)
+	json.Unmarshal(m["result"], &res)
+	json.Unmarshal(res["content"], &content)
+	for i, t := range texts {
+		content[i]["text"] = rawJSON(string(t))
+	}
+	res["content"] = rawJSON(content)
+	m["result"] = rawJSON(res)
+	return rawJSON(m)
+}
+
+// rawJSON is mustJSON without HTML escaping, also inside json.RawMessage values.
+func rawJSON(v any) []byte {
+	b, err := marshal(v, "")
+	if err != nil {
+		panic(err) // as mustJSON: only values decoded from valid JSON
+	}
+	return bytes.TrimSuffix(b, []byte("\n"))
 }
 
 // compactJSON is json.Compact of b, valid JSON: no loss, key order and numbers as they are.
@@ -256,11 +324,13 @@ type toolGains struct {
 }
 
 // gainsReport is GET /admin/analysis/gains: every rule in optRules' order, and a row per server, tool and rule
-// that changed something, the most bytes saved (observed and applied) first.
+// that changed something, the most bytes saved (observed and applied) first. Truncated as the overview's: older days
+// left out by the line cap, in this period or the previous one.
 type gainsReport struct {
-	Rules    []*ruleGains `json:"rules"`
-	Tools    []*toolGains `json:"tools"`
-	Previous *gainsReport `json:"previous,omitempty"`
+	Rules     []*ruleGains `json:"rules"`
+	Tools     []*toolGains `json:"tools"`
+	Previous  *gainsReport `json:"previous,omitempty"`
+	Truncated bool         `json:"truncated"`
 }
 
 // gainsOf sums the rules' counts of the responses from from to to, of client ("" for all).
@@ -309,9 +379,11 @@ func gainsHandler(dir string) http.HandlerFunc {
 			answer(w, nil, err)
 			return
 		}
-		days, _ := stats.days(dir, now, win.oldest(), win.last)
+		days, truncated := stats.days(dir, now, win.oldest(), win.last)
 		g := gainsOf(days, win.from, win.to, q.Get("client"))
+		g.Truncated = truncated
 		p := gainsOf(days, win.prev, win.from, q.Get("client"))
+		p.Truncated = truncated
 		if len(p.Tools) > 0 && days[0].day <= time.Unix(0, win.prev).Format(time.DateOnly) {
 			g.Previous = p
 		}

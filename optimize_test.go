@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -42,9 +43,10 @@ func TestCompactJSON(t *testing.T) {
 	}
 }
 
-// toolResponse is a tools/call response as the relay delivers it.
+// toolResponse is a tools/call response as the relay delivers it, here with <, > and & unescaped: a rebuild must
+// not escape them.
 func toolResponse(result string) []byte {
-	return mustJSON(msg{"jsonrpc": v2, "id": json.RawMessage("1"), "result": json.RawMessage(result)})
+	return rawJSON(msg{"jsonrpc": v2, "id": json.RawMessage("1"), "result": json.RawMessage(result)})
 }
 
 // texts returns the text of each content item of a response, "" for the others.
@@ -67,17 +69,17 @@ func texts(t *testing.T, data []byte) []string {
 // measures and delivers the response byte for byte; on delivers the result. Images, other texts and
 // structuredContent stay as they are.
 func TestOptimizeModes(t *testing.T) {
-	pretty := "{\n  \"id\": 7,\n  \"note\": \"\",\n  \"tags\": []\n}"
+	pretty := "{\n  \"id\": 7,\n  \"link\": \"a?b=1&c=<2>\",\n  \"note\": \"\",\n  \"tags\": []\n}"
 	dropped := string(dropEmpty([]byte(pretty)))
 	both := string(compactJSON([]byte(dropped)))
-	result := string(mustJSON(map[string]any{
+	result := string(rawJSON(map[string]any{
 		"content": []any{
 			map[string]any{"type": "text", "text": pretty},
 			map[string]any{"type": "image", "data": "aGk=", "mimeType": "image/png"},
 			map[string]any{"type": "text", "text": "plain  text,\n  not JSON"},
 			map[string]any{"type": "text", "text": "42\n"},
 		},
-		"structuredContent": map[string]any{"id": 7, "note": "", "tags": []any{}},
+		"structuredContent": map[string]any{"id": 7, "note": "", "tags": []any{}, "url": "a?b=1&c=<2>"},
 	}))
 	data := toolResponse(result)
 	n, d, b := len(pretty), len(dropped), len(both)
@@ -113,7 +115,10 @@ func TestOptimizeModes(t *testing.T) {
 		json.Unmarshal(out, &r)
 		var content []map[string]json.RawMessage
 		json.Unmarshal(r.Result["content"], &content)
-		if string(r.Result["structuredContent"]) != `{"id":7,"note":"","tags":[]}` || len(content) != 4 || string(content[1]["data"]) != `"aGk="` {
+		if c.text != pretty && len(out) >= len(data) {
+			t.Errorf("%s: %d bytes, not less than %d", c.name, len(out), len(data))
+		}
+		if string(r.Result["structuredContent"]) != `{"id":7,"note":"","tags":[],"url":"a?b=1&c=<2>"}` || len(content) != 4 || string(content[1]["data"]) != `"aGk="` {
 			t.Errorf("%s: structuredContent or image changed: %s", c.name, out)
 		}
 	}
@@ -186,6 +191,36 @@ func TestOptimizeThroughRelay(t *testing.T) {
 			t.Errorf("call %d (%s): opt %v, want %s", i, c.Status, c.Opt, want[i])
 		}
 	}
+
+	// The same through a plain JSON reply (no SSE): the client asked for application/json only.
+	req := newPost(context.Background(), base, string(mustJSON(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+		"params": map[string]any{"name": "raw", "arguments": map[string]any{"result": text}}})))
+	req.Header.Set("Mcp-Session-Id", sess)
+	req.Header.Set("Accept", "application/json")
+	msgs, resp := send(t, req)
+	if len(msgs) != 1 || resp.Header.Get("Content-Type") != "application/json" || texts(t, mustJSON(msgs[0]))[0] != `{"id":7,"note":""}` {
+		t.Errorf("plain JSON reply: %v", msgs)
+	}
+}
+
+// The look before decoding: a "text" string starting, after escaped spaces, with { or [.
+func TestMayHoldJSONText(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want bool
+	}{
+		{`{"text":"{}"}`, true},
+		{`{"text":"\n\t [1]"}`, true},
+		{`{"text":"plain"}`, false},
+		{`{"text":"x {"}`, false},
+		{`{"text":"plain","b":{"text":"[1]"}}`, true},
+		{`{"data":"{"}`, false},
+		{`{"text":"\n"}`, false},
+	} {
+		if got := mayHoldJSONText([]byte(c.in)); got != c.want {
+			t.Errorf("%s: %v", c.in, got)
+		}
+	}
 }
 
 // Every rule takes off, observe, on or nothing, and spillBytes is absent or at least minSpillBytes: anything else
@@ -198,27 +233,30 @@ func TestOptimizeConfig(t *testing.T) {
 		"bad":{"command":"x","optimize":{"compact":"yes"}},
 		"badspill":{"command":"x","optimize":{"spill":"On"}},
 		"low":{"command":"x","spillBytes":100},
-		"negative":{"command":"x","spillBytes":-1}}}`), 0o600)
+		"negative":{"command":"x","spillBytes":-1},
+		"typo":{"command":"x","optimize":{"dropEmtpy":"on"}}}}`), 0o600)
 	defs, invalid, _, err := readConfig(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(defs) != 2 || defs["good"].Optimize != (optimizeDef{"on", "observe", "off"}) || defs["good"].SpillBytes != 30000 {
+	if len(defs) != 2 || defs["good"].Optimize != (optimizeDef{Compact: "on", DropEmpty: "observe", Spill: "off"}) || defs["good"].SpillBytes != 30000 {
 		t.Errorf("valid entries: %+v", defs)
 	}
-	for _, n := range []string{"bad", "badspill", "low", "negative"} {
+	for _, n := range []string{"bad", "badspill", "low", "negative", "typo"} {
 		if !invalid[n] {
 			t.Errorf("%s accepted", n)
 		}
 	}
 }
 
+var allObserve = optimizeDef{Compact: "observe", DropEmpty: "observe", Spill: "observe"}
+
 // optimize and spillBytes are applied by the relay: changing them, or writing the defaults out, is the same child.
 func TestSameChildOptimize(t *testing.T) {
 	a := serverDef{Command: "x"}
 	for _, b := range []serverDef{
-		{Command: "x", Optimize: optimizeDef{"observe", "observe", "observe"}, SpillBytes: defaultSpillBytes},
-		{Command: "x", Optimize: optimizeDef{"observe", "observe", "observe"}},
+		{Command: "x", Optimize: allObserve, SpillBytes: defaultSpillBytes},
+		{Command: "x", Optimize: allObserve},
 		{Command: "x", SpillBytes: defaultSpillBytes},
 		{Command: "x", Optimize: optimizeDef{Compact: "on", Spill: "off"}, SpillBytes: 50000},
 	} {
@@ -265,7 +303,7 @@ func TestOptimizePut(t *testing.T) {
 	for _, c := range []struct{ body, want string }{
 		{with(optimizeDef{Compact: "yes"}, 0), "optimize.compact"},
 		{with(optimizeDef{}, 10), "spillBytes"},
-		{strings.Replace(with(optimizeDef{Compact: "on"}, 0), `"compact"`, `"compactt"`, 1), "unknown field"},
+		{strings.Replace(with(optimizeDef{Compact: "on"}, 0), `"compact"`, `"compactt"`, 1), `"compactt", which is not a rule`},
 	} {
 		if code, b := put(c.body); code != 400 || !strings.Contains(b, c.want) {
 			t.Errorf("PUT %s: %d %s", c.body, code, b)
@@ -277,7 +315,7 @@ func TestOptimizePut(t *testing.T) {
 	for _, c := range []struct {
 		o     optimizeDef
 		spill int
-	}{{optimizeDef{Compact: "on", DropEmpty: "off"}, 30000}, {optimizeDef{"observe", "observe", "observe"}, defaultSpillBytes}, {optimizeDef{}, 0}} {
+	}{{optimizeDef{Compact: "on", DropEmpty: "off"}, 30000}, {allObserve, defaultSpillBytes}, {optimizeDef{}, 0}} {
 		if code, b := put(with(c.o, c.spill)); code != 200 {
 			t.Fatalf("PUT %+v: %d %s", c, code, b)
 		}
