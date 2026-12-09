@@ -99,7 +99,7 @@ func (s *server) optimize(data []byte, tool string, local bool) ([]byte, []optCo
 		return data, nil
 	}
 	// A client reading structuredContent would not see the cut.
-	spill = spill && !resp.Result.StructuredContent
+	spill = spill && !bool(resp.Result.StructuredContent)
 	before, after := make([]int, len(rules)), make([]int, len(rules))
 	spilled := optCount{Rule: "spill", Applied: o.Spill == "on"}
 	applied := map[int][]byte{} // content index -> text the client gets
