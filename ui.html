@@ -2242,7 +2242,7 @@ const gnBytes = s => `${ufB.format(s)} · ${fmtTok(s)}`;
 let gnSeq = 0;
 function gnShow(d) {
   const rules = d ? d.rules || [] : [], tools = d ? d.tools || [] : [], prev = d && d.previous ? d.previous.rules || [] : null;
-  const cl = $('an-client').value, msg = [!d ? t('gn.none') : !gnAny(d) ? t('gn.zero') : '', cl && t('gn.client', { c: clientName(cl) })].filter(Boolean).join(' ');
+  const cl = $('an-client').value, msg = [!d ? t('gn.none') : !gnAny(d) ? t('gn.zero') : '', d && (d.truncated || (d.previous && d.previous.truncated)) && t('an.trunc'), cl &&t('gn.client', { c: clientName(cl) })].filter(Boolean).join(' ');
   set($('gn-msg'), msg);
   $('gn-body').hidden = !d;
   $('gn-prev').hidden = !prev;
