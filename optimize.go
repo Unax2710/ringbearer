@@ -3,18 +3,28 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The response rules work on successful tools/call answers, on the text items of content only: dropEmpty, then
-// compact. Each is "off", "observe" (measured, the client gets the server's text; the default) or "on" (applied).
-// spill is accepted in the config and listed in the gains, and does nothing yet.
+// compact, then spill. Each is "off", "observe" (measured, the client gets the server's text; the default) or "on"
+// (applied).
 
 const defaultSpillBytes, minSpillBytes = 20000, 2000
+
+// A spilled text: the client gets its first spillHead bytes and the path of a file holding it all, kept spillKeep.
+const spillHead, spillKeep = 2000, 7 * 24 * time.Hour
 
 // optimizeDef is a server's "optimize" object; an absent rule is "observe".
 type optimizeDef struct {
@@ -52,13 +62,14 @@ type optCount struct {
 	After   int    `json:"after"`
 }
 
-// optimize runs the rules on data, a successful tools/call response of tool as the relay delivers it, on each text
-// item that is a JSON object or array: any other text is never touched. A rule in observe is measured on the text the
-// client gets; one in on changes it, and the next rule reads its output. Only an applied change rebuilds the response:
-// with no rule on, the client gets data byte for byte. isError, images and structuredContent are left as they are.
-func (s *server) optimize(data []byte, tool string) ([]byte, []optCount) {
+// optimize runs the rules on data, a successful tools/call response of tool as the relay delivers it. dropEmpty and
+// compact read each text item that is a JSON object or array, any other text is never touched; spill reads every text
+// item, for a client on this machine (local) only. A rule in observe is measured on the text the client gets; one in
+// on changes it, and the next rule reads its output. Only an applied change rebuilds the response: with no rule on,
+// the client gets data byte for byte. isError, images and structuredContent are left as they are.
+func (s *server) optimize(data []byte, tool string, local bool) ([]byte, []optCount) {
 	s.mu.Lock()
-	o, ro := s.def.Optimize, s.readOnly[tool]
+	o, ro, limit, logPath := s.def.Optimize, s.readOnly[tool], cmp.Or(s.def.SpillBytes, defaultSpillBytes), s.logPath
 	s.mu.Unlock()
 	type rule struct {
 		name, mode string
@@ -68,40 +79,55 @@ func (s *server) optimize(data []byte, tool string) ([]byte, []optCount) {
 		// dropEmpty changes data: only what a read-only tool returns, which nothing writes back.
 		return r.mode == "off" || r.name == "dropEmpty" && !ro
 	})
-	if len(rules) == 0 {
+	// spill leaves the text in a file the client must read: a client on this machine, a read-only tool. No logPath in
+	// tests: no folder. A text is never longer than its JSON string: a smaller response holds none over the limit.
+	spill := o.Spill != "off" && ro && local && logPath != "" && len(data) > limit
+	if len(rules) == 0 && !spill {
 		return data, nil
 	}
-	if !mayHoldJSONText(data) { // most responses: nothing decoded
+	if !spill && !mayHoldJSONText(data) { // most responses: nothing decoded
 		return data, nil
 	}
 	// Typed: only the texts are copied, not the other fields (images, structuredContent).
 	var resp struct {
 		Result struct {
-			Content []struct{ Type, Text string }
+			Content           []struct{ Type, Text string }
+			StructuredContent present
 		}
 	}
 	if json.Unmarshal(data, &resp) != nil {
 		return data, nil
 	}
+	// A client reading structuredContent would not see the cut.
+	spill = spill && !resp.Result.StructuredContent
 	before, after := make([]int, len(rules)), make([]int, len(rules))
+	spilled := optCount{Rule: "spill", Applied: o.Spill == "on"}
 	applied := map[int][]byte{} // content index -> text the client gets
 	for n, c := range resp.Result.Content {
-		if t := strings.TrimLeft(c.Text, " \t\r\n"); c.Type != "text" || t == "" || t[0] != '{' && t[0] != '[' {
+		if c.Type != "text" {
 			continue
 		}
 		cur := []byte(c.Text)
-		if !json.Valid(cur) {
-			continue
-		}
-		for i, r := range rules {
-			out := r.run(cur)
-			before[i] += len(cur)
-			after[i] += len(out)
-			if r.mode == "on" {
-				cur = out
+		if t := strings.TrimLeft(c.Text, " \t\r\n"); t != "" && (t[0] == '{' || t[0] == '[') && json.Valid(cur) {
+			for i, r := range rules {
+				out := r.run(cur)
+				before[i] += len(cur)
+				after[i] += len(out)
+				if r.mode == "on" {
+					cur = out
+				}
 			}
 		}
-		if len(cur) != len(c.Text) { // both rules only remove bytes
+		if spill && len(cur) > limit {
+			if out := s.spill(cur, filepath.Join(filepath.Dir(logPath), "spill"), spilled.Applied); out != nil {
+				spilled.Before += len(cur)
+				spilled.After += len(out)
+				if spilled.Applied {
+					cur = out
+				}
+			}
+		}
+		if len(cur) != len(c.Text) { // every rule only removes bytes
 			applied[n] = cur
 		}
 	}
@@ -110,6 +136,9 @@ func (s *server) optimize(data []byte, tool string) ([]byte, []optCount) {
 		if after[i] != before[i] {
 			counts = append(counts, optCount{Rule: r.name, Applied: r.mode == "on", Before: before[i], After: after[i]})
 		}
+	}
+	if spilled.Before > 0 {
+		counts = append(counts, spilled)
 	}
 	if len(applied) > 0 {
 		data = withTexts(data, applied)
@@ -163,6 +192,77 @@ func rawJSON(v any) []byte {
 		panic(err) // as mustJSON: only values decoded from valid JSON
 	}
 	return bytes.TrimSuffix(b, []byte("\n"))
+}
+
+// present notes that a member is there and not null, without copying its value.
+type present bool
+
+func (p *present) UnmarshalJSON(b []byte) error {
+	*p = string(b) != "null"
+	return nil
+}
+
+// spill returns what the client gets for text, valid UTF-8 over the limit: its first spillHead bytes, cut on a whole
+// character, then a line with its size and the absolute path of a file in dir holding it whole. write creates that
+// file (0600, a random name: nothing from the server or tool); without it, the path is one of the same length, for the
+// measure. nil: nothing to gain (the line would make it longer), or the file could not be written, which is logged
+// and leaves the text whole.
+func (s *server) spill(text []byte, dir string, write bool) []byte {
+	n := spillHead
+	for !utf8.RuneStart(text[n]) {
+		n--
+	}
+	path := filepath.Join(dir, rand.Text()+".txt")
+	// On a copy of the start: text is written whole below.
+	out := fmt.Appendf(slices.Clone(text[:n]), "\n\n[ringbearer: response cut after %d of its %d bytes. The whole response is in the file %s: read it there for the rest.]", n, len(text), path)
+	if len(out) >= len(text) {
+		return nil
+	}
+	if write {
+		if err := writeSpill(dir, path, text); err != nil {
+			s.event("spill: %v; the response is delivered whole", err)
+			return nil
+		}
+	}
+	return out
+}
+
+// writeSpill creates path in dir with text, after purging dir.
+func writeSpill(dir, path string, text []byte) error {
+	purgeSpill(dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(text)
+	if err = errors.Join(err, f.Close()); err != nil {
+		os.Remove(path)
+	}
+	return err
+}
+
+// purgeSpill removes the spilled files older than spillKeep, at start and before each new one: no goroutine.
+func purgeSpill(dir string) {
+	entries, _ := os.ReadDir(dir) // no folder yet: nothing to purge
+	for _, e := range entries {
+		if i, err := e.Info(); err == nil && i.Mode().IsRegular() && time.Since(i.ModTime()) > spillKeep {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// localClient reports whether the client of r runs on this machine, where it can read a spilled file: connected over
+// loopback (a stdio bridge dials the relay there), to a loopback name, with no proxy header. A reverse proxy or tunnel
+// on this machine, whose clients may be anywhere, connects over loopback too, but sends a public Host or a
+// Forwarded header.
+func localClient(r *http.Request) bool {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	h := hostname(r.Host)
+	return net.ParseIP(host).IsLoopback() && (h == "localhost" || net.ParseIP(h).IsLoopback()) &&
+		r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == "" && r.Header.Get("X-Real-IP") == ""
 }
 
 // compactJSON is json.Compact of b, valid JSON: no loss, key order and numbers as they are.

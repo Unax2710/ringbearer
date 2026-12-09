@@ -101,7 +101,7 @@ func TestOptimizeModes(t *testing.T) {
 	} {
 		s := newServer("t", serverDef{Optimize: c.opt}, io.Discard)
 		s.readOnly = map[string]bool{"ro": true}
-		out, count := s.optimize(data, c.tool)
+		out, count := s.optimize(data, c.tool, true)
 		if !slices.Equal(count, c.count) {
 			t.Errorf("%s: counts %+v, want %+v", c.name, count, c.count)
 		}
@@ -127,7 +127,7 @@ func TestOptimizeModes(t *testing.T) {
 	// optimize, see TestOptimizeThroughRelay.)
 	s := newServer("t", serverDef{Optimize: optimizeDef{Compact: "on"}}, io.Discard)
 	for _, res := range []string{`{}`, `{"content":"x"}`, `[1]`} {
-		out, count := s.optimize(toolResponse(res), "x")
+		out, count := s.optimize(toolResponse(res), "x", true)
 		if string(out) != string(toolResponse(res)) || count != nil {
 			t.Errorf("%s: %s %+v", res, out, count)
 		}

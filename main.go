@@ -108,6 +108,7 @@ func main() {
 	// File first: MultiWriter stops at the first error, and an exe without a console has no valid stderr.
 	log.SetOutput(io.MultiWriter(newRotatingFile(filepath.Join(logDir, "relay.log")), os.Stderr))
 	activity.persist(logDir, o.historyDays)
+	purgeSpill(filepath.Join(logDir, "spill")) // see optimize.go
 	activity.event("", "relay start", version)
 	if secErr != nil {
 		relayFatal(secErr)
