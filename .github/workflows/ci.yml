@@ -176,6 +176,7 @@ jobs:
           chrome --window-size=1400,2000 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-full.png" "$BASE/?lang=fr#overview"
           chrome --window-size=1400,2400 --screenshot="$RUNNER_TEMP/shots/analysis-light-fr-full.png" "$BASE/?lang=fr#analysis"
           chrome --window-size=1400,2400 --screenshot="$RUNNER_TEMP/shots/analysis-light-de-full.png" "$BASE/?lang=de#analysis"
+          chrome --window-size=1400,2400 --screenshot="$RUNNER_TEMP/shots/add-light-fr-full.png" "$BASE/?lang=fr#servers/add"
           # Phone width: nothing may overflow the page.
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-360.png" "$BASE/?lang=fr#overview"
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-de-360.png" "$BASE/?lang=de#overview"

@@ -645,10 +645,10 @@
   <p class="hint" id="gn-msg" aria-live="polite"></p>
   <div id="gn-body" hidden>
     <div class="an-box"><h3 data-i18n="gn.rules"></h3>
-      <table><thead><tr><th data-i18n="gn.c.rule"></th><th data-i18n="gn.c.state"></th><th class="r" data-i18n="err.c.calls"></th><th class="r" data-i18n="gn.c.bytes"></th><th class="r" data-i18n="gn.c.pct"></th><th class="r" data-i18n="gn.c.est" data-i18n-title="size.tip"></th></tr></thead><tbody id="gn-rules"></tbody></table>
+      <table data-i18n-aria-label="gn.rules"><thead><tr><th scope="col" data-i18n="gn.c.rule"></th><th scope="col" data-i18n="gn.c.state"></th><th scope="col" class="r" data-i18n="err.c.calls"></th><th scope="col" class="r" data-i18n="gn.c.bytes"></th><th scope="col" class="r" data-i18n="gn.c.pct"></th><th scope="col" class="r" data-i18n="gn.c.est" data-i18n-title="size.tip"></th></tr></thead><tbody id="gn-rules"></tbody></table>
       <p class="hint" data-i18n="gn.note"></p></div>
     <div class="an-box"><h3 data-i18n="gn.tools"></h3>
-      <table><thead><tr><th data-i18n="an.c.tool"></th><th data-i18n="gn.c.rule"></th><th class="r" data-i18n="gn.applied"></th><th class="r" data-i18n="gn.observed"></th></tr></thead><tbody id="gn-tools"></tbody></table>
+      <table data-i18n-aria-label="gn.tools"><thead><tr><th scope="col" data-i18n="an.c.tool"></th><th scope="col" data-i18n="gn.c.rule"></th><th scope="col" class="r" data-i18n="gn.applied"></th><th scope="col" class="r" data-i18n="gn.observed"></th></tr></thead><tbody id="gn-tools"></tbody></table>
       <p class="hint" id="gn-tools-e" data-i18n="gn.noTools" hidden></p></div>
   </div>
 </section>
@@ -942,7 +942,7 @@ const I18N = {
     'gn.rule.compact': 'Compact JSON', 'gn.rule.dropEmpty': 'Drop empty values', 'gn.rule.spill': 'Spill large responses to a file',
     'gn.none': 'No gains report here: this relay does not provide one yet.', 'gn.zero': 'Nothing measured in this period.', 'gn.noTools': 'No tool saved anything in this period.',
     'gn.note': 'Gained: the treatment was on and the client received the smaller response. Would gain if on: measured in observe mode, nothing was changed. Estimated size is bytes / 4.',
-    'gn.vs': 'Total saved, gained plus would gain: {a}, against {b} in the previous period ({d}).', 'gn.failed': 'Gains failed: {e}',
+    'gn.vs': 'Total saved, gained plus would gain: {a}, against {b} in the previous period ({d}).', 'gn.failed': 'Gains failed: {e}', 'gn.client': 'Client filter from Analysis: {c}.',
     'ed.opt': 'Response optimizing', 'ed.optHint': 'off: untouched and not measured. observe: measures the gain without changing any response. on: applies it. Only successful text responses are touched.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (measure only)', 'ed.o.on': 'on', 'ed.spill': 'Spill threshold (bytes)',
     'ed.spillHint': 'Read-only tools only, local clients only. A response above this size is written to a file; the client gets the start and the path. Default 20,000.', 'ed.spillBad': 'Spill threshold: a whole number of bytes, 1 or more.',
@@ -1067,7 +1067,7 @@ const I18N = {
     'gn.rule.compact': 'JSON compact', 'gn.rule.dropEmpty': 'Retrait des valeurs vides', 'gn.rule.spill': 'Grosses réponses mises dans un fichier',
     'gn.none': 'Pas de rapport de gains ici : ce relais n’en fournit pas encore.', 'gn.zero': 'Rien de mesuré sur cette période.', 'gn.noTools': 'Aucun outil n’a rien fait gagner sur cette période.',
     'gn.note': 'Gagné : le traitement était activé et le client a reçu la réponse plus petite. Gagnerait si activé : mesuré en mode observe, rien n’a été modifié. La taille estimée est octets / 4.',
-    'gn.vs': 'Total gagné, gagné plus gagnerait : {a}, contre {b} sur la période précédente ({d}).', 'gn.failed': 'Échec des gains : {e}',
+    'gn.vs': 'Total gagné, gagné plus gagnerait : {a}, contre {b} sur la période précédente ({d}).', 'gn.failed': 'Échec des gains : {e}', 'gn.client': 'Filtre client de l’analyse : {c}.',
     'ed.opt': 'Optimisation des réponses', 'ed.optHint': 'off : rien n’est touché ni mesuré. observe : mesure le gain sans modifier aucune réponse. on : l’applique. Seules les réponses texte réussies sont touchées.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (mesure seule)', 'ed.o.on': 'on', 'ed.spill': 'Seuil de mise en fichier (octets)',
     'ed.spillHint': 'Outils en lecture seule et clients locaux seulement. Une réponse plus grande est écrite dans un fichier ; le client reçoit le début et le chemin. Défaut : 20 000.', 'ed.spillBad': 'Seuil de mise en fichier : un nombre entier d’octets, 1 ou plus.',
@@ -1192,7 +1192,7 @@ const I18N = {
     'gn.rule.compact': 'JSON kompakt', 'gn.rule.dropEmpty': 'Leere Werte entfernen', 'gn.rule.spill': 'Große Antworten in eine Datei auslagern',
     'gn.none': 'Hier gibt es keinen Bericht: Dieses Relay liefert noch keinen.', 'gn.zero': 'In diesem Zeitraum wurde nichts gemessen.', 'gn.noTools': 'In diesem Zeitraum hat kein Tool etwas gespart.',
     'gn.note': 'Gespart: Die Behandlung war aktiv und der Client bekam die kleinere Antwort. Würde sparen, wenn aktiv: im Modus observe gemessen, nichts wurde geändert. Die geschätzte Größe ist Bytes / 4.',
-    'gn.vs': 'Insgesamt gespart, gespart plus würde sparen: {a}, gegenüber {b} im Vorzeitraum ({d}).', 'gn.failed': 'Einsparungen fehlgeschlagen: {e}',
+    'gn.vs': 'Insgesamt gespart, gespart plus würde sparen: {a}, gegenüber {b} im Vorzeitraum ({d}).', 'gn.failed': 'Einsparungen fehlgeschlagen: {e}', 'gn.client': 'Client-Filter der Analyse: {c}.',
     'ed.opt': 'Antworten optimieren', 'ed.optHint': 'off: nichts wird angefasst oder gemessen. observe: misst die Ersparnis, ohne Antworten zu ändern. on: wendet sie an. Nur erfolgreiche Textantworten werden angefasst.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (nur messen)', 'ed.o.on': 'on', 'ed.spill': 'Auslagerungsgrenze (Bytes)',
     'ed.spillHint': 'Nur schreibgeschützte Tools und lokale Clients. Eine größere Antwort wird in eine Datei geschrieben; der Client erhält den Anfang und den Pfad. Standard: 20.000.', 'ed.spillBad': 'Auslagerungsgrenze: eine ganze Zahl von Bytes, 1 oder mehr.',
@@ -1317,7 +1317,7 @@ const I18N = {
     'gn.rule.compact': 'JSON compacto', 'gn.rule.dropEmpty': 'Quitar valores vacíos', 'gn.rule.spill': 'Respuestas grandes a un archivo',
     'gn.none': 'No hay informe de ahorro aquí: este relay aún no lo ofrece.', 'gn.zero': 'No se midió nada en este periodo.', 'gn.noTools': 'Ninguna herramienta ahorró nada en este periodo.',
     'gn.note': 'Ahorrado: el tratamiento estaba activo y el cliente recibió la respuesta más pequeña. Ahorraría si se activa: medido en modo observe, no se cambió nada. El tamaño estimado es bytes / 4.',
-    'gn.vs': 'Total ahorrado, ahorrado más ahorraría: {a}, frente a {b} en el periodo anterior ({d}).', 'gn.failed': 'Error en el ahorro: {e}',
+    'gn.vs': 'Total ahorrado, ahorrado más ahorraría: {a}, frente a {b} en el periodo anterior ({d}).', 'gn.failed': 'Error en el ahorro: {e}', 'gn.client': 'Filtro de cliente del análisis: {c}.',
     'ed.opt': 'Optimización de respuestas', 'ed.optHint': 'off: no se toca ni se mide nada. observe: mide el ahorro sin cambiar ninguna respuesta. on: lo aplica. Solo se tocan las respuestas de texto correctas.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (solo medir)', 'ed.o.on': 'on', 'ed.spill': 'Umbral de archivo (bytes)',
     'ed.spillHint': 'Solo herramientas de solo lectura y clientes locales. Una respuesta mayor se escribe en un archivo; el cliente recibe el inicio y la ruta. Por defecto: 20.000.', 'ed.spillBad': 'Umbral de archivo: un número entero de bytes, 1 o más.',
@@ -1782,7 +1782,13 @@ async function edit(name) {
   $('f-idle').value = d.idleTimeout || '';
   $('f-instr').value = d.instructions || ''; instrCount();
   // Absent = observe, 20,000: the form shows the defaults the relay applies.
-  for (const r of GAIN_RULES) $('f-opt-' + r).value = ['off', 'on'].includes((d.optimize || {})[r]) ? d.optimize[r] : 'observe';
+  for (const r of GAIN_RULES) {
+    const s = $('f-opt-' + r), v = (d.optimize || {})[r];
+    for (const o of s.querySelectorAll('[data-extra]')) o.remove();
+    // A value the form does not know is kept as it is, never replaced by observe.
+    if (typeof v === 'string' && !['off', 'observe', 'on'].includes(v)) { const o = new Option(v, v); o.dataset.extra = 1; s.append(o); }
+    s.value = typeof v === 'string' ? v : 'observe';
+  }
   $('f-spill').value = d.spillBytes || SPILL_DEFAULT;
   set($('f-err'), '');
   openDlg($('ed'), name ? $('f-cmd') : $('f-name'));
@@ -1834,9 +1840,11 @@ $('ed-form').onsubmit = async e => {
   if (instrLen() > MAX_INSTR) return set($('f-err'), t('ed.instrMax', { max: nf.format(MAX_INSTR) }));
   if ($('f-instr').value.trim()) body.instructions = $('f-instr').value.trim();
   // All defaults: no optimize or spillBytes key, so saving never writes new keys into relay.json.
-  const opt = Object.fromEntries(GAIN_RULES.map(r => [r, $('f-opt-' + r).value])), spill = $('f-spill').value.trim() === '' ? SPILL_DEFAULT : Number($('f-spill').value.trim());
-  if (!Number.isInteger(spill) || spill < 1) return set($('f-err'), t('ed.spillBad'));
-  if (GAIN_RULES.some(r => opt[r] !== 'observe')) body.optimize = opt;
+  // Only the choices other than observe are sent (absent = observe); a threshold is digits, with the grouping the help shows.
+  const opt = Object.fromEntries(GAIN_RULES.map(r => [r, $('f-opt-' + r).value]).filter(([, v]) => v !== 'observe')), sp = $('f-spill').value.trim();
+  const spill = sp === '' ? SPILL_DEFAULT : /^\d+$|^\d{1,3}([ ,.  ]\d{3})+$/.test(sp) ? Number(sp.replace(/\D/g, '')) : NaN;
+  if (!Number.isSafeInteger(spill) || spill < 1) return set($('f-err'), t('ed.spillBad'));
+  if (Object.keys(opt).length) body.optimize = opt;
   if (spill !== SPILL_DEFAULT) body.spillBytes = spill;
   change($('ed'), $('f-err'), `/admin/config/servers/${encodeURIComponent(name)}`,
     { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(!editing && { 'If-None-Match': '*' }) }, body: JSON.stringify(body) }, t('say.saved', { name }));
@@ -2234,7 +2242,7 @@ let gnSeq = 0;
 function gnShow(d) {
   const rules = d ? d.rules || [] : [], tools = d ? d.tools || [] : [];
   const total = gnSum(d || {}), prev = d && d.previous ? gnSum(d.previous) : 0;
-  const msg = !d ? t('gn.none') : !total ? t('gn.zero') : prev ? t('gn.vs', { a: gnBytes(total), b: gnBytes(prev), d: pct(total, prev) }) : '';
+  const cl = $('an-client').value, msg = [!d ? t('gn.none') : !total ? t('gn.zero') : prev ? t('gn.vs', { a: gnBytes(total), b: gnBytes(prev), d: pct(total, prev) }) : '', cl && t('gn.client', { c: clientName(cl) })].filter(Boolean).join(' ');
   set($('gn-msg'), msg);
   $('gn-body').hidden = !d;
   $('gn-rules').replaceChildren(...rules.flatMap(r => ['applied', 'observed'].map(k => {
@@ -2251,7 +2259,7 @@ function gnShow(d) {
   $('gn-tools-e').hidden = tools.length > 0;
   $('gn-tools').replaceChildren(...tools.slice(0, 20).map(x => {
     const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
-    td().textContent = `${x.server} · ${x.name}`;
+    td().textContent = `${x.server} · ${x.name || ''}`;
     td().textContent = gnRule(x.rule);
     td('r num').textContent = gnBytes(gnSaved(x.applied));
     td('r num').textContent = gnBytes(gnSaved(x.observed));
@@ -2262,12 +2270,12 @@ async function gnLoad() {
   const seq = ++gnSeq;
   set($('gn-err'), '');
   try {
-    const d = await anFetch('/admin/analysis/gains?' + new URLSearchParams({ period: anPeriod }).toString());
+    const d = await anFetch('/admin/analysis/gains?' + anParams({}));
     if (seq === gnSeq) gnShow(d);
   } catch (e) {
     if (seq !== gnSeq) return;
-    gnShow(null);
-    if (!e.message.startsWith('HTTP 404')) set($('gn-err'), t('gn.failed', { e: e.message }));
+    if (e.message.startsWith('HTTP 404')) gnShow(null); // an error other than 404 keeps the last report and shows only the message
+    else set($('gn-err'), t('gn.failed', { e: e.message }));
   }
 }
 $('gn-refresh').onclick = gnLoad;
