@@ -645,7 +645,7 @@
   <p class="hint" id="gn-msg" aria-live="polite"></p>
   <div id="gn-body" hidden>
     <div class="an-box"><h3 data-i18n="gn.rules"></h3>
-      <table data-i18n-aria-label="gn.rules"><thead><tr><th scope="col" data-i18n="gn.c.rule"></th><th scope="col" data-i18n="gn.c.state"></th><th scope="col" class="r" data-i18n="err.c.calls"></th><th scope="col" class="r" data-i18n="gn.c.bytes"></th><th scope="col" class="r" data-i18n="gn.c.pct"></th><th scope="col" class="r" data-i18n="gn.c.est" data-i18n-title="size.tip"></th></tr></thead><tbody id="gn-rules"></tbody></table>
+      <table data-i18n-aria-label="gn.rules"><thead><tr><th scope="col" data-i18n="gn.c.rule"></th><th scope="col" data-i18n="gn.c.state"></th><th scope="col" class="r" data-i18n="err.c.calls"></th><th scope="col" class="r" data-i18n="gn.c.bytes"></th><th scope="col" class="r" data-i18n="gn.c.pct"></th><th scope="col" class="r" data-i18n="gn.c.est" data-i18n-title="size.tip"></th><th scope="col" class="r" id="gn-prev" data-i18n="gn.c.prev" hidden></th></tr></thead><tbody id="gn-rules"></tbody></table>
       <p class="hint" data-i18n="gn.note"></p></div>
     <div class="an-box"><h3 data-i18n="gn.tools"></h3>
       <table data-i18n-aria-label="gn.tools"><thead><tr><th scope="col" data-i18n="an.c.tool"></th><th scope="col" data-i18n="gn.c.rule"></th><th scope="col" class="r" data-i18n="gn.applied"></th><th scope="col" class="r" data-i18n="gn.observed"></th></tr></thead><tbody id="gn-tools"></tbody></table>
@@ -941,11 +941,11 @@ const I18N = {
     'gn.applied': 'Gained', 'gn.observed': 'Would gain if on',
     'gn.rule.compact': 'Compact JSON', 'gn.rule.dropEmpty': 'Drop empty values', 'gn.rule.spill': 'Spill large responses to a file',
     'gn.none': 'No gains report here: this relay does not provide one yet.', 'gn.zero': 'Nothing measured in this period.', 'gn.noTools': 'No tool saved anything in this period.',
-    'gn.note': 'Gained: the treatment was on and the client received the smaller response. Would gain if on: measured in observe mode, nothing was changed. Estimated size is bytes / 4.',
-    'gn.vs': 'Total saved, gained plus would gain: {a}, against {b} in the previous period ({d}).', 'gn.failed': 'Gains failed: {e}', 'gn.client': 'Client filter from Analysis: {c}.',
+    'gn.note': 'Gained: the treatment was on and the client received the smaller response. Would gain if on: measured in observe mode, nothing was changed. Each treatment is measured on its own: the figures of different treatments do not add up. Bytes are those of the text the model reads. Estimated size is bytes / 4.',
+    'gn.c.prev': 'Change vs previous period', 'gn.failed': 'Gains failed: {e}', 'gn.client': 'Client filter from Analysis: {c}.',
     'ed.opt': 'Response optimizing', 'ed.optHint': 'off: untouched and not measured. observe: measures the gain without changing any response. on: applies it. Only successful text responses are touched.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (measure only)', 'ed.o.on': 'on', 'ed.spill': 'Spill threshold (bytes)',
-    'ed.spillHint': 'Read-only tools only, local clients only. A response above this size is written to a file; the client gets the start and the path. Default 20,000.', 'ed.spillBad': 'Spill threshold: a whole number of bytes, 1 or more.',
+    'ed.spillHint': 'Read-only tools only, local clients only. A response above this size is written to a file; the client gets the start and the path. Default 20,000.', 'ed.spillBad': 'Spill threshold: a whole number of bytes, 2,000 or more.',
     'ed.instrN': '{n} / {max} characters', 'ed.instrMax': 'Instructions: {max} characters at most.',
     'ed.enabled': 'Enabled', 'ed.save': 'Save', 'ed.saveAdd': 'Add server', 'ed.nameReq': 'Name is required.', 'ed.taken': '{name} already exists: open it and press Edit.',
     'ed.noCfg': 'Cannot read the config, try again.', 'ed.gone': '{name} is no longer in the config.',
@@ -1066,11 +1066,11 @@ const I18N = {
     'gn.applied': 'Gagné', 'gn.observed': 'Gagnerait si activé',
     'gn.rule.compact': 'JSON compact', 'gn.rule.dropEmpty': 'Retrait des valeurs vides', 'gn.rule.spill': 'Grosses réponses mises dans un fichier',
     'gn.none': 'Pas de rapport de gains ici : ce relais n’en fournit pas encore.', 'gn.zero': 'Rien de mesuré sur cette période.', 'gn.noTools': 'Aucun outil n’a rien fait gagner sur cette période.',
-    'gn.note': 'Gagné : le traitement était activé et le client a reçu la réponse plus petite. Gagnerait si activé : mesuré en mode observe, rien n’a été modifié. La taille estimée est octets / 4.',
-    'gn.vs': 'Total gagné, gagné plus gagnerait : {a}, contre {b} sur la période précédente ({d}).', 'gn.failed': 'Échec des gains : {e}', 'gn.client': 'Filtre client de l’analyse : {c}.',
+    'gn.note': 'Gagné : le traitement était activé et le client a reçu la réponse plus petite. Gagnerait si activé : mesuré en mode observe, rien n’a été modifié. Chaque traitement est mesuré seul : les chiffres de traitements différents ne s’additionnent pas. Les octets sont ceux du texte que lit le modèle. La taille estimée est octets / 4.',
+    'gn.c.prev': 'Variation vs période précédente', 'gn.failed': 'Échec des gains : {e}', 'gn.client': 'Filtre client de l’analyse : {c}.',
     'ed.opt': 'Optimisation des réponses', 'ed.optHint': 'off : rien n’est touché ni mesuré. observe : mesure le gain sans modifier aucune réponse. on : l’applique. Seules les réponses texte réussies sont touchées.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (mesure seule)', 'ed.o.on': 'on', 'ed.spill': 'Seuil de mise en fichier (octets)',
-    'ed.spillHint': 'Outils en lecture seule et clients locaux seulement. Une réponse plus grande est écrite dans un fichier ; le client reçoit le début et le chemin. Défaut : 20 000.', 'ed.spillBad': 'Seuil de mise en fichier : un nombre entier d’octets, 1 ou plus.',
+    'ed.spillHint': 'Outils en lecture seule et clients locaux seulement. Une réponse plus grande est écrite dans un fichier ; le client reçoit le début et le chemin. Défaut : 20 000.', 'ed.spillBad': 'Seuil de mise en fichier : un nombre entier d’octets, 2 000 ou plus.',
     'ed.instrN': '{n} / {max} caractères', 'ed.instrMax': 'Instructions : {max} caractères au plus.',
     'ed.enabled': 'Activé', 'ed.save': 'Enregistrer', 'ed.saveAdd': 'Ajouter le serveur', 'ed.nameReq': 'Le nom est obligatoire.', 'ed.taken': '{name} existe déjà : ouvrez-le et appuyez sur Modifier.',
     'ed.noCfg': 'Impossible de lire la config, réessayez.', 'ed.gone': '{name} n’est plus dans la config.',
@@ -1191,11 +1191,11 @@ const I18N = {
     'gn.applied': 'Gespart', 'gn.observed': 'Würde sparen, wenn aktiv',
     'gn.rule.compact': 'JSON kompakt', 'gn.rule.dropEmpty': 'Leere Werte entfernen', 'gn.rule.spill': 'Große Antworten in eine Datei auslagern',
     'gn.none': 'Hier gibt es keinen Bericht: Dieses Relay liefert noch keinen.', 'gn.zero': 'In diesem Zeitraum wurde nichts gemessen.', 'gn.noTools': 'In diesem Zeitraum hat kein Tool etwas gespart.',
-    'gn.note': 'Gespart: Die Behandlung war aktiv und der Client bekam die kleinere Antwort. Würde sparen, wenn aktiv: im Modus observe gemessen, nichts wurde geändert. Die geschätzte Größe ist Bytes / 4.',
-    'gn.vs': 'Insgesamt gespart, gespart plus würde sparen: {a}, gegenüber {b} im Vorzeitraum ({d}).', 'gn.failed': 'Einsparungen fehlgeschlagen: {e}', 'gn.client': 'Client-Filter der Analyse: {c}.',
+    'gn.note': 'Gespart: Die Behandlung war aktiv und der Client bekam die kleinere Antwort. Würde sparen, wenn aktiv: im Modus observe gemessen, nichts wurde geändert. Jede Behandlung wird einzeln gemessen: Zahlen verschiedener Behandlungen addieren sich nicht. Bytes sind die des Textes, den das Modell liest. Die geschätzte Größe ist Bytes / 4.',
+    'gn.c.prev': 'Änderung zum Vorzeitraum', 'gn.failed': 'Einsparungen fehlgeschlagen: {e}', 'gn.client': 'Client-Filter der Analyse: {c}.',
     'ed.opt': 'Antworten optimieren', 'ed.optHint': 'off: nichts wird angefasst oder gemessen. observe: misst die Ersparnis, ohne Antworten zu ändern. on: wendet sie an. Nur erfolgreiche Textantworten werden angefasst.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (nur messen)', 'ed.o.on': 'on', 'ed.spill': 'Auslagerungsgrenze (Bytes)',
-    'ed.spillHint': 'Nur schreibgeschützte Tools und lokale Clients. Eine größere Antwort wird in eine Datei geschrieben; der Client erhält den Anfang und den Pfad. Standard: 20.000.', 'ed.spillBad': 'Auslagerungsgrenze: eine ganze Zahl von Bytes, 1 oder mehr.',
+    'ed.spillHint': 'Nur schreibgeschützte Tools und lokale Clients. Eine größere Antwort wird in eine Datei geschrieben; der Client erhält den Anfang und den Pfad. Standard: 20.000.', 'ed.spillBad': 'Auslagerungsgrenze: eine ganze Zahl von Bytes, 2.000 oder mehr.',
     'ed.instrN': '{n} / {max} Zeichen', 'ed.instrMax': 'Anweisungen: höchstens {max} Zeichen.',
     'ed.enabled': 'Aktiviert', 'ed.save': 'Speichern', 'ed.saveAdd': 'Server hinzufügen', 'ed.nameReq': 'Ein Name ist erforderlich.', 'ed.taken': '{name} existiert bereits: öffnen und „Bearbeiten“ drücken.',
     'ed.noCfg': 'Konfiguration nicht lesbar, bitte erneut versuchen.', 'ed.gone': '{name} ist nicht mehr in der Konfiguration.',
@@ -1316,11 +1316,11 @@ const I18N = {
     'gn.applied': 'Ahorrado', 'gn.observed': 'Ahorraría si se activa',
     'gn.rule.compact': 'JSON compacto', 'gn.rule.dropEmpty': 'Quitar valores vacíos', 'gn.rule.spill': 'Respuestas grandes a un archivo',
     'gn.none': 'No hay informe de ahorro aquí: este relay aún no lo ofrece.', 'gn.zero': 'No se midió nada en este periodo.', 'gn.noTools': 'Ninguna herramienta ahorró nada en este periodo.',
-    'gn.note': 'Ahorrado: el tratamiento estaba activo y el cliente recibió la respuesta más pequeña. Ahorraría si se activa: medido en modo observe, no se cambió nada. El tamaño estimado es bytes / 4.',
-    'gn.vs': 'Total ahorrado, ahorrado más ahorraría: {a}, frente a {b} en el periodo anterior ({d}).', 'gn.failed': 'Error en el ahorro: {e}', 'gn.client': 'Filtro de cliente del análisis: {c}.',
+    'gn.note': 'Ahorrado: el tratamiento estaba activo y el cliente recibió la respuesta más pequeña. Ahorraría si se activa: medido en modo observe, no se cambió nada. Cada tratamiento se mide por separado: las cifras de distintos tratamientos no se suman. Los bytes son los del texto que lee el modelo. El tamaño estimado es bytes / 4.',
+    'gn.c.prev': 'Cambio frente al periodo anterior', 'gn.failed': 'Error en el ahorro: {e}', 'gn.client': 'Filtro de cliente del análisis: {c}.',
     'ed.opt': 'Optimización de respuestas', 'ed.optHint': 'off: no se toca ni se mide nada. observe: mide el ahorro sin cambiar ninguna respuesta. on: lo aplica. Solo se tocan las respuestas de texto correctas.',
     'ed.o.off': 'off', 'ed.o.observe': 'observe (solo medir)', 'ed.o.on': 'on', 'ed.spill': 'Umbral de archivo (bytes)',
-    'ed.spillHint': 'Solo herramientas de solo lectura y clientes locales. Una respuesta mayor se escribe en un archivo; el cliente recibe el inicio y la ruta. Por defecto: 20.000.', 'ed.spillBad': 'Umbral de archivo: un número entero de bytes, 1 o más.',
+    'ed.spillHint': 'Solo herramientas de solo lectura y clientes locales. Una respuesta mayor se escribe en un archivo; el cliente recibe el inicio y la ruta. Por defecto: 20.000.', 'ed.spillBad': 'Umbral de archivo: un número entero de bytes, 2000 o más.',
     'ed.instrN': '{n} / {max} caracteres', 'ed.instrMax': 'Instrucciones: {max} caracteres como máximo.',
     'ed.enabled': 'Activado', 'ed.save': 'Guardar', 'ed.saveAdd': 'Añadir servidor', 'ed.nameReq': 'El nombre es obligatorio.', 'ed.taken': '{name} ya existe: ábralo y pulse Editar.',
     'ed.noCfg': 'No se puede leer la configuración, inténtelo de nuevo.', 'ed.gone': '{name} ya no está en la configuración.',
@@ -1843,7 +1843,7 @@ $('ed-form').onsubmit = async e => {
   // Only the choices other than observe are sent (absent = observe); a threshold is digits, with the grouping the help shows.
   const opt = Object.fromEntries(GAIN_RULES.map(r => [r, $('f-opt-' + r).value]).filter(([, v]) => v !== 'observe')), sp = $('f-spill').value.trim();
   const spill = sp === '' ? SPILL_DEFAULT : /^\d+$|^\d{1,3}([ ,.  ]\d{3})+$/.test(sp) ? Number(sp.replace(/\D/g, '')) : NaN;
-  if (!Number.isSafeInteger(spill) || spill < 1) return set($('f-err'), t('ed.spillBad'));
+  if (!Number.isSafeInteger(spill) || spill < 2000) return set($('f-err'), t('ed.spillBad'));
   if (Object.keys(opt).length) body.optimize = opt;
   if (spill !== SPILL_DEFAULT) body.spillBytes = spill;
   change($('ed'), $('f-err'), `/admin/config/servers/${encodeURIComponent(name)}`,
@@ -2235,16 +2235,17 @@ $('an-overview').onclick = () => { anView('an-overview'); anLoad(); };
 const GAIN_RULES = ['compact', 'dropEmpty', 'spill'], SPILL_DEFAULT = 20000;
 const ufB = unit('byte', 0);
 const gnSaved = x => x ? Math.max(0, x.before - x.after) : 0;
-const gnSum = d => (d.rules || []).reduce((a, r) => a + gnSaved(r.applied) + gnSaved(r.observed), 0);
+// Observed figures are each one treatment alone (not chained): never summed across treatments.
+const gnAny = d => (d.rules || []).some(r => gnSaved(r.applied) || gnSaved(r.observed));
 const gnRule = r => GAIN_RULES.includes(r) ? t('gn.rule.' + r) : r;
 const gnBytes = s => `${ufB.format(s)} · ${fmtTok(s)}`;
 let gnSeq = 0;
 function gnShow(d) {
-  const rules = d ? d.rules || [] : [], tools = d ? d.tools || [] : [];
-  const total = gnSum(d || {}), prev = d && d.previous ? gnSum(d.previous) : 0;
-  const cl = $('an-client').value, msg = [!d ? t('gn.none') : !total ? t('gn.zero') : prev ? t('gn.vs', { a: gnBytes(total), b: gnBytes(prev), d: pct(total, prev) }) : '', cl && t('gn.client', { c: clientName(cl) })].filter(Boolean).join(' ');
+  const rules = d ? d.rules || [] : [], tools = d ? d.tools || [] : [], prev = d && d.previous ? d.previous.rules || [] : null;
+  const cl = $('an-client').value, msg = [!d ? t('gn.none') : !gnAny(d) ? t('gn.zero') : '', cl && t('gn.client', { c: clientName(cl) })].filter(Boolean).join(' ');
   set($('gn-msg'), msg);
   $('gn-body').hidden = !d;
+  $('gn-prev').hidden = !prev;
   $('gn-rules').replaceChildren(...rules.flatMap(r => ['applied', 'observed'].map(k => {
     const x = r[k] || { calls: 0, before: 0, after: 0 }, s = gnSaved(x);
     const tr = el('tr'), td = cls => tr.appendChild(el('td', cls || ''));
@@ -2254,6 +2255,10 @@ function gnShow(d) {
     td('r num').textContent = ufB.format(s);
     td('r num').textContent = x.before ? pctf.format(s / x.before) : dash;
     td('r num').textContent = fmtTok(s);
+    if (prev) {
+      const p = gnSaved((prev.find(q => q.rule === r.rule) || {})[k]);
+      td('r num').textContent = p ? pct(s, p) : dash;
+    }
     return tr;
   })));
   $('gn-tools-e').hidden = tools.length > 0;
