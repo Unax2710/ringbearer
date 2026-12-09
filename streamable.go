@@ -313,7 +313,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			}
 			var opt []optCount // before the write and outcome: the activity sizes what the client gets
 			if d.final && !d.cancelled && !d.stopped && d.code == 0 && !d.toolErr && method == "tools/call" {
-				d.data, opt = s.optimize(d.data, toolName(orig))
+				d.data, opt = s.optimize(d.data, toolName(orig), localClient(r))
 			}
 			switch {
 			case d.cancelled:

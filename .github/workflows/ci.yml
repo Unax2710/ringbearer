@@ -155,18 +155,23 @@ jobs:
           done
           curl -sS "$BASE/admin/analysis/errors?period=24h"; echo
           # The read-only echo answering indented JSON with an empty field: compact and dropEmpty (observe, the default)
-          # each count it, so the Gains view has figures. tools/list first: it tells the relay echo is read-only.
+          # each count it, so the Gains view has figures; then a text over spillBytes (20,000), which spill counts.
+          # tools/list first: it tells the relay echo is read-only.
+          big=$(head -c 25000 /dev/zero | tr '\0' x)
           for body in '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' \
-            '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"text":"{\n  \"id\": 1,\n  \"note\": \"\",\n  \"tags\": []\n}"}}}'; do
+            '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"text":"{\n  \"id\": 1,\n  \"note\": \"\",\n  \"tags\": []\n}"}}}' \
+            '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{"text":"'"$big"'"}}}'; do
             curl -sS -o /dev/null -X POST "$BASE/servers/smoke/mcp" "${h[@]}" -H "Mcp-Session-Id: $sid" -H 'MCP-Protocol-Version: 2025-06-18' -d "$body"
           done
           # The day file is written off the request path: wait for it.
           for i in $(seq 10); do
             curl -sS "$BASE/admin/analysis/gains?period=24h" > "$RUNNER_TEMP/gains.json"
-            jq -e '[.rules[] | select(.rule != "spill") | .observed.calls > 0] == [true, true]' "$RUNNER_TEMP/gains.json" >/dev/null && break
-            [ "$i" = 10 ] && { cat "$RUNNER_TEMP/gains.json"; echo "no observed gains for compact and dropEmpty"; exit 1; }
+            jq -e '[.rules[] | .observed.calls > 0] == [true, true, true]' "$RUNNER_TEMP/gains.json" >/dev/null && break
+            [ "$i" = 10 ] && { cat "$RUNNER_TEMP/gains.json"; echo "no observed gains for compact, dropEmpty and spill"; exit 1; }
             sleep 1
           done
+          # observe writes no file.
+          [ ! -e "$RUNNER_TEMP/logs/spill" ] || { ls -l "$RUNNER_TEMP/logs/spill"; echo "spill wrote a file in observe"; exit 1; }
           cat "$RUNNER_TEMP/gains.json"; echo
           # A fresh profile per launch: no theme or language kept in localStorage from one shot to the next.
           chrome() { google-chrome --headless --disable-gpu --no-sandbox --user-data-dir="$(mktemp -d)" --window-size=1400,1000 --virtual-time-budget=5000 "$@"; }
