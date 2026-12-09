@@ -163,8 +163,8 @@ jobs:
             if [ "$2" = dark ]; then dark=(--force-dark-mode); fi
             chrome "${dark[@]}" --screenshot="$RUNNER_TEMP/shots/$1-$2-$3.png" "$BASE/?lang=$3#$4"
           }
-          # Every view in both themes, in French and German (32 shots).
-          for v in overview servers activity analysis errors clients logs settings; do
+          # Every view in both themes, in French and German (36 shots).
+          for v in overview servers activity analysis gains errors clients logs settings; do
             for l in fr de; do for th in light dark; do shot $v $th $l $v; done; done
           done
           shot overview light en overview
@@ -180,12 +180,14 @@ jobs:
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-360.png" "$BASE/?lang=fr#overview"
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/overview-light-de-360.png" "$BASE/?lang=de#overview"
           chrome --window-size=360,900 --screenshot="$RUNNER_TEMP/shots/servers-light-fr-360.png" "$BASE/?lang=fr#servers"
+          chrome --window-size=360,1400 --screenshot="$RUNNER_TEMP/shots/gains-light-fr-360.png" "$BASE/?lang=fr#gains"
           chrome --window-size=360,1400 --screenshot="$RUNNER_TEMP/shots/add-light-fr-360.png" "$BASE/?lang=fr#servers/add"
           chrome --window-size=360,2600 --screenshot="$RUNNER_TEMP/shots/overview-light-fr-360-full.png" "$BASE/?lang=fr#overview"
           chrome --window-size=360,3000 --screenshot="$RUNNER_TEMP/shots/analysis-light-fr-360-full.png" "$BASE/?lang=fr#analysis"
           # Script errors show on stderr: the only trace of a broken page besides the missing badges below.
           chrome --enable-logging=stderr --v=0 --dump-dom "$BASE/" > "$RUNNER_TEMP/shots/dashboard.html" 2> "$RUNNER_TEMP/shots/console-en.txt"
           chrome --enable-logging=stderr --v=0 --dump-dom "$BASE/?lang=de" > "$RUNNER_TEMP/shots/dashboard-de.html" 2> "$RUNNER_TEMP/shots/console-de.txt"
+          chrome --enable-logging=stderr --v=0 --dump-dom "$BASE/#gains" > /dev/null 2> "$RUNNER_TEMP/shots/console-gains.txt"
           grep -i "console\|uncaught" "$RUNNER_TEMP"/shots/console-*.txt || true
           for f in dashboard dashboard-de; do
             for c in ts-sdk-check py-sdk-check __proto__; do grep -q ">$c<" "$RUNNER_TEMP/shots/$f.html" || { echo "no $c badge on the dashboard ($f)"; exit 1; }; done
