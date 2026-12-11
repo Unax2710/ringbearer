@@ -153,7 +153,11 @@ func (s *server) runChild() string {
 			delete(p.sess.byOrig, key(p.origID))
 			// request() replays it once if it is a read-only tool call; anything else may have run (e.g. a database write).
 			text := fmt.Sprintf("server %s stopped during the request (not replayed)", s.name)
-			p.ch <- delivery{data: errorMsg(p.origID, -32000, text), final: true, code: -32000, stopped: true, text: errorText(text)}
+			if p.tool {
+				p.ch <- delivery{data: toolError(p.origID, text, p.modern), final: true, toolErr: true, stopped: true, text: errorText(text)}
+			} else {
+				p.ch <- delivery{data: errorMsg(p.origID, -32000, text), final: true, code: -32000, stopped: true, text: errorText(text)}
+			}
 		}
 	}
 	if s.state != "idle" { // only idleStop sets "idle" while a child runs: an idle stop is not an exit to report

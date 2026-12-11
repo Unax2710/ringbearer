@@ -4,6 +4,14 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `callTimeout` on a server (default `6m`, `"0"` for no limit): a `tools/call` with no answer by then is cancelled on the server and answered with an `isError` result naming the server and the delay. Changing it does not restart the server.
+
+### Changed
+
+- A `tools/call` whose server stops during the call, or is stopped (maintenance) or not ready when it arrives, now gets an `isError` result with the same text instead of a JSON-RPC error, so the agent reads it as a tool failure. Other methods keep their JSON-RPC errors.
+
 ## [0.12.0] - 2026-12-09
 
 ### Added

@@ -243,18 +243,19 @@ func TestReplayReadOnlyCall(t *testing.T) {
 	if m := call(2, "look"); !strings.Contains(string(m["result"]), "finished") {
 		t.Fatalf("look: the replay's result expected, got %v", m)
 	}
-	if m := call(3, "write"); !strings.Contains(string(m["error"]), "not replayed") {
+	// A server that dies during a tool call answers an isError result, not a protocol error.
+	if m := call(3, "write"); !strings.Contains(toolResult(t, m), "not replayed") {
 		t.Fatalf("write: not replayed expected, got %v", m)
 	}
-	if m := call(4, "lookcrash"); !strings.Contains(string(m["error"]), "again after one replay") {
+	if m := call(4, "lookcrash"); !strings.Contains(toolResult(t, m), "again after one replay") {
 		t.Fatalf("lookcrash: one replay then an error expected, got %v", m)
 	}
 	want := strings.Join([]string{
-		"replayT|1|fake|tools/call|look|replayed|-32000",
+		"replayT|1|fake|tools/call|look|replayed|0",
 		"replayT|1|fake|tools/call|look|ok|0",
-		"replayT|1|fake|tools/call|write|error|-32000",
-		"replayT|1|fake|tools/call|lookcrash|replayed|-32000",
-		"replayT|1|fake|tools/call|lookcrash|error|-32000",
+		"replayT|1|fake|tools/call|write|tool error|0",
+		"replayT|1|fake|tools/call|lookcrash|replayed|0",
+		"replayT|1|fake|tools/call|lookcrash|tool error|0",
 	}, "\n")
 	if got := brief(callsOf(t, base, seq0, "replayT", 5)); got != want {
 		t.Fatalf("activity:\n%s\nwant\n%s", got, want)

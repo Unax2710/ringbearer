@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,6 +40,7 @@ type pending struct {
 	modern  string    // method of a 2026-07-28 request, whose result needs the fields that revision requires
 	cacheAs string    // listCache key of an un-paginated list request, "" otherwise
 	sent    time.Time // when it went to the child, for watchHung
+	tool    bool      // a tools/call: its failures are answered as isError results
 	// All sends happen under server.mu and progress always leaves a free slot:
 	// the final response is never blocked.
 	ch chan delivery
@@ -142,6 +144,27 @@ func newServer(name string, def serverDef, logw io.Writer) *server {
 func (d serverDef) idleTimeout() time.Duration {
 	t, _ := time.ParseDuration(d.IdleTimeout)
 	return t
+}
+
+const defaultCallTimeout = "6m" // above run_select's 300 s
+
+// callTimeout is validated by readConfig: the default for an empty value, 0 (no limit) for "0".
+func (d serverDef) callTimeout() time.Duration {
+	t, _ := time.ParseDuration(cmp.Or(d.CallTimeout, defaultCallTimeout))
+	return t
+}
+
+// toolError is a tools/call answer the agent reads as a tool failure (a result with isError), not a protocol error.
+func toolError(id json.RawMessage, text, modern string) []byte {
+	if id == nil {
+		id = json.RawMessage("null")
+	}
+	res := map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": true}
+	m := msg{"jsonrpc": v2, "id": id, "result": mustJSON(res)}
+	if modern != "" {
+		modernResult(m, modern)
+	}
+	return mustJSON(m)
 }
 
 func (s *server) nudge() {
