@@ -386,7 +386,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			}
 			s.mu.Unlock()
 			if ok { // the child may stop working on it; a late answer finds no pending request and is dropped
-				s.write(mustJSON(msg{"jsonrpc": v2, "method": "notifications/cancelled",
+				s.write(mustJSON(msg{"jsonrpc": v2, "method": json.RawMessage(`"notifications/cancelled"`),
 					"params": mustJSON(msg{"requestId": rawInt(id), "reason": json.RawMessage(`"callTimeout"`)})}))
 				s.event("%s timed out after %s: cancelled", toolName(orig), limit)
 			}
