@@ -107,6 +107,9 @@ func checkDef(name string, def serverDef) error {
 	if t, err := time.ParseDuration(def.IdleTimeout); def.IdleTimeout != "" && (err != nil || t < 0 || t > 0 && t < time.Second) {
 		return fmt.Errorf("idleTimeout %q is not a duration of at least 1s like \"15m\" (\"0\" or absent: never stop)", def.IdleTimeout)
 	}
+	if t, err := time.ParseDuration(def.CallTimeout); def.CallTimeout != "" && (err != nil || t < 0 || t > 0 && t < time.Second) {
+		return fmt.Errorf("callTimeout %q is not a duration of at least 1s like \"10m\" (\"0\" for no limit, absent: %s)", def.CallTimeout, defaultCallTimeout)
+	}
 	// Every session sends them to the model: a cap keeps that cost bounded.
 	if n := utf8.RuneCountInString(def.Instructions); n > maxInstructions {
 		return fmt.Errorf("instructions are %d characters long, over the limit of %d", n, maxInstructions)

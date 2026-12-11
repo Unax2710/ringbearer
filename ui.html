@@ -1678,7 +1678,7 @@ $('copy').onclick = async () => {
 
 // ---- Token and config editing ----
 const TOKEN = 'ringbearer-token', REDACTED = '__redacted__';
-let cfg = null, cfgNames = null, editing = null, removing = null, tokAskedFor = null, origArgs = [];
+let cfg = null, cfgNames = null, editing = null, removing = null, tokAskedFor = null, origArgs = [], origCallTimeout = '';
 const openers = new Map();
 // fetch refuses a header with other characters: say so instead of "Relay unreachable".
 const badToken = t => /[^\x20-\xff]/.test(t);
@@ -1780,6 +1780,7 @@ async function edit(name) {
   for (const [k, v] of Object.entries(d.env || {})) envRow(k, v);
   $('f-enabled').checked = d.enabled !== false;
   $('f-idle').value = d.idleTimeout || '';
+  origCallTimeout = d.callTimeout || ''; // set by hand in relay.json: kept when the form saves
   $('f-instr').value = d.instructions || ''; instrCount();
   // Absent = observe, 20,000: the form shows the defaults the relay applies.
   for (const r of GAIN_RULES) {
@@ -1837,6 +1838,7 @@ $('ed-form').onsubmit = async e => {
   const body = { command: $('f-cmd').value.trim(), args, env };
   if (!$('f-enabled').checked) body.enabled = false; // absent = enabled: the file stays as people write it
   if ($('f-idle').value.trim()) body.idleTimeout = $('f-idle').value.trim();
+  if (origCallTimeout) body.callTimeout = origCallTimeout;
   if (instrLen() > MAX_INSTR) return set($('f-err'), t('ed.instrMax', { max: nf.format(MAX_INSTR) }));
   if ($('f-instr').value.trim()) body.instructions = $('f-instr').value.trim();
   // All defaults: no optimize or spillBytes key, so saving never writes new keys into relay.json.

@@ -38,6 +38,9 @@ type serverDef struct {
 	// How the relay rewrites this server's tool responses (see optimize.go); neither restarts the child.
 	Optimize   optimizeDef `json:"optimize"`
 	SpillBytes int         `json:"spillBytes"` // 0: defaultSpillBytes
+	// Go duration ("10m"): the longest a tools/call may wait for its answer. Empty: defaultCallTimeout. "0": no limit.
+	// Applied by the relay, never restarts the child.
+	CallTimeout string `json:"callTimeout"`
 }
 
 func main() {

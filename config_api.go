@@ -31,6 +31,7 @@ type apiServer struct {
 	Instructions string            `json:"instructions,omitempty"`
 	Optimize     optimizeDef       `json:"optimize,omitzero"`
 	SpillBytes   int               `json:"spillBytes,omitempty"`
+	CallTimeout  string            `json:"callTimeout,omitempty"`
 }
 
 // validate adds to checkDef (shared with the config file) what only the dashboard enforces:
@@ -138,7 +139,7 @@ func handleConfig(mux *http.ServeMux, reg *registry) {
 			def.Env[k] = prev
 		}
 		// Replace the known fields (an absent one is cleared), keep the others (e.g. "type").
-		for _, k := range []string{"command", "args", "env", "enabled", "idleTimeout", "instructions", "optimize", "spillBytes"} {
+		for _, k := range []string{"command", "args", "env", "enabled", "idleTimeout", "instructions", "optimize", "spillBytes", "callTimeout"} {
 			delete(cur, k)
 		}
 		known, _ := marshal(def, "")

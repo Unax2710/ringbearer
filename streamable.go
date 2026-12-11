@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -278,16 +279,36 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		return
 	}
 	orig := maps.Clone(m) // forward rewrites the id and progress token: a replay starts again from the client's message
+	// mm: the method a 2026-07-28 client's result needs its fields for.
+	mm := ""
+	if modern {
+		mm = method
+	}
 	// wake is the first forward's: a replay does not wake the server again.
 	p, wake, err := s.forward(r.Context(), sess, m, method, modern, true)
 	if err != nil {
-		reply := errorMsg(m["id"], -32000, err.Error())
+		reply, end := errorMsg(orig["id"], -32000, err.Error()), callEnd{status: "error", code: -32000}
+		if method == "tools/call" { // a server stopped for maintenance, not ready or gone: the agent reads it as a tool failure
+			reply, end = toolError(orig["id"], err.Error(), mm), callEnd{status: "tool error"}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(reply)
-		s.record(sess, r, m, method, start, callEnd{status: "error", code: -32000, bytes: len(reply), text: errorText(err.Error()), wake: wake})
+		end.bytes, end.text, end.wake = len(reply), errorText(err.Error()), wake
+		s.record(sess, r, m, method, start, end)
 		return
 	}
 	replayed := false
+	// A tools/call waits callTimeout at most, from its start (a replay starts it again); progress does not extend it.
+	var expired <-chan time.Time
+	var timer *time.Timer
+	s.mu.Lock()
+	limit, label := s.def.callTimeout(), cmp.Or(s.def.CallTimeout, defaultCallTimeout)
+	s.mu.Unlock()
+	if method == "tools/call" && limit > 0 {
+		timer = time.NewTimer(limit)
+		defer timer.Stop()
+		expired = timer.C
+	}
 	sse := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	if sse {
 		startSSE(w)
@@ -301,15 +322,24 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			if d.stopped && replayed {
 				text := fmt.Sprintf("server %s stopped during the request, again after one replay", s.name)
 				d.data, d.text = errorMsg(orig["id"], -32000, text), errorText(text)
+				if d.toolErr { // the first death answered isError (tools/call): so does this one
+					d.data = toolError(orig["id"], text, mm)
+				}
 			} else if d.stopped && s.replayable(method, orig) {
 				// One replay on the restarted child, shown in the activity: the client gets the answer without a new turn.
 				replayed = true
 				s.record(sess, r, orig, method, start, callEnd{status: "replayed", code: d.code})
 				s.event("stopped during the read-only call %s: replayed once", toolName(orig))
 				if p, _, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern, false); err == nil {
+					if timer != nil {
+						timer.Reset(limit)
+					}
 					continue
 				}
 				d = delivery{data: errorMsg(orig["id"], -32000, err.Error()), final: true, code: -32000, text: errorText(err.Error())}
+				if method == "tools/call" {
+					d = delivery{data: toolError(orig["id"], err.Error(), mm), final: true, toolErr: true, text: errorText(err.Error())}
+				}
 			}
 			var opt []optCount // before the write and outcome: the activity sizes what the client gets
 			if d.final && !d.cancelled && !d.stopped && d.code == 0 && !d.toolErr && method == "tools/call" {
@@ -341,6 +371,24 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		case <-keep.C:
 			if sse {
 				keepalive(w)
+			}
+		case <-expired:
+			expired = nil
+			text := fmt.Sprintf("server %s: no response within %s (callTimeout), call cancelled", s.name, label)
+			s.mu.Lock()
+			id, ok := sess.byOrig[key(orig["id"])]
+			if ok && s.pending[id] == p { // not answered meanwhile: an answer, if any, is already in p.ch
+				delete(s.pending, id)
+				delete(sess.byOrig, key(orig["id"]))
+				p.ch <- delivery{data: toolError(orig["id"], text, mm), final: true, toolErr: true, text: errorText(text)}
+			} else {
+				ok = false
+			}
+			s.mu.Unlock()
+			if ok { // the child may stop working on it; a late answer finds no pending request and is dropped
+				s.write(mustJSON(msg{"jsonrpc": v2, "method": "notifications/cancelled",
+					"params": mustJSON(msg{"requestId": rawInt(id), "reason": json.RawMessage(`"callTimeout"`)})}))
+				s.event("%s timed out after %s: cancelled", toolName(orig), limit)
 			}
 		case <-r.Context().Done():
 			s.record(sess, r, m, method, start, callEnd{status: "cancelled", wake: wake})
@@ -379,7 +427,7 @@ func (s *server) forward(ctx context.Context, sess *session, m msg, method strin
 	if err != nil {
 		return nil, wake, err
 	}
-	p = &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), sent: time.Now(), ch: make(chan delivery, 32)}
+	p = &pending{sess: sess, origID: m["id"], cacheAs: listKey(m, method), sent: time.Now(), tool: method == "tools/call", ch: make(chan delivery, 32)}
 	if modern {
 		p.modern = method
 	}

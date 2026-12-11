@@ -147,7 +147,7 @@ func (s *server) setDef(def serverDef) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sameChild(s.def, def) {
-		// Instructions or optimize only: new sessions get the instructions from s.def, open ones keep theirs (MCP sends
+		// Instructions, optimize or callTimeout only: new sessions get the instructions from s.def, open ones keep theirs (MCP sends
 		// them at initialize); the next tool response reads optimize.
 		s.def = def
 		return false
@@ -163,10 +163,11 @@ func (s *server) setDef(def serverDef) bool {
 	return true
 }
 
-// sameChild: a and b run the same child; they may differ in instructions and optimize, which the relay applies itself.
+// sameChild: a and b run the same child; they may differ in instructions, optimize and callTimeout, which the relay applies itself.
 func sameChild(a, b serverDef) bool {
 	a.Instructions, b.Instructions = "", ""
 	a.Optimize, b.Optimize, a.SpillBytes, b.SpillBytes = optimizeDef{}, optimizeDef{}, 0, 0
+	a.CallTimeout, b.CallTimeout = "", ""
 	for _, d := range []*serverDef{&a, &b} { // "env": {} and no env start the same child (the dashboard drops empty ones)
 		if len(d.Env) == 0 {
 			d.Env = nil
