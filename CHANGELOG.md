@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-11
+
 ### Added
 
 - `callTimeout` on a server (default `6m`, `"0"` for no limit): a `tools/call` with no answer by then is cancelled on the server and answered with an `isError` result naming the server and the delay. Changing it does not restart the server.
@@ -203,7 +205,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.13.0
 [0.12.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.1
 [0.11.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.0
