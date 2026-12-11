@@ -590,6 +590,16 @@ type errorCount struct {
 	Count int    `json:"count"`
 }
 
+// topTexts returns the maxErrors most frequent texts, by count then text; [] when there is none.
+func topTexts(counts map[string]int) []errorCount {
+	out := []errorCount{}
+	for text, n := range counts {
+		out = append(out, errorCount{text, n})
+	}
+	slices.SortFunc(out, func(a, b errorCount) int { return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Text, b.Text)) })
+	return out[:min(len(out), maxErrors)]
+}
+
 // duplicates counts the calls with the same arguments (argsHash): repeated is how many could have been spared,
 // groups the argument sets sent more than once, top the most times one was sent.
 type duplicates struct {
@@ -633,6 +643,7 @@ func keepHeaviest(list []heavyCall, h heavyCall) []heavyCall {
 type toolDetail struct {
 	statsHead
 	Errors     []errorCount  `json:"errors"`
+	Intents    []errorCount  `json:"intents"` // text: the intent, the 20 most frequent; calls without one left out
 	Duplicates duplicates    `json:"duplicates"`
 	Clients    []clientCalls `json:"clients"`
 	Heaviest   []heavyCall   `json:"heaviest"`
@@ -651,7 +662,7 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 		return nil, err
 	}
 	days, truncated := c.days(dir, now, w.oldest(), w.last)
-	t := &toolDetail{statsHead: w.head(days, truncated, k.server), Errors: []errorCount{}, Clients: []clientCalls{}, Heaviest: []heavyCall{}}
+	t := &toolDetail{statsHead: w.head(days, truncated, k.server), Clients: []clientCalls{}, Heaviest: []heavyCall{}}
 	var ms []float32
 	texts := map[string]int{}
 	hashes := map[uint64]int{}
@@ -684,11 +695,7 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 	}
 	slices.Sort(ms)
 	t.P50Ms, t.P90Ms = rank(ms, 50), rank(ms, 90)
-	for text, n := range texts {
-		t.Errors = append(t.Errors, errorCount{text, n})
-	}
-	slices.SortFunc(t.Errors, func(a, b errorCount) int { return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Text, b.Text)) })
-	t.Errors = t.Errors[:min(len(t.Errors), maxErrors)]
+	t.Errors, t.Intents = topTexts(texts), intentsOf(dir, w, client, k)
 	for _, n := range hashes {
 		t.Duplicates.Repeated += n - 1
 		if n > 1 {

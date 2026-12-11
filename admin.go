@@ -155,6 +155,7 @@ func (s *server) setDef(def serverDef) bool {
 	s.def = def
 	clear(s.listCache) // another command or version may list other tools
 	s.readOnly = nil   // and mark other tools read-only: nothing is replayed until its tools/list says
+	s.ownIntent = nil  // and have other arguments
 	// Not cleared: a non-nil initResult also tells the next child it is a respawn, which broadcasts list_changed.
 	s.initStale = true
 	if def.idleTimeout() == 0 {
@@ -163,11 +164,13 @@ func (s *server) setDef(def serverDef) bool {
 	return true
 }
 
-// sameChild: a and b run the same child; they may differ in instructions, optimize and callTimeout, which the relay applies itself.
+// sameChild: a and b run the same child; they may differ in instructions, optimize, callTimeout and intent, which the relay
+// applies itself.
 func sameChild(a, b serverDef) bool {
 	a.Instructions, b.Instructions = "", ""
 	a.Optimize, b.Optimize, a.SpillBytes, b.SpillBytes = optimizeDef{}, optimizeDef{}, 0, 0
 	a.CallTimeout, b.CallTimeout = "", ""
+	a.Intent, b.Intent, a.IntentExclude, b.IntentExclude = "", "", nil, nil
 	for _, d := range []*serverDef{&a, &b} { // "env": {} and no env start the same child (the dashboard drops empty ones)
 		if len(d.Env) == 0 {
 			d.Env = nil

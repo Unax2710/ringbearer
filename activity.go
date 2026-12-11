@@ -19,8 +19,9 @@ import (
 )
 
 // callRecord is one client request as the dashboard shows it. Never arguments or results: they may hold secrets.
-// The exceptions are ErrorText, the first 200 characters of an error message, and ArgNames, the argument names
-// (never their values) of a failed tool call.
+// The exceptions are ErrorText, the first 200 characters of an error message, ArgNames, the argument names
+// (never their values) of a failed tool call, and Intent, the first 200 characters of the intent argument the relay
+// added to the tool and removed from the call (intent.go), which the model writes.
 type callRecord struct {
 	Seq     int64     `json:"seq"`
 	Time    time.Time `json:"time"`
@@ -43,6 +44,8 @@ type callRecord struct {
 	ArgNames []string `json:"argNames,omitzero"`
 	// Successful tools/call only: what the response rules (optimize.go) changed or would have, in bytes.
 	Opt []optCount `json:"opt,omitempty"`
+	// tools/call only: why the model called the tool, as it wrote it (200 characters).
+	Intent string `json:"intent,omitempty"`
 }
 
 // callEnd is how a client request ended, for record.
@@ -53,6 +56,7 @@ type callEnd struct {
 	cached      bool
 	wake        time.Duration
 	opt         []optCount
+	intent      string
 }
 
 // histLine is a call or an event on its way to the day file.
@@ -242,7 +246,7 @@ func (s *server) record(sess *session, r *http.Request, m msg, method string, st
 	activity.add(callRecord{Time: start, Client: client, Version: ver, Server: s.name, Method: clip(method, 64), Name: clip(name, 200),
 		Ms: float64(time.Since(start).Microseconds()) / 1000, Status: e.status, Code: e.code,
 		Bytes: e.bytes, ErrorText: e.text, Session: sess.hash, Cached: e.cached, WakeMs: float64(e.wake.Microseconds()) / 1000,
-		ArgNames: argNames, Opt: e.opt}, params)
+		ArgNames: argNames, Opt: e.opt, Intent: e.intent}, params)
 }
 
 // shortcut: a failed call keeps its first 32 argument names, sorted, each cut at 64 bytes; raise it if a real tool takes more.

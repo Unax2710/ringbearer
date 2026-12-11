@@ -103,6 +103,7 @@ type server struct {
 	listeners  map[*session]bool          // open 2026-07-28 subscriptions/listen streams
 	listCache  map[string]json.RawMessage // method -> last un-paginated list result, served while asleep
 	readOnly   map[string]bool            // tools marked readOnlyHint in the last un-paginated tools/list; kept across crashes
+	ownIntent  map[string]bool            // tools whose own schema has an intent argument (intent.go): theirs, never removed
 	stopped    bool                       // stopped via the admin API
 	removed    bool                       // gone from the config: supervise exits and closes the log
 	manual     bool                       // restart requested via the admin API, or idle stop: not a crash

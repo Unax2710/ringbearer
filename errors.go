@@ -40,7 +40,9 @@ import (
 //	  clients           [{client, calls}], by calls then name
 //	  argNames          [{names, count}], by count: the argument names (never the values) of each call, names [] when
 //	                    it had none; calls written before the names were kept are left out
-//	repeats             newest first, at most 100: a call of the same tool (server, method, name) failing again in the
+//	  intents           [{text, count}], by count then text, at most 20: why the model made these calls; calls without an
+//	                    intent are left out
+//	repeats            newest first, at most 100: a call of the same tool (server, method, name) failing again in the
 //	                    same session less than within seconds after the previous failure ended, the session's client
 //	                    when it has no session:
 //	  time, server, method, name, client
@@ -85,9 +87,11 @@ type errorGroup struct {
 	Last      time.Time     `json:"last"`
 	Clients   []clientCalls `json:"clients"`
 	ArgNames  []*argSet     `json:"argNames"`
+	Intents   []errorCount  `json:"intents"`
 
 	clients map[string]int
 	args    map[string]*argSet
+	intents map[string]int
 }
 
 type argSet struct {
@@ -192,13 +196,17 @@ func errorsOf(dir string, w statWindow, client string, within int) *errorReport 
 		g := groups[k]
 		if g == nil {
 			g = &errorGroup{Server: c.Server, Method: c.Method, Name: c.Name, Message: message, NoMessage: c.ErrorText == "", Kind: kind,
-				First: c.Time, Clients: []clientCalls{}, ArgNames: []*argSet{}, clients: map[string]int{}, args: map[string]*argSet{}}
+				First: c.Time, Clients: []clientCalls{}, ArgNames: []*argSet{}, clients: map[string]int{}, args: map[string]*argSet{},
+				intents: map[string]int{}}
 			groups[k] = g
 			r.Groups = append(r.Groups, g)
 		}
 		g.Count++
 		g.Last, g.Example = c.Time, c.ErrorText
 		g.clients[c.Client]++
+		if c.Intent != "" {
+			g.intents[c.Intent]++
+		}
 		if c.ArgNames != nil {
 			key := strings.Join(c.ArgNames, "\x00")
 			if g.args[key] == nil {
@@ -239,6 +247,7 @@ func errorsOf(dir string, w statWindow, client string, within int) *errorReport 
 			return cmp.Or(cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Client, b.Client))
 		})
 		slices.SortStableFunc(g.ArgNames, func(a, b *argSet) int { return cmp.Compare(b.Count, a.Count) })
+		g.Intents = topTexts(g.intents)
 	}
 	slices.SortFunc(r.Groups, func(a, b *errorGroup) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), b.Last.Compare(a.Last), cmp.Compare(a.Server, b.Server),

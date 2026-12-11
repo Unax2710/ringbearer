@@ -159,7 +159,7 @@ jobs:
           # tools/list first: it tells the relay echo is read-only.
           big=$(head -c 25000 /dev/zero | tr '\0' x)
           for body in '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' \
-            '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"text":"{\n  \"id\": 1,\n  \"note\": \"\",\n  \"tags\": []\n}"}}}' \
+            '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"text":"{\n  \"id\": 1,\n  \"note\": \"\",\n  \"tags\": []\n}","intent":"check the dashboard in CI"}}}' \
             '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{"text":"'"$big"'"}}}'; do
             curl -sS -o /dev/null -X POST "$BASE/servers/smoke/mcp" "${h[@]}" -H "Mcp-Session-Id: $sid" -H 'MCP-Protocol-Version: 2025-06-18' -d "$body"
           done
