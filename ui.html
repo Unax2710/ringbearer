@@ -554,7 +554,7 @@
   </div>
   <ul id="act-sum" data-i18n-aria-label="act.sumLabel"></ul>
   <div class="card act-wrap">
-    <table class="tbl" id="act"><thead><tr><th data-i18n="col.time"></th><th data-i18n="col.client"></th><th data-i18n="col.server"></th><th data-i18n="col.call"></th><th class="r" data-i18n="col.duration"></th><th class="r" data-i18n="col.size" data-i18n-title="size.tip"></th><th class="r" data-i18n="col.status"></th></tr></thead><tbody id="act-rows"></tbody></table>
+    <table class="tbl" id="act"><thead><tr><th data-i18n="col.time"></th><th data-i18n="col.client"></th><th data-i18n="col.server"></th><th data-i18n="col.call"></th><th data-i18n="col.intent"></th><th class="r" data-i18n="col.duration"></th><th class="r" data-i18n="col.size" data-i18n-title="size.tip"></th><th class="r" data-i18n="col.status"></th></tr></thead><tbody id="act-rows"></tbody></table>
     <p class="hint" id="act-empty" data-i18n="act.none"></p>
   </div>
 </section>
@@ -615,6 +615,7 @@
     <p class="an-line" id="an-dsum"></p>
     <div class="an-box"><h3 data-i18n="an.chart"></h3><div id="an-dchart"></div></div>
     <div class="an-box"><h3 data-i18n="det.why"></h3><table><tbody id="an-derr"></tbody></table><p class="hint" id="an-derr-e" data-i18n="det.noErr" hidden></p></div>
+    <div class="an-box"><h3 data-i18n="det.intents"></h3><table><tbody id="an-dint"></tbody></table><p class="hint" id="an-dint-e" data-i18n="det.noIntent" hidden></p></div>
     <div class="an-box"><h3 data-i18n="det.who"></h3><ul id="an-dcli"></ul></div>
     <div class="an-box"><h3 data-i18n="det.rep"></h3><p class="hint" id="an-ddup"></p></div>
     <div class="an-box"><h3 data-i18n="det.heavy"></h3><table><thead><tr><th data-i18n="col.time"></th><th data-i18n="col.client"></th><th class="r" data-i18n="col.size"></th><th class="r" data-i18n="col.duration"></th></tr></thead><tbody id="an-dheavy"></tbody></table>
@@ -627,7 +628,7 @@
     <p class="hint" id="an-enotes"></p>
     <dl class="an-cards" id="an-ecards"></dl>
     <div class="an-box"><h3 data-i18n="err.byTool"></h3>
-      <table><thead><tr><th data-i18n="err.c.tool"></th><th data-i18n="err.c.msg"></th><th data-i18n="err.c.kind"></th><th class="r" data-i18n="err.c.calls"></th><th data-i18n="err.c.span"></th><th data-i18n="err.c.clients"></th><th data-i18n="err.c.args"></th></tr></thead><tbody id="an-egroups"></tbody></table>
+      <table><thead><tr><th data-i18n="err.c.tool"></th><th data-i18n="err.c.msg"></th><th data-i18n="err.c.kind"></th><th class="r" data-i18n="err.c.calls"></th><th data-i18n="err.c.span"></th><th data-i18n="err.c.clients"></th><th data-i18n="err.c.args"></th><th data-i18n="err.c.intents"></th></tr></thead><tbody id="an-egroups"></tbody></table>
       <p class="hint" id="an-egroups-e" data-i18n="err.noFail" hidden></p>
       <p class="hint" data-i18n="err.groupNote"></p></div>
     <div class="an-box"><h3 data-i18n="err.reps"></h3>
@@ -898,6 +899,7 @@ const I18N = {
     'cln.empty': 'No configured servers.', 'cln.tools': 'Tools', 'cln.used': 'Used', 'cln.unused': 'Unused', 'cln.list': 'List', 'cln.asked': 'Lists asked', 'cln.cache': 'From cache', 'cln.wakes': 'Wakes', 'cln.wait': 'Avg wait',
     'cln.noList': 'no tool list in the history', 'cln.never': '{s}: never used ({n}):', 'cln.firstPage': '(first page only)', 'cln.showAll': 'Show all {n}', 'cln.max': 'max {v}',
     'cln.partial': 'History starts after the period start: used counts are partial.',
+    'det.intents': 'Why it is called', 'det.noIntent': 'No intent recorded.', 'col.intent': 'Intent', 'err.c.intents': 'Intents',
     'det.why': 'Why it fails', 'det.noErr': 'No errors.', 'det.who': 'Who calls it', 'det.rep': 'Repeated calls', 'det.heavy': 'Heaviest responses', 'det.noMsg': '(no message)',
     'det.heavyNote': 'This row is not a tool call: the size columns of the tools table count tools/call only and leave it out. The sizes here are its own responses; tool lists are totalled in the overview cards.',
     'det.sum': '{c} calls · {e} errors · usual {p50} · slowest 10 % {p90} · size delivered {s}', 'det.dup': '{r} repeated calls, {g} argument sets, up to {n} times', 'det.noDup': 'No repeated calls.',
@@ -1023,6 +1025,7 @@ const I18N = {
     'cln.empty': 'Aucun serveur configuré.', 'cln.tools': 'Outils', 'cln.used': 'Utilisés', 'cln.unused': 'Inutilisés', 'cln.list': 'Liste', 'cln.asked': 'Listes demandées', 'cln.cache': 'Depuis le cache', 'cln.wakes': 'Réveils', 'cln.wait': 'Attente moy.',
     'cln.noList': 'pas de liste d’outils dans l’historique', 'cln.never': '{s} : jamais utilisés ({n}) :', 'cln.firstPage': '(première page seulement)', 'cln.showAll': 'Tout afficher ({n})', 'cln.max': 'max. {v}',
     'cln.partial': 'L’historique commence après le début de la période : les comptes d’utilisation sont partiels.',
+    'det.intents': 'Pourquoi on l’appelle', 'det.noIntent': 'Aucun intent enregistré.', 'col.intent': 'Intent', 'err.c.intents': 'Intents',
     'det.why': 'Pourquoi il échoue', 'det.noErr': 'Aucune erreur.', 'det.who': 'Qui l’appelle', 'det.rep': 'Appels répétés', 'det.heavy': 'Réponses les plus lourdes', 'det.noMsg': '(pas de message)',
     'det.heavyNote': 'Cette ligne n’est pas un appel d’outil : les colonnes de taille du tableau des outils ne comptent que tools/call et la laissent de côté. Les tailles ici sont celles de ses propres réponses ; les listes d’outils sont totalisées dans les cartes de la vue d’ensemble.',
     'det.sum': '{c} appels · {e} d’erreurs · habituel {p50} · 10 % les plus lents {p90} · taille livrée {s}', 'det.dup': '{r} appels répétés, {g} jeux d’arguments, jusqu’à {n} fois', 'det.noDup': 'Aucun appel répété.',
@@ -1148,6 +1151,7 @@ const I18N = {
     'cln.empty': 'Keine Server konfiguriert.', 'cln.tools': 'Tools', 'cln.used': 'Genutzt', 'cln.unused': 'Ungenutzt', 'cln.list': 'Liste', 'cln.asked': 'Listen abgefragt', 'cln.cache': 'Aus dem Cache', 'cln.wakes': 'Aufwecken', 'cln.wait': 'Ø Wartezeit',
     'cln.noList': 'keine Tool-Liste im Verlauf', 'cln.never': '{s}: nie genutzt ({n}):', 'cln.firstPage': '(nur erste Seite)', 'cln.showAll': 'Alle {n} anzeigen', 'cln.max': 'max. {v}',
     'cln.partial': 'Der Verlauf beginnt nach dem Beginn des Zeitraums: die Nutzungszahlen sind unvollständig.',
+    'det.intents': 'Warum es aufgerufen wird', 'det.noIntent': 'Kein Intent aufgezeichnet.', 'col.intent': 'Intent', 'err.c.intents': 'Intents',
     'det.why': 'Warum es fehlschlägt', 'det.noErr': 'Keine Fehler.', 'det.who': 'Wer es aufruft', 'det.rep': 'Wiederholte Aufrufe', 'det.heavy': 'Größte Antworten', 'det.noMsg': '(keine Meldung)',
     'det.heavyNote': 'Diese Zeile ist kein Tool-Aufruf: die Größenspalten der Tool-Tabelle zählen nur tools/call und lassen sie weg. Die Größen hier sind die ihrer eigenen Antworten; Tool-Listen sind in den Übersichtskarten summiert.',
     'det.sum': '{c} Aufrufe · {e} Fehler · üblich {p50} · langsamste 10 % {p90} · gelieferte Größe {s}', 'det.dup': '{r} wiederholte Aufrufe, {g} Argumentsätze, bis zu {n}-mal', 'det.noDup': 'Keine wiederholten Aufrufe.',
@@ -1273,6 +1277,7 @@ const I18N = {
     'cln.empty': 'No hay servidores configurados.', 'cln.tools': 'Herramientas', 'cln.used': 'Usadas', 'cln.unused': 'Sin usar', 'cln.list': 'Lista', 'cln.asked': 'Listas pedidas', 'cln.cache': 'Desde la caché', 'cln.wakes': 'Despertares', 'cln.wait': 'Espera media',
     'cln.noList': 'no hay lista de herramientas en el historial', 'cln.never': '{s}: nunca usadas ({n}):', 'cln.firstPage': '(solo la primera página)', 'cln.showAll': 'Mostrar las {n}', 'cln.max': 'máx. {v}',
     'cln.partial': 'El historial empieza después del inicio del periodo: los usos son parciales.',
+    'det.intents': 'Por qué se llama', 'det.noIntent': 'Ningún intent registrado.', 'col.intent': 'Intent', 'err.c.intents': 'Intents',
     'det.why': 'Por qué falla', 'det.noErr': 'Sin errores.', 'det.who': 'Quién la llama', 'det.rep': 'Llamadas repetidas', 'det.heavy': 'Respuestas más pesadas', 'det.noMsg': '(sin mensaje)',
     'det.heavyNote': 'Esta fila no es una llamada a herramienta: las columnas de tamaño de la tabla de herramientas solo cuentan tools/call y la dejan fuera. Los tamaños de aquí son los de sus propias respuestas; las listas de herramientas se suman en las tarjetas del resumen.',
     'det.sum': '{c} llamadas · {e} de errores · habitual {p50} · 10 % más lento {p90} · tamaño entregado {s}', 'det.dup': '{r} llamadas repetidas, {g} juegos de argumentos, hasta {n} veces', 'det.noDup': 'Sin llamadas repetidas.',
@@ -1678,7 +1683,7 @@ $('copy').onclick = async () => {
 
 // ---- Token and config editing ----
 const TOKEN = 'ringbearer-token', REDACTED = '__redacted__';
-let cfg = null, cfgNames = null, editing = null, removing = null, tokAskedFor = null, origArgs = [], origCallTimeout = '';
+let cfg = null, cfgNames = null, editing = null, removing = null, tokAskedFor = null, origArgs = [], origCallTimeout = '', origIntent = {};
 const openers = new Map();
 // fetch refuses a header with other characters: say so instead of "Relay unreachable".
 const badToken = t => /[^\x20-\xff]/.test(t);
@@ -1781,6 +1786,7 @@ async function edit(name) {
   $('f-enabled').checked = d.enabled !== false;
   $('f-idle').value = d.idleTimeout || '';
   origCallTimeout = d.callTimeout || ''; // set by hand in relay.json: kept when the form saves
+  origIntent = { intent: d.intent, intentExclude: d.intentExclude }; // likewise
   $('f-instr').value = d.instructions || ''; instrCount();
   // Absent = observe, 20,000: the form shows the defaults the relay applies.
   for (const r of GAIN_RULES) {
@@ -1839,6 +1845,8 @@ $('ed-form').onsubmit = async e => {
   if (!$('f-enabled').checked) body.enabled = false; // absent = enabled: the file stays as people write it
   if ($('f-idle').value.trim()) body.idleTimeout = $('f-idle').value.trim();
   if (origCallTimeout) body.callTimeout = origCallTimeout;
+  if (origIntent.intent) body.intent = origIntent.intent;
+  if (origIntent.intentExclude && origIntent.intentExclude.length) body.intentExclude = origIntent.intentExclude;
   if (instrLen() > MAX_INSTR) return set($('f-err'), t('ed.instrMax', { max: nf.format(MAX_INSTR) }));
   if ($('f-instr').value.trim()) body.instructions = $('f-instr').value.trim();
   // All defaults: no optimize or spillBytes key, so saving never writes new keys into relay.json.
@@ -1977,6 +1985,7 @@ function actRow(c, size) {
   const call = td('call');
   if (c.name) call.append(el('b', '', c.name), ' ');
   call.append(el('span', 'method', c.method));
+  if (size) { const it = td('call'); it.textContent = c.intent || ''; it.style.wordBreak = 'break-word'; }
   td('r num').textContent = fmtMs(c.ms);
   if (size) {
     const tk = td('r num');
@@ -2347,6 +2356,8 @@ function errShow(d) {
     const cl = td('who');
     for (const x of g.clients) { const s = el('span', 'num', ' ' + fmtN(x.calls)); const w = el('span'); w.append(badge(x.client), s); cl.append(w); }
     td().textContent = g.argNames.map(a => `${a.names.length ? a.names.join(', ') : t('err.none')} ×${fmtN(a.count)}`).join(' · ') || '–';
+    const it = td('call'); it.style.wordBreak = 'break-word';
+    it.textContent = (g.intents || []).map(i => `${i.text} ×${fmtN(i.count)}`).join(' · ') || '–';
     return tr;
   }));
   // Without a session (older history, some clients) the relay pairs failures by client name: two clients of the same name can look like a retry.
@@ -2734,6 +2745,14 @@ function anDetail(d) {
   $('an-derr-e').hidden = errs.length > 0;
   $('an-derr').replaceChildren(...errs.map(e => {
     const tr = el('tr'), a = tr.appendChild(el('td', 'call', e.text || t('det.noMsg')));
+    a.style.wordBreak = 'break-word';
+    tr.appendChild(el('td', 'r num', fmtN(e.count)));
+    return tr;
+  }));
+  const ints = d.intents || [];
+  $('an-dint-e').hidden = ints.length > 0;
+  $('an-dint').replaceChildren(...ints.map(e => {
+    const tr = el('tr'), a = tr.appendChild(el('td', 'call', e.text));
     a.style.wordBreak = 'break-word';
     tr.appendChild(el('td', 'r num', fmtN(e.count)));
     return tr;

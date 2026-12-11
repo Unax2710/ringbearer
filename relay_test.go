@@ -118,6 +118,11 @@ func fakeChild() {
 				tools = append(tools, map[string]any{"name": "look", "annotations": ro}, map[string]any{"name": "lookcrash", "annotations": ro},
 					map[string]any{"name": "write", "annotations": map[string]any{"readOnlyHint": false}})
 			}
+			if os.Getenv("RELAY_FAKE_OWN_INTENT") == "1" { // a tool with its own intent argument, one with no properties
+				tools = append(tools, map[string]any{"name": "own", "inputSchema": map[string]any{"type": "object",
+					"properties": map[string]any{"intent": map[string]any{"type": "integer"}}}},
+					map[string]any{"name": "bare", "inputSchema": map[string]any{"type": "object"}})
+			}
 			if os.Getenv("RELAY_FAKE_RAW") == "1" {
 				tools = append(tools, map[string]any{"name": "raw", "annotations": map[string]any{"readOnlyHint": true}}, map[string]any{"name": "rawrw"})
 			}

@@ -67,7 +67,7 @@ type statDay struct {
 	first  int64
 	lines  []statLine
 	keys   []statKey
-	texts  []string
+	texts  []statText
 	events []eventRecord
 	lists  []eventRecord // the newest tool list of each server, by time
 	opts   []statOpt     // what the response rules did: up to two per JSON tool response, counted as lines in maxStatLines
@@ -81,7 +81,7 @@ type statLine struct {
 	ms     float32
 	bytes  int32
 	key    int32
-	text   int32
+	text   int32 // index in statDay.texts: error text and intent
 	wake   float32
 	status uint8
 	cached bool
@@ -89,6 +89,11 @@ type statLine struct {
 
 type statKey struct {
 	client, server, method, name string
+}
+
+// statText is a call's error text and intent, interned as a pair: a statLine keeps one index for both.
+type statText struct {
+	err, intent string
 }
 
 // dayLine is what the analysis reads of a day file line: a call or an event, a tool list included.
@@ -103,6 +108,7 @@ type dayLine struct {
 	Status    string    `json:"status"`
 	Bytes     int       `json:"bytes"`
 	ErrorText string    `json:"errorText"`
+	Intent    string    `json:"intent"`
 	ArgsHash  string    `json:"argsHash"`
 	Cached    bool      `json:"cached"`
 	WakeMs    float64   `json:"wakeMs"`
@@ -163,9 +169,9 @@ func (c *statsCache) read(path string) (*statDay, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &statDay{texts: []string{""}}
+	d := &statDay{texts: []statText{{}}}
 	keys := map[statKey]int32{}
-	texts := map[string]int32{"": 0}
+	texts := map[statText]int32{{}: 0}
 	for b := range bytes.Lines(data) {
 		b = bytes.TrimSuffix(b, []byte("\n"))
 		var l dayLine
@@ -192,11 +198,11 @@ func (c *statsCache) read(path string) (*statDay, error) {
 	return d, nil
 }
 
-func (d *statDay) add(l *dayLine, keys map[statKey]int32, texts map[string]int32) {
+func (d *statDay) add(l *dayLine, keys map[statKey]int32, texts map[statText]int32) {
 	s := statLine{at: l.Time.UnixNano(), ms: float32(l.Ms), bytes: int32(min(l.Bytes, math.MaxInt32)), status: statusOf(l.Status)}
 	s.wake, s.cached = float32(l.WakeMs), l.Cached
 	s.key = intern(statKey{l.Client, l.Server, l.Method, l.Name}, &d.keys, keys)
-	s.text = intern(l.ErrorText, &d.texts, texts)
+	s.text = intern(statText{l.ErrorText, l.Intent}, &d.texts, texts)
 	s.hash, _ = strconv.ParseUint(l.ArgsHash, 16, 64)
 	if d.first == 0 || s.at < d.first {
 		d.first = s.at
@@ -590,6 +596,16 @@ type errorCount struct {
 	Count int    `json:"count"`
 }
 
+// topTexts returns the maxErrors most frequent texts, by count then text; [] when there is none.
+func topTexts(counts map[string]int) []errorCount {
+	out := []errorCount{}
+	for text, n := range counts {
+		out = append(out, errorCount{text, n})
+	}
+	slices.SortFunc(out, func(a, b errorCount) int { return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Text, b.Text)) })
+	return out[:min(len(out), maxErrors)]
+}
+
 // duplicates counts the calls with the same arguments (argsHash): repeated is how many could have been spared,
 // groups the argument sets sent more than once, top the most times one was sent.
 type duplicates struct {
@@ -633,6 +649,7 @@ func keepHeaviest(list []heavyCall, h heavyCall) []heavyCall {
 type toolDetail struct {
 	statsHead
 	Errors     []errorCount  `json:"errors"`
+	Intents    []errorCount  `json:"intents"` // text: the intent, the 20 most frequent; calls without one left out
 	Duplicates duplicates    `json:"duplicates"`
 	Clients    []clientCalls `json:"clients"`
 	Heaviest   []heavyCall   `json:"heaviest"`
@@ -651,9 +668,9 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 		return nil, err
 	}
 	days, truncated := c.days(dir, now, w.oldest(), w.last)
-	t := &toolDetail{statsHead: w.head(days, truncated, k.server), Errors: []errorCount{}, Clients: []clientCalls{}, Heaviest: []heavyCall{}}
+	t := &toolDetail{statsHead: w.head(days, truncated, k.server), Clients: []clientCalls{}, Heaviest: []heavyCall{}}
 	var ms []float32
-	texts := map[string]int{}
+	texts, intents := map[string]int{}, map[string]int{}
 	hashes := map[uint64]int{}
 	clients := map[string]int{}
 	for _, d := range days {
@@ -668,8 +685,12 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 				continue
 			}
 			clients[lk.client]++
+			tx := d.texts[l.text]
 			if l.failed() {
-				texts[d.texts[l.text]]++
+				texts[tx.err]++
+			}
+			if tx.intent != "" {
+				intents[tx.intent]++
 			}
 			if l.hash != 0 {
 				hashes[l.hash]++
@@ -684,11 +705,7 @@ func (c *statsCache) tool(dir string, now time.Time, period, client string, k to
 	}
 	slices.Sort(ms)
 	t.P50Ms, t.P90Ms = rank(ms, 50), rank(ms, 90)
-	for text, n := range texts {
-		t.Errors = append(t.Errors, errorCount{text, n})
-	}
-	slices.SortFunc(t.Errors, func(a, b errorCount) int { return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Text, b.Text)) })
-	t.Errors = t.Errors[:min(len(t.Errors), maxErrors)]
+	t.Errors, t.Intents = topTexts(texts), topTexts(intents)
 	for _, n := range hashes {
 		t.Duplicates.Repeated += n - 1
 		if n > 1 {

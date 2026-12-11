@@ -268,6 +268,9 @@ func (s *server) clientNotification(sess *session, m msg, method string) {
 func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, m msg, method string, modern bool) {
 	start := time.Now()
 	if res := s.cachedList(m, method); res != nil {
+		if method == "tools/list" {
+			res = s.withIntent(res) // not in the cache: turning intent off needs no restart
+		}
 		resp := msg{"jsonrpc": v2, "id": m["id"], "result": res}
 		if modern {
 			modernResult(resp, method)
@@ -277,6 +280,14 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		w.Write(body)
 		s.record(sess, r, m, method, start, callEnd{status: "ok", bytes: len(body), cached: true})
 		return
+	}
+	intent := ""
+	if method == "tools/call" {
+		intent = s.takeIntent(m) // before the clone: a replay sends the call without it too
+	}
+	rec := func(m msg, e callEnd) {
+		e.intent = intent
+		s.record(sess, r, m, method, start, e)
 	}
 	orig := maps.Clone(m) // forward rewrites the id and progress token: a replay starts again from the client's message
 	// mm: the method a 2026-07-28 client's result needs its fields for.
@@ -294,7 +305,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(reply)
 		end.bytes, end.text, end.wake = len(reply), errorText(err.Error()), wake
-		s.record(sess, r, m, method, start, end)
+		rec(m, end)
 		return
 	}
 	replayed := false
@@ -328,7 +339,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			} else if d.stopped && s.replayable(method, orig) {
 				// One replay on the restarted child, shown in the activity: the client gets the answer without a new turn.
 				replayed = true
-				s.record(sess, r, orig, method, start, callEnd{status: "replayed", code: d.code})
+				rec(orig, callEnd{status: "replayed", code: d.code})
 				s.event("stopped during the read-only call %s: replayed once", toolName(orig))
 				if p, _, err = s.forward(r.Context(), sess, maps.Clone(orig), method, modern, false); err == nil {
 					if timer != nil {
@@ -345,12 +356,19 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			if d.final && !d.cancelled && !d.stopped && d.code == 0 && !d.toolErr && method == "tools/call" {
 				d.data, opt = s.optimize(d.data, toolName(orig), localClient(r))
 			}
+			if d.final && !d.stopped && d.code == 0 && method == "tools/list" {
+				var res msg
+				if json.Unmarshal(d.data, &res) == nil && res["result"] != nil {
+					res["result"] = s.withIntent(res["result"])
+					d.data = mustJSON(res)
+				}
+			}
 			switch {
 			case d.cancelled:
 				if !sse {
 					w.WriteHeader(http.StatusAccepted) // no JSON-RPC body follows: not an empty 200
 				}
-				s.record(sess, r, m, method, start, callEnd{status: "cancelled", wake: wake})
+				rec(m, callEnd{status: "cancelled", wake: wake})
 				return
 			case sse:
 				writeEvent(w, d.data)
@@ -365,7 +383,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			if d.final {
 				e := outcome(d)
 				e.wake, e.opt = wake, opt
-				s.record(sess, r, m, method, start, e)
+				rec(m, e)
 				return
 			}
 		case <-keep.C:
@@ -391,7 +409,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 				s.event("%s timed out after %s: cancelled", toolName(orig), limit)
 			}
 		case <-r.Context().Done():
-			s.record(sess, r, m, method, start, callEnd{status: "cancelled", wake: wake})
+			rec(m, callEnd{status: "cancelled", wake: wake})
 			if modern {
 				s.cancelDropped(sess, p)
 			}

@@ -4,6 +4,10 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Intent per call: every tool in `tools/list` gets an optional `intent` argument (last in its properties), asking the model why it calls the tool. The relay removes it from the `tools/call` before the server sees it, and keeps its first 200 characters in the calls history as `intent`. The Activity list has an Intent column, the tool detail of the Analysis lists the intents of the tool's calls, and each group of the Errors view lists those of its failures. On by default; `"intent": "off"` on a server turns it off, `"intentExclude"` leaves some of its tools out, neither restarts the server. A tool that already has an `intent` argument keeps its own. `argsHash` is computed without it, so calls that differ only by their intent are still duplicates.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added

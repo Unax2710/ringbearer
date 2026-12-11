@@ -41,6 +41,9 @@ type serverDef struct {
 	// Go duration ("10m"): the longest a tools/call may wait for its answer. Empty: defaultCallTimeout. "0": no limit.
 	// Applied by the relay, never restarts the child.
 	CallTimeout string `json:"callTimeout"`
+	// "off": no intent argument for this server's tools (see intent.go). Empty or "on": added. Never restarts the child.
+	Intent        string   `json:"intent"`
+	IntentExclude []string `json:"intentExclude"` // tools that get no intent argument
 }
 
 func main() {
