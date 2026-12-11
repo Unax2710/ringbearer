@@ -33,7 +33,7 @@ type apiServer struct {
 	SpillBytes   int               `json:"spillBytes,omitempty"`
 	CallTimeout  string            `json:"callTimeout,omitempty"`
 
-	Intent       string   `json:"intent,omitempty"`
+	Intent        string   `json:"intent,omitempty"`
 	IntentExclude []string `json:"intentExclude,omitempty"`
 }
 

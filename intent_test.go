@@ -104,17 +104,30 @@ func TestIntentCall(t *testing.T) {
 	}
 }
 
-// "intent": "off" adds nothing and removes nothing; intentExclude leaves its tools out only.
+// "intent": "off" adds nothing and records nothing. A call's intent reaches the server unchanged while the relay has not
+// seen the tool's list; once it has, an intent the tool does not declare is removed (a client may hold a list from before
+// the switch). intentExclude leaves its tools out only.
 func TestIntentOffAndExclude(t *testing.T) {
 	_, base := intentServer(t, func(d *serverDef) { d.Intent = "off" })
-	a := newSession(t, base)
-	msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	_, a := post(t, base, "", strings.Replace(initBody, `"name":"test"`, `"name":"intentO"`, 1))
+	seq0 := lastSeq()
+	call := func(id int, want string) {
+		t.Helper()
+		msgs, _ := post(t, base, a, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":0,"intent":"x"}}}`, id))
+		if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), "finished after "+strings.ReplaceAll(want, `"`, `\"`)+`"`) {
+			t.Fatalf("call %d: the server must get %s: %v", id, want, msgs)
+		}
+	}
+	call(1, `{"seconds":0,"intent":"x"}`) // no list seen yet
+	msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 	if len(msgs) != 1 || strings.Contains(string(msgs[0]["result"]), intentDescription) {
 		t.Fatalf("off: no intent expected: %v", msgs)
 	}
-	msgs, _ = post(t, base, a, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":0,"intent":"x"}}}`)
-	if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), `\"intent\":\"x\"`) {
-		t.Fatalf("off: the call must reach the server unchanged: %v", msgs)
+	call(3, `{"seconds":0}`)
+	for _, c := range callsOf(t, base, seq0, "intentO", 3) {
+		if c.Intent != "" {
+			t.Fatalf("off: nothing recorded, got %+v", c)
+		}
 	}
 
 	_, base = intentServer(t, func(d *serverDef) { d.IntentExclude = []string{"sleep"} })
@@ -126,10 +139,6 @@ func TestIntentOffAndExclude(t *testing.T) {
 	p := toolProps(t, msgs[0]["result"])
 	if _, ok := p["sleep"]["intent"]; ok || string(p["bare"]["intent"]) != string(intentProperty) {
 		t.Fatalf("exclude: sleep %v, bare %v", p["sleep"], p["bare"])
-	}
-	msgs, _ = post(t, base, a, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":0,"intent":"x"}}}`)
-	if len(msgs) != 1 || !strings.Contains(string(msgs[0]["result"]), `\"intent\":\"x\"`) {
-		t.Fatalf("exclude: the call must reach the server unchanged: %v", msgs)
 	}
 }
 
@@ -210,7 +219,7 @@ func TestIntentConfig(t *testing.T) {
 	if !sameChild(serverDef{Command: "c"}, serverDef{Command: "c", Intent: "off", IntentExclude: []string{"q"}}) {
 		t.Error("intent changed the child")
 	}
-	if !(serverDef{}).intentOn("q") ||(serverDef{Intent: "off"}).intentOn("q") || (serverDef{IntentExclude: []string{"q"}}).intentOn("q") {
+	if !(serverDef{}).intentOn("q") || (serverDef{Intent: "off"}).intentOn("q") || (serverDef{IntentExclude: []string{"q"}}).intentOn("q") {
 		t.Error("intentOn")
 	}
 }
