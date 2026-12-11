@@ -372,14 +372,14 @@ func (s *server) request(w http.ResponseWriter, r *http.Request, sess *session, 
 			if sse {
 				keepalive(w)
 			}
-		case <-expired:
-			expired = nil
+		case <-expired: // a timer fires once; kept armed so a replay, which resets it, is still limited
 			text := fmt.Sprintf("server %s: no response within %s (callTimeout), call cancelled", s.name, label)
 			s.mu.Lock()
 			id, ok := sess.byOrig[key(orig["id"])]
 			if ok && s.pending[id] == p { // not answered meanwhile: an answer, if any, is already in p.ch
 				delete(s.pending, id)
 				delete(sess.byOrig, key(orig["id"]))
+				s.errors++
 				p.ch <- delivery{data: toolError(orig["id"], text, mm), final: true, toolErr: true, text: errorText(text)}
 			} else {
 				ok = false

@@ -25,7 +25,7 @@ func toolResult(t *testing.T, m rpcMsg) string {
 func TestCallTimeout(t *testing.T) {
 	def := fakeDef(t)
 	def.CallTimeout = "1s"
-	_, base := newTestServerDef(t, def)
+	s, base := newTestServerDef(t, def)
 	a := newSession(t, base)
 
 	msgs, _ := post(t, base, a, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sleep","arguments":{"seconds":30}}}`)
@@ -34,6 +34,9 @@ func TestCallTimeout(t *testing.T) {
 	}
 	if text := toolResult(t, msgs[0]); !strings.Contains(text, "server fake: no response within 1s (callTimeout)") {
 		t.Fatalf("text: %q", text)
+	}
+	if s.status().Errors != 1 {
+		t.Fatalf("the timeout must count as an error: %+v", s.status())
 	}
 	if st := childState(t, base, a); st.Cancelled != 1 {
 		t.Fatalf("the child must be told to cancel: %+v", st)
