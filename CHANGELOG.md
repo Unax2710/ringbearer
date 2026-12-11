@@ -4,6 +4,8 @@ All notable changes to ringbearer. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-11
+
 ### Added
 
 - Intent per call: every tool in `tools/list` gets an optional `intent` argument (last in its properties), asking the model why it calls the tool. The relay removes it from the `tools/call` before the server sees it, and keeps its first 200 characters in the calls history as `intent`. The Activity list has an Intent column, the tool detail of the Analysis lists the intents of the tool's calls, and each group of the Errors view lists those of its failures. On by default; `"intent": "off"` on a server turns it off, `"intentExclude"` leaves some of its tools out, neither restarts the server. A tool that already has an `intent` argument keeps its own. `argsHash` is computed without it, so calls that differ only by their intent are still duplicates.
@@ -209,7 +211,8 @@ If you installed an earlier pre-release build, run `ringbearer install` again (w
 - The config API refuses to overwrite `relay.json` when it changed since it was read (HTTP 409).
 - Per-method call counters are capped, and the SSE transport limits concurrent requests per session.
 
-[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/Unax2710/ringbearer/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.14.0
 [0.13.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.13.0
 [0.12.0]: https://github.com/Unax2710/ringbearer/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Unax2710/ringbearer/releases/tag/v0.11.1
